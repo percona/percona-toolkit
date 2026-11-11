@@ -60,6 +60,19 @@ Options
 
   Enabled by default.
 
+``--sslmode``
+  SSL mode for the connection, as in libpq: ``disable``, ``allow``, ``prefer``,
+  ``require``, ``verify-ca`` or ``verify-full``. Overrides ``--disable-ssl``.
+
+``--sslrootcert``
+  File with the certificate authorities that verify the server certificate.
+
+``--sslcert``
+  Client certificate file.
+
+``--sslkey``
+  Client private key file.
+
 ``-l``, ``--log-level``
   Specifies the log level:
   ``panic``, ``fatal``, ``error``, ``warn``, ``info``, ``debug``
