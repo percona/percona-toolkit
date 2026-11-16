@@ -50,7 +50,7 @@ type connOpts struct {
 	Port        int                       `name:"port" short:"p" help:"Port number to use for connection"`
 	User        string                    `name:"username" short:"U" help:"User for login if not current user"`
 	Password    config.StdinRequestString `name:"password" placeholder:"PASSWORD" short:"W" help:"Password to use when connecting. Omit the value to be prompted"`
-	DisableSSL  bool                      `name:"disable-ssl" help:"Disable SSL for the connection" default:"true" negatable:""`
+	DisableSSL  bool                      `name:"disable-ssl" help:"Disable SSL for the connection. Ignored with --sslmode, --sslrootcert, --sslcert or --sslkey" default:"true" negatable:""`
 	SSLMode     string                    `name:"sslmode" placeholder:"MODE" enum:",disable,allow,prefer,require,verify-ca,verify-full" default:"" help:"SSL mode: disable, allow, prefer, require, verify-ca or verify-full. Overrides --disable-ssl"`
 	SSLRootCert string                    `name:"sslrootcert" help:"File with the certificate authorities that verify the server certificate"`
 	SSLCert     string                    `name:"sslcert" help:"Client certificate file"`
@@ -257,8 +257,13 @@ func connString(opts connOpts, dbName, password string) string {
 		port = strconv.Itoa(opts.Port)
 	}
 	sslMode := opts.SSLMode
-	if sslMode == "" && opts.DisableSSL {
-		sslMode = "disable"
+	if sslMode == "" {
+		switch {
+		case opts.SSLRootCert != "" || opts.SSLCert != "" || opts.SSLKey != "":
+			sslMode = "require"
+		case opts.DisableSSL:
+			sslMode = "disable"
+		}
 	}
 	parts := []string{}
 	for _, kv := range [][2]string{
