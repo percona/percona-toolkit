@@ -10101,8 +10101,8 @@ sub main {
    my $chunk_time = $o->get('chunk-time');        # brevity
    my $min_chunk_size = $o->get('dynamic-min-chunk-size');
    # Exit if the user passes a value less than 1
-   if ($min_chunk_size < 1) {
-      _die("The value passed for --dynamic-min-chunk-size is less than 1. Please pass a value greater than or equal to 1.");
+   if ( $min_chunk_size < 1 ) {
+      _die("The value passed for --dynamic-min-chunk-size is less than 1. Please pass a value greater than or equal to 1.", INVALID_PARAMETERS);
    }
    print ts("Minimum chunk size is $min_chunk_size\n");
 
@@ -10318,27 +10318,41 @@ sub main {
                   $tbl->{nibble_time}, # is this amount of time
                );
 
-               # Enforce minimum chunk size. If the value is lower than the specified min, update
-               # the chunk size value accordingly.
-               if ($tbl->{chunk_size} < $min_chunk_size) {
+               # Enforce minimum chunk size.  WeightedAvgRate::update() may
+               # return a value lower than --dynamic-min-chunk-size (even < 1).
+               # $min_chunk_size is validated to be >= 1, so this also
+               # guarantees that the chunk size is never less than 1.
+               if ( $tbl->{chunk_size} < $min_chunk_size ) {
+                  my $calculated_chunk_size = $tbl->{chunk_size};
                   $tbl->{chunk_size} = $min_chunk_size;
-               }
 
-               if ( $tbl->{chunk_size} < 1 ) {
-                  # This shouldn't happen.  WeightedAvgRate::update() may
-                  # return a value < 1, but minimum chunk size is 1.
-                  $tbl->{chunk_size} = 1;
-
-                  # This warning is printed once per table.
-                  if ( !$tbl->{warned_slow} ) {
-                     warn ts("Rows are copying very slowly.  "
-                        . "--chunk-size has been automatically reduced to 1.  "
-                        . "Check that the server is not being overloaded, "
-                        . "or increase --chunk-time.  The last chunk "
-                        . "selected $cnt rows and took "
-                        . sprintf('%.3f', $tbl->{nibble_time})
-                        . " seconds to execute.\n");
-                     $tbl->{warned_slow} = 1;
+                  # These warnings are printed once per table.
+                  if ( $calculated_chunk_size < 1 ) {
+                     # Less than 1 row per --chunk-time: the copy is really
+                     # slow, regardless of --dynamic-min-chunk-size.
+                     if ( !$tbl->{warned_slow} ) {
+                        warn ts("Rows are copying very slowly.  "
+                           . "--chunk-size has been automatically reduced to "
+                           . "$min_chunk_size.  "
+                           . "Check that the server is not being overloaded, "
+                           . "or increase --chunk-time.  The last chunk "
+                           . "selected $cnt rows and took "
+                           . sprintf('%.3f', $tbl->{nibble_time})
+                           . " seconds to execute.\n");
+                        $tbl->{warned_slow} = 1;
+                     }
+                  }
+                  elsif ( !$tbl->{warned_min_chunk_size} ) {
+                     # The copy is not necessarily slow: the user asked
+                     # for chunks bigger than --chunk-time allows.
+                     warn ts("Calculated chunk size $calculated_chunk_size "
+                        . "is less than --dynamic-min-chunk-size "
+                        . "$min_chunk_size, using $min_chunk_size.  "
+                        . "Chunks may take longer than --chunk-time "
+                        . "to copy.  Decrease --dynamic-min-chunk-size "
+                        . "or increase --chunk-time if this is not "
+                        . "intended.\n");
+                     $tbl->{warned_min_chunk_size} = 1;
                   }
                }
 
