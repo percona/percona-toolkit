@@ -107,7 +107,7 @@ sub set_history_options {
       . join(', ',
          map { Quoter->quote($_) } (@main_cols, @cols))
       . ') VALUES ('
-      . join(', ', map { '?' } @main_cols)
+      . join(', ', map { $_ eq 'usernames' ? 'CONVERT(UNHEX(?) USING utf8mb4)' : '?' } @main_cols)
       . (@cols ? ', ' : '')  # issue 1265
       . join(', ', map {
          # ts_min and ts_max might be part of the PK, in which case they must
@@ -139,7 +139,10 @@ sub set_review_history {
    for my $col (@{$self->main_columns}) {
      push @execute_params, make_checksum($id) if $col eq 'checksum';
      push @execute_params, $sample if $col eq 'sample';
-     push @execute_params, encode_json([sort keys %{ $users || {} }]) if $col eq 'usernames';
+     if ( $col eq 'usernames' ) {
+        # Send UTF-8 bytes as hex so the connection charset cannot alter them.
+        push @execute_params, unpack('H*', encode_json([sort keys %{ $users || {} }]));
+     }
    }
    push @execute_params, map { $data->{$_->[0]}->{$_->[1]} } @{$self->history_metrics};
    $self->history_sth->execute(@execute_params);
@@ -149,7 +152,7 @@ sub record_user {
    my ( $self, $group, $classes, $user, $host ) = @_;
    return unless defined $classes && defined $user && length $user;
 
-   # Log files supply octets; encode_json expects character strings.
+   # Log files supply octets; the JSON encoder expects character strings.
    for ($user, $host) {
       utf8::decode($_) if defined $_ && !utf8::is_utf8($_);
    }

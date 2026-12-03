@@ -9457,7 +9457,7 @@ sub set_history_options {
       . join(', ',
          map { Quoter->quote($_) } (@main_cols, @cols))
       . ') VALUES ('
-      . join(', ', map { '?' } @main_cols)
+      . join(', ', map { $_ eq 'usernames' ? 'CONVERT(UNHEX(?) USING utf8mb4)' : '?' } @main_cols)
       . (@cols ? ', ' : '')  # issue 1265
       . join(', ', map {
          $_ eq 'ts_min' || $_ eq 'ts_max'
@@ -9483,7 +9483,9 @@ sub set_review_history {
    for my $col (@{$self->main_columns}) {
      push @execute_params, make_checksum($id) if $col eq 'checksum';
      push @execute_params, $sample if $col eq 'sample';
-     push @execute_params, encode_json([sort keys %{ $users || {} }]) if $col eq 'usernames';
+     if ( $col eq 'usernames' ) {
+        push @execute_params, unpack('H*', encode_json([sort keys %{ $users || {} }]));
+     }
    }
    push @execute_params, map { $data->{$_->[0]}->{$_->[1]} } @{$self->history_metrics};
    $self->history_sth->execute(@execute_params);

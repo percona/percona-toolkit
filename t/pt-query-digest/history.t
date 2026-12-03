@@ -169,11 +169,12 @@ run_with("slow062.txt",
 
 $res = $dbh->selectall_arrayref( 'SELECT * FROM test.query_review_history',
    { Slice => {} } );
+$_->{usernames} = decode_json($_->{usernames}) for @$res;
 
 $expected = [
   {
     checksum => '32F63B9B2CE5A9B1B211BA2B8D6D065C',
-    usernames => '["SQL_SLAVE", "SQL_SLAVE1"]',
+    usernames => [qw(SQL_SLAVE SQL_SLAVE1)],
     filesort_cnt => '2',
     filesort_on_disk_cnt => '2',
     filesort_on_disk_sum => '0',
@@ -327,11 +328,12 @@ run_with("slow062.txt",
 
 $res = $dbh->selectall_arrayref( 'SELECT * FROM test.query_review_history',
    { Slice => {} } );
+$_->{usernames} = decode_json($_->{usernames}) for @$res;
 
 $expected = [
   {
     checksum => '32F63B9B2CE5A9B1B211BA2B8D6D065C',
-    usernames => '["SQL_SLAVE", "SQL_SLAVE1"]',
+    usernames => [qw(SQL_SLAVE SQL_SLAVE1)],
     sample => 'UPDATE foo.bar
 SET    biz = \'91848182522\'',
   }
@@ -347,17 +349,19 @@ is_deeply(
    "Review history with 3 main columns working",
 );
 
-$dbh->do('truncate table test.query_review_history');
-run_with('history-user-host.txt', '--history', "$dsn,D=test,t=query_review_history",
-         '--no-report');
-my $accounts = $dbh->selectcol_arrayref(
-   'SELECT CAST(usernames AS BINARY) FROM test.query_review_history');
-is_deeply(
-   [map { decode_json($_) } @$accounts],
-   [[q{root@localhost}, q{sv"eta@db-1.example}, q{sveta@foo.bar},
-     q{sveta@localhost}, q{св'ета@москва.рф}]],
-   'History preserves distinct user@host pairs including quotes and Unicode',
-);
+for my $charset (qw(utf8mb4 latin1)) {
+   $dbh->do('truncate table test.query_review_history');
+   run_with('history-user-host.txt', '--history',
+            "$dsn,D=test,t=query_review_history,A=$charset", '--no-report');
+   my $accounts = $dbh->selectcol_arrayref(
+      'SELECT CAST(usernames AS BINARY) FROM test.query_review_history');
+   is_deeply(
+      [map { decode_json($_) } @$accounts],
+      [[q{root@localhost}, q{sv"eta@db-1.example}, q{sveta@foo.bar},
+        q{sveta@localhost}, q{св'ета@москва.рф}]],
+      "History preserves distinct user\@host pairs including quotes and Unicode with A=$charset",
+   );
+}
 
 # #############################################################################
 # Done.

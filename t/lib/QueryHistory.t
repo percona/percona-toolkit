@@ -39,8 +39,8 @@ $pat    =~ s/\s+//g;
 $pat    = qr/^(.*?)_($pat)$/;
 
 my $qh = QueryHistory->new(
-      history_dbh    => $dbh,
-      column_pattern => $pat,
+   history_dbh    => $dbh,
+   column_pattern => $pat,
 );
 
 isa_ok($qh, 'QueryHistory');
@@ -65,22 +65,23 @@ $qh->set_review_history(
    'foo',
    'foo sample',
    {
-   Query_time => {
-      pct    => 1/3,
-      sum    => '0.000682',
-      cnt    => 1,
-      min    => '0.000682',
-      max    => '0.000682',
-      avg    => '0.000682',
-      median => '0.000682',
-      stddev => 0,
-      pct_95 => '0.000682',
+      Query_time => {
+         pct    => 1/3,
+         sum    => '0.000682',
+         cnt    => 1,
+         min    => '0.000682',
+         max    => '0.000682',
+         avg    => '0.000682',
+         median => '0.000682',
+         stddev => 0,
+         pct_95 => '0.000682',
+      },
+      ts => {
+         min => '090101 12:39:12',
+         max => '090101 13:19:12',
+         cnt => 1,
+      },
    },
-   ts => {
-      min => '090101 12:39:12',
-      max => '090101 13:19:12',
-      cnt => 1,
-   }},
 );
 
 my $res = $dbh->selectall_arrayref(
@@ -127,11 +128,13 @@ eval {
    $qh->set_review_history(
       'foo',
       'foo sample',
-      {ts => {
-         min => undef,
-         max => undef,
-         cnt => 1,
-      }},
+      {
+         ts => {
+            min => undef,
+            max => undef,
+            cnt => 1,
+         },
+      },
    );
 };
 is($EVAL_ERROR, '', 'No error on undef ts_min and ts_max');
@@ -159,22 +162,22 @@ eval {
       'foo',
       'foo sample',
       {
-      Query_time => {
-         pct    => 1/3,
-         sum    => '0.000682',
-         cnt    => 1,
-         min    => '0.000682',
-         max    => '0.000682',
-         avg    => '0.000682',
-         median => '0.000682',
-         stddev => 0,
-         pct_95 => '0.000682',
-      },
-      ts => {
-         min => '090101 12:39:12',
-         max => '090101 13:19:12',
-         cnt => 1,
-      }
+         Query_time => {
+            pct    => 1/3,
+            sum    => '0.000682',
+            cnt    => 1,
+            min    => '0.000682',
+            max    => '0.000682',
+            avg    => '0.000682',
+            median => '0.000682',
+            stddev => 0,
+            pct_95 => '0.000682',
+         },
+         ts => {
+            min => '090101 12:39:12',
+            max => '090101 13:19:12',
+            cnt => 1,
+         },
       },
    );
 };
