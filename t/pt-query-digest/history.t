@@ -10,6 +10,8 @@ use strict;
 use warnings FATAL => 'all';
 use English qw(-no_match_vars);
 use Test::More;
+use JSON::PP qw(decode_json);
+use utf8;
 
 use PerconaTest;
 use Sandbox;
@@ -171,7 +173,7 @@ $res = $dbh->selectall_arrayref( 'SELECT * FROM test.query_review_history',
 $expected = [
   {
     checksum => '32F63B9B2CE5A9B1B211BA2B8D6D065C',
-    usernames => '["[SQL_SLAVE1]", "[SQL_SLAVE]"]',
+    usernames => '["SQL_SLAVE", "SQL_SLAVE1"]',
     filesort_cnt => '2',
     filesort_on_disk_cnt => '2',
     filesort_on_disk_sum => '0',
@@ -329,7 +331,7 @@ $res = $dbh->selectall_arrayref( 'SELECT * FROM test.query_review_history',
 $expected = [
   {
     checksum => '32F63B9B2CE5A9B1B211BA2B8D6D065C',
-    usernames => '["[SQL_SLAVE1]", "[SQL_SLAVE]"]',
+    usernames => '["SQL_SLAVE", "SQL_SLAVE1"]',
     sample => 'UPDATE foo.bar
 SET    biz = \'91848182522\'',
   }
@@ -343,6 +345,18 @@ is_deeply(
    $res,
    $expected,
    "Review history with 3 main columns working",
+);
+
+$dbh->do('truncate table test.query_review_history');
+run_with('history-user-host.txt', '--history', "$dsn,D=test,t=query_review_history",
+         '--no-report');
+my $accounts = $dbh->selectcol_arrayref(
+   'SELECT CAST(usernames AS BINARY) FROM test.query_review_history');
+is_deeply(
+   [map { decode_json($_) } @$accounts],
+   [[q{root@localhost}, q{sv"eta@db-1.example}, q{sveta@foo.bar},
+     q{sveta@localhost}, q{св'ета@москва.рф}]],
+   'History preserves distinct user@host pairs including quotes and Unicode',
 );
 
 # #############################################################################

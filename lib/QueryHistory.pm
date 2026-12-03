@@ -27,7 +27,7 @@ use constant PTDEBUG => $ENV{PTDEBUG} || 0;
 use Lmo;
 
 use Quoter;
-use Transformers qw(make_checksum parse_timestamp);
+use Transformers qw(make_checksum parse_timestamp encode_json);
 
 has history_dbh => (
    is       => 'ro',
@@ -96,7 +96,7 @@ sub set_history_options {
 
         push @cols, $col;
         push @metrics, [$attr, $metric];
-      } else {
+      } elsif ( $col =~ m/\A(?:checksum|sample|usernames)\z/ ) {
           push @main_cols, $col;
       }
    }
@@ -139,10 +139,31 @@ sub set_review_history {
    for my $col (@{$self->main_columns}) {
      push @execute_params, make_checksum($id) if $col eq 'checksum';
      push @execute_params, $sample if $col eq 'sample';
-     push @execute_params, "[".join(",", map { "\"".$_."\""} sort keys %{$users})."]" if $col eq 'usernames';
+     push @execute_params, encode_json([sort keys %{ $users || {} }]) if $col eq 'usernames';
    }
    push @execute_params, map { $data->{$_->[0]}->{$_->[1]} } @{$self->history_metrics};
    $self->history_sth->execute(@execute_params);
+}
+
+sub record_user {
+   my ( $self, $group, $classes, $user, $host ) = @_;
+   return unless defined $classes && defined $user && length $user;
+
+   # Log files supply octets; encode_json expects character strings.
+   for ($user, $host) {
+      utf8::decode($_) if defined $_ && !utf8::is_utf8($_);
+   }
+   # Slow logs can supply only the bracketed account, e.g. [SQL_SLAVE1].
+   $user =~ s/\A\[([^\[\]]+)\]\z/$1/;
+   $user .= '@' . $host if defined $host && length $host;
+   foreach my $class ( ref $classes ? @$classes : ($classes) ) {
+      $self->{users}{$group}{$class}{$user} = 1;
+   }
+}
+
+sub take_users {
+   my ( $self, $group ) = @_;
+   return delete $self->{users}{$group} || {};
 }
 
 sub _d {

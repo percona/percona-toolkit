@@ -9389,7 +9389,7 @@ use constant PTDEBUG => $ENV{PTDEBUG} || 0;
 use Lmo;
 
 use Quoter;
-use Transformers qw(make_checksum parse_timestamp);
+use Transformers qw(make_checksum parse_timestamp encode_json);
 
 has history_dbh => (
    is       => 'ro',
@@ -9446,7 +9446,7 @@ sub set_history_options {
 
         push @cols, $col;
         push @metrics, [$attr, $metric];
-      } else {
+      } elsif ( $col =~ m/\A(?:checksum|sample|usernames)\z/ ) {
           push @main_cols, $col;
       }
    }
@@ -9483,10 +9483,29 @@ sub set_review_history {
    for my $col (@{$self->main_columns}) {
      push @execute_params, make_checksum($id) if $col eq 'checksum';
      push @execute_params, $sample if $col eq 'sample';
-     push @execute_params, "[".join(",", map { "\"".$_."\""} sort keys %{$users})."]" if $col eq 'usernames';
+     push @execute_params, encode_json([sort keys %{ $users || {} }]) if $col eq 'usernames';
    }
    push @execute_params, map { $data->{$_->[0]}->{$_->[1]} } @{$self->history_metrics};
    $self->history_sth->execute(@execute_params);
+}
+
+sub record_user {
+   my ( $self, $group, $classes, $user, $host ) = @_;
+   return unless defined $classes && defined $user && length $user;
+
+   for ($user, $host) {
+      utf8::decode($_) if defined $_ && !utf8::is_utf8($_);
+   }
+   $user =~ s/\A\[([^\[\]]+)\]\z/$1/;
+   $user .= '@' . $host if defined $host && length $host;
+   foreach my $class ( ref $classes ? @$classes : ($classes) ) {
+      $self->{users}{$group}{$class}{$user} = 1;
+   }
+}
+
+sub take_users {
+   my ( $self, $group ) = @_;
+   return delete $self->{users}{$group} || {};
 }
 
 sub _d {
@@ -14573,6 +14592,20 @@ sub main {
       );
       push @ea, $ea;
 
+      if ( $qh && grep { $_ eq 'usernames' } @{$qh->main_columns} ) {
+         my %ignore = map { $_ => 1 } @{$o->get('ignore-attributes')};
+         $pipeline->add(
+            name    => "history users $groupby",
+            process => sub {
+               my ( $args ) = @_;
+               my $event = $args->{event};
+               $qh->record_user($i, $event->{$groupby}, $event->{user},
+                  $ignore{host} ? undef : $event->{host});
+               return $args;
+            },
+         ) unless $ignore{user};
+      }
+
       $pipeline->add(
          name    => "aggregate $groupby",
          process => sub {
@@ -14840,6 +14873,7 @@ sub print_reports {
             ea           => $eas->[$i],
             worst        => $worst,
             QueryHistory => $qh,
+            users        => $qh->take_users($i),
          );
       }
 
@@ -15096,10 +15130,6 @@ sub update_query_history_table {
 
    foreach my $worst_info ( @$worst ) {
       my $item        = $worst_info->[0];
-      my %users       = ();
-      if (defined $ea->results->{'classes'}{$item}{'user'}{'unq'}) {
-         %users       = %{$ea->results->{'classes'}{$item}{'user'}{'unq'}};
-      }
       my $sample      = $ea->results->{samples}->{$item};
 
       my %history;
@@ -15110,7 +15140,7 @@ sub update_query_history_table {
          );
       }
       $qh->set_review_history(
-         $item, $sample->{arg} || '', \%history, \%users);
+         $item, $sample->{arg} || '', \%history, $args{users}{$item});
    }
 
    return;
@@ -16014,7 +16044,8 @@ least the following columns:
     sample       TEXT NOT NULL
   );
 
-There could be also C<usernames JSON> column.
+The optional C<usernames JSON> column lists the distinct accounts seen for
+the query as C<user@host>, or just C<user> when no host is available.
 
 Any columns not mentioned above are inspected to see if they follow a certain
 naming convention.  The column is special if the name ends with an underscore

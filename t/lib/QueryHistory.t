@@ -64,6 +64,7 @@ $qh->set_history_options(
 $qh->set_review_history(
    'foo',
    'foo sample',
+   {
    Query_time => {
       pct    => 1/3,
       sum    => '0.000682',
@@ -79,7 +80,7 @@ $qh->set_review_history(
       min => '090101 12:39:12',
       max => '090101 13:19:12',
       cnt => 1,
-   },
+   }},
 );
 
 my $res = $dbh->selectall_arrayref(
@@ -126,11 +127,11 @@ eval {
    $qh->set_review_history(
       'foo',
       'foo sample',
-      ts => {
+      {ts => {
          min => undef,
          max => undef,
          cnt => 1,
-      },
+      }},
    );
 };
 is($EVAL_ERROR, '', 'No error on undef ts_min and ts_max');
@@ -157,6 +158,7 @@ eval {
    $qh->set_review_history(
       'foo',
       'foo sample',
+      {
       Query_time => {
          pct    => 1/3,
          sum    => '0.000682',
@@ -172,6 +174,7 @@ eval {
          min => '090101 12:39:12',
          max => '090101 13:19:12',
          cnt => 1,
+      }
       },
    );
 };
