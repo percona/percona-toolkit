@@ -3,7 +3,7 @@
     "ID": "c70403cbd55ffbb07f08c0cb77a24b19",
     "Namespace": "test.coll",
     "Operation": "GEONEAR",
-    "Query": "{\"ns\":\"test.coll\",\"op\":\"command\",\"command\":{\"geoNear\":\"coll\",\"near\":{\"type\":\"Point\",\"coordinates\":[1,1]},\"spherical\":true,\"$db\":\"test\"}}\n",
+    "Query": "{\"ns\":\"test.coll\",\"op\":\"command\",\"command\":{\"geoNear\":\"coll\",\"near\":{\"type\":\"Point\",\"coordinates\":[{\"$numberInt\":\"1\"},{\"$numberInt\":\"1\"}]},\"spherical\":true,\"$db\":\"test\"}}",
     "Fingerprint": "GEONEAR coll",
     "FirstSeen": "2020-01-01T00:00:00Z",
     "LastSeen": "2020-01-01T00:00:00Z",
@@ -14,14 +14,37 @@
     "NReturned": [
       0
     ],
-    "NScanned": [
-      10
-    ],
     "QueryTime": [
       42
     ],
     "ResponseLength": [
       1383
-    ]
+    ],
+    "PlanSummary": "GEO_NEAR_2DSPHERE",
+    "CollScanCount": 0,
+    "DocsExamined": [
+      10
+    ],
+    "KeysExamined": [
+      82
+    ],
+    "QueryHash": "",
+    "AppName": "MongoDB Shell",
+    "Client": "127.0.0.1",
+    "User": "",
+    "Comments": "",
+    "LocksGlobalAcquireCountReadSharedCount": 1,
+    "LocksGlobalAcquireCountReadShared": 4,
+    "LocksGlobalAcquireCountWriteSharedCount": 0,
+    "LocksGlobalAcquireCountWriteShared": 0,
+    "LocksDatabaseAcquireCountReadSharedCount": 1,
+    "LocksDatabaseAcquireCountReadShared": 2,
+    "LocksDatabaseAcquireWaitCountReadSharedCount": 0,
+    "LocksDatabaseAcquireWaitCountReadShared": 0,
+    "LocksDatabaseTimeAcquiringMicrosReadShared": null,
+    "LocksCollectionAcquireCountReadSharedCount": 1,
+    "LocksCollectionAcquireCountReadShared": 2,
+    "StorageBytesRead": null,
+    "StorageTimeReadingMicros": null
   }
 ]

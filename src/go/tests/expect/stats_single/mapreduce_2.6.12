@@ -3,7 +3,7 @@
     "ID": "cc3cb3824eea4094eb042f5ca76bd385",
     "Namespace": "test.coll",
     "Operation": "MAPREDUCE",
-    "Query": "{\"ns\":\"test.$cmd\",\"op\":\"command\",\"command\":{\"mapreduce\":\"coll\",\"map\":\"\",\"reduce\":\"\",\"query\":{\"a\":{\"$gte\":0}},\"out\":{\"inline\":1}}}\n",
+    "Query": "{\"ns\":\"test.$cmd\",\"op\":\"command\",\"command\":{\"mapreduce\":\"coll\",\"map\":\"\",\"reduce\":\"\",\"query\":{\"a\":{\"$gte\":{\"$numberInt\":\"0\"}}},\"out\":{\"inline\":{\"$numberInt\":\"1\"}}}}",
     "Fingerprint": "MAPREDUCE coll a",
     "FirstSeen": "2020-01-01T00:00:00Z",
     "LastSeen": "2020-01-01T00:00:00Z",
@@ -14,14 +14,33 @@
     "NReturned": [
       0
     ],
-    "NScanned": [
-      0
-    ],
     "QueryTime": [
       42
     ],
     "ResponseLength": [
       233
-    ]
+    ],
+    "PlanSummary": "",
+    "CollScanCount": 0,
+    "DocsExamined": null,
+    "KeysExamined": null,
+    "QueryHash": "",
+    "AppName": "",
+    "Client": "127.0.0.1",
+    "User": "",
+    "Comments": "",
+    "LocksGlobalAcquireCountReadSharedCount": 0,
+    "LocksGlobalAcquireCountReadShared": 0,
+    "LocksGlobalAcquireCountWriteSharedCount": 0,
+    "LocksGlobalAcquireCountWriteShared": 0,
+    "LocksDatabaseAcquireCountReadSharedCount": 0,
+    "LocksDatabaseAcquireCountReadShared": 0,
+    "LocksDatabaseAcquireWaitCountReadSharedCount": 0,
+    "LocksDatabaseAcquireWaitCountReadShared": 0,
+    "LocksDatabaseTimeAcquiringMicrosReadShared": null,
+    "LocksCollectionAcquireCountReadSharedCount": 0,
+    "LocksCollectionAcquireCountReadShared": 0,
+    "StorageBytesRead": null,
+    "StorageTimeReadingMicros": null
   }
 ]
