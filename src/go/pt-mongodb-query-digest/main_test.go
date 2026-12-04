@@ -449,7 +449,7 @@ Using those documents for the stats
 # Docs Scanned         (\s*[0-9\.]+){8}\s
 # Docs Returned        (\s*[0-9\.]+){8}\s
 # Bytes sent           (\s*[0-9\.K]+){8}(K|\s)
-#\s
+#
 `
 	//
 	queryTpl := `

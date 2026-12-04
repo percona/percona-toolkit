@@ -3,7 +3,7 @@
     "ID": "a6782ae38ef891d5506341a4b0ab2747",
     "Namespace": "test",
     "Operation": "EVAL",
-    "Query": "{\"ns\":\"test.$cmd\",\"op\":\"command\",\"command\":{\"$eval\":\"1\"}}\n",
+    "Query": "{\"ns\":\"test.$cmd\",\"op\":\"command\",\"command\":{\"$eval\":\"1\"}}",
     "Fingerprint": "EVAL",
     "FirstSeen": "2020-01-01T00:00:00Z",
     "LastSeen": "2020-01-01T00:00:00Z",
@@ -14,14 +14,33 @@
     "NReturned": [
       0
     ],
-    "NScanned": [
-      0
-    ],
     "QueryTime": [
       42
     ],
     "ResponseLength": [
       53
-    ]
+    ],
+    "PlanSummary": "",
+    "CollScanCount": 0,
+    "DocsExamined": null,
+    "KeysExamined": null,
+    "QueryHash": "",
+    "AppName": "",
+    "Client": "127.0.0.1",
+    "User": "",
+    "Comments": "",
+    "LocksGlobalAcquireCountReadSharedCount": 1,
+    "LocksGlobalAcquireCountReadShared": 3,
+    "LocksGlobalAcquireCountWriteSharedCount": 1,
+    "LocksGlobalAcquireCountWriteShared": 1,
+    "LocksDatabaseAcquireCountReadSharedCount": 1,
+    "LocksDatabaseAcquireCountReadShared": 1,
+    "LocksDatabaseAcquireWaitCountReadSharedCount": 0,
+    "LocksDatabaseAcquireWaitCountReadShared": 0,
+    "LocksDatabaseTimeAcquiringMicrosReadShared": null,
+    "LocksCollectionAcquireCountReadSharedCount": 0,
+    "LocksCollectionAcquireCountReadShared": 0,
+    "StorageBytesRead": null,
+    "StorageTimeReadingMicros": null
   }
 ]
