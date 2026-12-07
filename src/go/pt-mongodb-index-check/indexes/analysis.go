@@ -70,12 +70,12 @@ type IndexAnalysis struct {
 	AccessOps   int64     `json:"accessOps"`
 	AccessSince time.Time `json:"accessSince"`
 
-	AgeDays          float64 `json:"ageDays"`
-	OpsPerDay        float64 `json:"opsPerDay"`
-	IndexSizeBytes   int64   `json:"indexSizeBytes"`
-	CollDocCount     int64   `json:"collDocCount"`
-	CollTotalIdxSize int64   `json:"collTotalIdxSize"`
-	IndexSizePct     float64 `json:"indexSizePct"`
+	AgeDays          float64  `json:"ageDays"`
+	OpsPerDay        float64  `json:"opsPerDay"`
+	IndexSizeBytes   *int64   `json:"indexSizeBytes"`
+	CollDocCount     int64    `json:"collDocCount"`
+	CollTotalIdxSize *int64   `json:"collTotalIdxSize"`
+	IndexSizePct     *float64 `json:"indexSizePct"`
 
 	IsPartial  bool `json:"isPartial"`
 	IsSparse   bool `json:"isSparse"`
@@ -103,6 +103,7 @@ type IndexRecord struct {
 	IndexSizeBytes   int64
 	CollDocCount     int64
 	CollTotalIdxSize int64
+	SizesKnown       bool
 
 	IsPartial  bool
 	IsSparse   bool
@@ -148,10 +149,10 @@ func ScoreIndex(rec IndexRecord, cfg AnalysisConfig) IndexAnalysis {
 		AccessSince:      rec.AccessSince,
 		AgeDays:          math.Round(ageDays*10) / 10,
 		OpsPerDay:        math.Round(opsPerDay*10) / 10,
-		IndexSizeBytes:   rec.IndexSizeBytes,
+		IndexSizeBytes:   sizeIfKnown(rec.SizesKnown, rec.IndexSizeBytes),
 		CollDocCount:     rec.CollDocCount,
-		CollTotalIdxSize: rec.CollTotalIdxSize,
-		IndexSizePct:     math.Round(indexSizePct*10) / 10,
+		CollTotalIdxSize: sizeIfKnown(rec.SizesKnown, rec.CollTotalIdxSize),
+		IndexSizePct:     sizeIfKnown(rec.SizesKnown, math.Round(indexSizePct*10)/10),
 		IsPartial:        rec.IsPartial,
 		IsSparse:         rec.IsSparse,
 		IsUnique:         rec.IsUnique,
@@ -264,6 +265,14 @@ func ScoreIndex(rec IndexRecord, cfg AnalysisConfig) IndexAnalysis {
 	a.Confidence = ""
 	a.Reason = ""
 	return a
+}
+
+func sizeIfKnown[T int64 | float64](known bool, v T) *T {
+	if !known {
+		return nil
+	}
+
+	return &v
 }
 
 func ScoreRecords(records []IndexRecord, cfg AnalysisConfig) []IndexAnalysis {

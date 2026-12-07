@@ -459,7 +459,9 @@ func renderAnalysisReport(buf *bytes.Buffer, analysis []indexes.IndexAnalysis, s
 		switch a.Recommendation {
 		case indexes.RecommendSafeToDrop:
 			data.SafeToDrop = append(data.SafeToDrop, a)
-			data.SafeToDropSavings += a.IndexSizeBytes
+			if a.IndexSizeBytes != nil {
+				data.SafeToDropSavings += *a.IndexSizeBytes
+			}
 		case indexes.RecommendLikelyUnused:
 			data.LikelyUnused = append(data.LikelyUnused, a)
 		case indexes.RecommendLowUsage:

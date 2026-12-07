@@ -342,8 +342,8 @@ Sample output
 JSON output includes the full ``IndexAnalysis`` array with all fields
 (``score``, ``recommendation``, ``confidence``, ``reason``, ``indexSizeBytes``,
 ``ageDays``, ``opsPerDay``, etc.) for programmatic consumption. ``indexSizeBytes``,
-``collTotalIdxSize`` and ``indexSizePct`` are 0 when the sizes were not read (see
-*Index sizes and open files*).
+``collTotalIdxSize`` and ``indexSizePct`` are ``null`` when the sizes were not
+read (see *Index sizes and open files*).
 
 Edge cases and caveats
 ======================

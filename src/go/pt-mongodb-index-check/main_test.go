@@ -472,7 +472,7 @@ func TestAnalyzeUnusedReadsSizesOnlyWhenNeeded(t *testing.T) {
 
 	require.Contains(t, byName, dbname+".unused a_1")
 	assert.Equal(t, indexes.RecommendLikelyUnused, byName[dbname+".unused a_1"].Recommendation)
-	assert.Positive(t, byName[dbname+".unused a_1"].IndexSizeBytes)
+	assert.Positive(t, *byName[dbname+".unused a_1"].IndexSizeBytes)
 	require.Contains(t, byName, dbname+".empty b_1")
 	assert.Equal(t, indexes.RecommendMonitor, byName[dbname+".empty b_1"].Recommendation)
 	assert.Zero(t, byName[dbname+".empty b_1"].IndexSizeBytes)

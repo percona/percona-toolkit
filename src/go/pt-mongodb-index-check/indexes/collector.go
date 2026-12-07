@@ -314,6 +314,7 @@ func BuildIndexRecords(
 
 		if size, ok := cs.IndexSizes[s.Name]; ok {
 			rec.IndexSizeBytes = size
+			rec.SizesKnown = true
 		}
 
 		if meta, ok := metadata[s.Name]; ok {
