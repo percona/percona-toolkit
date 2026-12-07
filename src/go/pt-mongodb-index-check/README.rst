@@ -215,7 +215,10 @@ The user in ``--mongodb.uri`` needs these privileges on every database it checks
 - ``listDatabases`` on the cluster for ``--all-databases``; without it, only the
   databases the user has privileges on are checked;
 - ``find`` on the ``config`` database, to read the shard keys on sharded clusters
-  (through ``mongos`` on MongoDB 8.0 and later, ``listCollections`` is enough).
+  (through ``mongos`` on MongoDB 8.0 and later, ``listCollections`` is enough);
+- the built-in ``directShardOperations`` role on MongoDB 8.0 and later, to
+  connect directly to a shard member (see *Read preference routing*); without
+  it, MongoDB rejects every check.
 
 The built-in ``read`` and ``readAnyDatabase`` roles lack ``indexStats``, and
 ``clusterMonitor`` lacks ``listCollections`` and ``listIndexes`` on user
@@ -378,7 +381,8 @@ data-bearing member, each time with a single-host URI and
 member uses. Without ``directConnection=true`` a single-host URI still connects
 to the whole replica set and reads the primary. On a sharded cluster these are
 the members of every shard, and users created through ``mongos`` cannot log in
-to them, so create the user on each shard replica set too.
+to them, so create the user on each shard replica set too, with the
+``directShardOperations`` role on MongoDB 8.0 and later.
 
 Index sizes and open files
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
