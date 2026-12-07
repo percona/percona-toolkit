@@ -38,6 +38,7 @@ type IndexStat struct {
 	Name       string      `bson:"name"`
 	Key        primitive.D `bson:"key"`
 	Host       string      `bson:"host"`
+	Shard      string      `bson:"shard"`
 	ShardCount int         `bson:"-"`
 }
 

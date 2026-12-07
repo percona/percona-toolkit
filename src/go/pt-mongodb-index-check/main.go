@@ -235,7 +235,8 @@ func needsSizes(analysis []indexes.IndexAnalysis) bool {
 }
 
 const (
-	toolname = "pt-mongodb-index-check"
+	toolname      = "pt-mongodb-index-check"
+	shardKeysHint = "indexes that support a shard key cannot be protected; the user needs find on the config database"
 )
 
 // We do not set anything here, these variables are defined by the Makefile
@@ -311,6 +312,17 @@ func main() {
 	log.Debugf("databases (%d): %v explicit-collections=%v",
 		len(args.Databases), args.Databases, args.Collections)
 
+	shardKeys, err := indexes.CollectShardKeys(ctx, client)
+	if err != nil {
+		log.Debugf("cannot read the shard keys: %s", err)
+		if indexes.ConnectedToMongos(ctx, client) {
+			var catalogErr error
+			if shardKeys, catalogErr = indexes.ClusterCatalogShardKeys(ctx, client, args.Databases); catalogErr != nil {
+				log.Fatalf("cannot read the shard keys (%s; %s), so %s", err, catalogErr, shardKeysHint)
+			}
+		}
+	}
+
 	cfg := indexes.AnalysisConfig{
 		WarmupDays:               args.WarmupDays,
 		LowUsageThreshold:        args.LowUsageThreshold,
@@ -329,7 +341,7 @@ func main() {
 
 	switch cmd {
 	case "check-unused":
-		allAnalysis, scope, _ = analyzeUnused(ctx, client, args.Databases, args.Collections, cfg, nil)
+		allAnalysis, scope, _ = analyzeUnused(ctx, client, args.Databases, args.Collections, cfg, nil, shardKeys)
 		resp.Analysis = allAnalysis
 	case "check-duplicates":
 		duplicates, skipped = findDuplicated(ctx, client, args.Databases, args.Collections)
@@ -337,7 +349,7 @@ func main() {
 	case "check-all":
 		duplicates, skipped = findDuplicated(ctx, client, args.Databases, args.Collections)
 		resp.Duplicated, resp.SkippedDuplicates = duplicates, skipped
-		allAnalysis, scope, sizeByNS = analyzeUnused(ctx, client, args.Databases, args.Collections, cfg, duplicates)
+		allAnalysis, scope, sizeByNS = analyzeUnused(ctx, client, args.Databases, args.Collections, cfg, duplicates, shardKeys)
 		resp.Analysis = allAnalysis
 	}
 
@@ -498,22 +510,15 @@ func analyzeUnused(
 	databases, collections []string,
 	cfg indexes.AnalysisConfig,
 	duplicates []indexes.Duplicate,
+	shardKeys map[string]primitive.D,
 ) ([]indexes.IndexAnalysis, analysisScope, map[string]map[string]int64) {
 	var allAnalysis []indexes.IndexAnalysis
 	var scope analysisScope
+	var err error
 	sizes := make(map[string]map[string]int64)
 
 	colls := make([]string, len(collections))
 	copy(colls, collections)
-
-	shardKeys, err := indexes.CollectShardKeys(ctx, client)
-	if err != nil {
-		if indexes.ConnectedToMongos(ctx, client) {
-			log.Warnf("cannot read the shard keys, so indexes that support a shard key are not protected: %s", err)
-		} else {
-			log.Debugf("cannot read the shard keys: %s", err)
-		}
-	}
 
 	for _, database := range databases {
 		if indexes.IsSystemDB(database) {
@@ -543,6 +548,13 @@ func analyzeUnused(
 			if err != nil {
 				log.Errorf("error collecting $indexStats for %s: %s", ns, err)
 				continue
+			}
+			if shardKeys == nil {
+				for _, s := range stats {
+					if s.Shard != "" {
+						log.Fatalf("this server is a member of shard %s and cannot read the shard keys, so %s", s.Shard, shardKeysHint)
+					}
+				}
 			}
 			stats = indexes.AggregateShardStats(stats)
 			if len(stats) == 0 {

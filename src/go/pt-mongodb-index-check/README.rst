@@ -117,7 +117,10 @@ these recommendations:
 - Hidden indexes (intentionally excluded from planner by admin)
 - Indexes that support a shard key (chunk migrations and splits need them; the
   shard keys are read from ``config.collections`` and, on a shard member, from
-  ``config.cache.collections``)
+  ``config.cache.collections``; through ``mongos`` on MongoDB 8.0 and later, a
+  user who cannot read ``config`` gets them from ``$listClusterCatalog``). If
+  the shard keys cannot be read on a sharded cluster, the tool stops with an
+  error.
 - Indexes in system databases (admin, config, local)
 - Collections whose names begin with ``system.`` (internal collections such as ``system.profile``)
 
@@ -211,7 +214,8 @@ The user in ``--mongodb.uri`` needs these privileges on every database it checks
 - ``listCollections``, unless ``--collections`` names the collections to check;
 - ``listDatabases`` on the cluster for ``--all-databases``; without it, only the
   databases the user has privileges on are checked;
-- ``find`` on the ``config`` database, to read the shard keys on sharded clusters.
+- ``find`` on the ``config`` database, to read the shard keys on sharded clusters
+  (through ``mongos`` on MongoDB 8.0 and later, ``listCollections`` is enough).
 
 The built-in ``read`` and ``readAnyDatabase`` roles lack ``indexStats``, and
 ``clusterMonitor`` lacks ``listCollections`` and ``listIndexes`` on user

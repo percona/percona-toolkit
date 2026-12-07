@@ -49,6 +49,11 @@ type shardedCollection struct {
 	Key       primitive.D `bson:"key"`
 }
 
+type catalogEntry struct {
+	Namespace string      `bson:"ns"`
+	ShardKey  primitive.D `bson:"shardKey"`
+}
+
 func CollectShardKeys(ctx context.Context, client *mongo.Client) (map[string]primitive.D, error) {
 	keys := make(map[string]primitive.D)
 	filter := primitive.D{
@@ -84,6 +89,38 @@ func CollectShardKeys(ctx context.Context, client *mongo.Client) (map[string]pri
 	return keys, nil
 }
 
+func ClusterCatalogShardKeys(ctx context.Context, client *mongo.Client, databases []string) (map[string]primitive.D, error) {
+	keys := make(map[string]primitive.D)
+	pipeline := mongo.Pipeline{
+		{{Key: "$listClusterCatalog", Value: primitive.D{}}},
+		{{Key: "$match", Value: primitive.D{{Key: "sharded", Value: true}}}},
+	}
+
+	for _, database := range databases {
+		if IsSystemDB(database) {
+			continue
+		}
+
+		var entries []catalogEntry
+
+		cursor, err := client.Database(database).Aggregate(ctx, pipeline)
+		if err == nil {
+			err = cursor.All(ctx, &entries)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("$listClusterCatalog on %s: %s", database, errorName(err))
+		}
+
+		for _, e := range entries {
+			if len(e.ShardKey) > 0 {
+				keys[e.Namespace] = e.ShardKey
+			}
+		}
+	}
+
+	return keys, nil
+}
+
 func ConnectedToMongos(ctx context.Context, client *mongo.Client) bool {
 	var reply struct {
 		Msg string `bson:"msg"`
@@ -96,7 +133,7 @@ func ConnectedToMongos(ctx context.Context, client *mongo.Client) bool {
 
 func errorName(err error) string {
 	var cmdErr mongo.CommandError
-	if errors.As(err, &cmdErr) && cmdErr.Name != "" {
+	if errors.As(err, &cmdErr) && cmdErr.Name != "" && !strings.HasPrefix(cmdErr.Name, "Location") {
 		return cmdErr.Name
 	}
 
