@@ -463,7 +463,7 @@ func TestAnalyzeUnusedReadsSizesOnlyWhenNeeded(t *testing.T) {
 	cfg := indexes.DefaultAnalysisConfig()
 	cfg.WarmupDays = 0
 
-	analysis, scope, sizes := analyzeUnused(ctx, client, []string{dbname}, []string{"unused", "empty", "missing"}, cfg, nil, map[string]primitive.D{})
+	analysis, scope, sizes := analyzeUnused(ctx, client, []string{dbname}, []string{"unused", "empty", "missing"}, cfg, nil, map[string]primitive.D{}, map[string]bool{})
 
 	byName := map[string]indexes.IndexAnalysis{}
 	for _, a := range analysis {

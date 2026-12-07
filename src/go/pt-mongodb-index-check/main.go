@@ -333,6 +333,7 @@ func main() {
 	}
 
 	resp := response{}
+	failed := make(map[string]bool)
 	var allAnalysis []indexes.IndexAnalysis
 	var duplicates []indexes.Duplicate
 	var skipped []indexes.SkippedDuplicate
@@ -341,15 +342,15 @@ func main() {
 
 	switch cmd {
 	case "check-unused":
-		allAnalysis, scope, _ = analyzeUnused(ctx, client, args.Databases, args.Collections, cfg, nil, shardKeys)
+		allAnalysis, scope, _ = analyzeUnused(ctx, client, args.Databases, args.Collections, cfg, nil, shardKeys, failed)
 		resp.Analysis = allAnalysis
 	case "check-duplicates":
-		duplicates, skipped = findDuplicated(ctx, client, args.Databases, args.Collections, shardKeys)
+		duplicates, skipped = findDuplicated(ctx, client, args.Databases, args.Collections, shardKeys, failed)
 		resp.Duplicated, resp.SkippedDuplicates = duplicates, skipped
 	case "check-all":
-		duplicates, skipped = findDuplicated(ctx, client, args.Databases, args.Collections, shardKeys)
+		duplicates, skipped = findDuplicated(ctx, client, args.Databases, args.Collections, shardKeys, failed)
 		resp.Duplicated, resp.SkippedDuplicates = duplicates, skipped
-		allAnalysis, scope, sizeByNS = analyzeUnused(ctx, client, args.Databases, args.Collections, cfg, duplicates, shardKeys)
+		allAnalysis, scope, sizeByNS = analyzeUnused(ctx, client, args.Databases, args.Collections, cfg, duplicates, shardKeys, failed)
 		resp.Analysis = allAnalysis
 	}
 
@@ -367,6 +368,10 @@ func main() {
 	showAnalysis := cmd == "check-unused" || cmd == "check-all"
 
 	fmt.Println(output(resp, args.JSON, allAnalysis, scope, dupReport, showDupReport, showAnalysis))
+
+	if len(failed) > 0 {
+		log.Fatalf("%d database(s) or collection(s) could not be checked; see the errors above", len(failed))
+	}
 }
 
 // ptdebugEnabled mirrors Perl toolkit truthiness: $ENV{PTDEBUG} || 0 (so "0", unset, and "" are off).
@@ -511,6 +516,7 @@ func analyzeUnused(
 	cfg indexes.AnalysisConfig,
 	duplicates []indexes.Duplicate,
 	shardKeys map[string]primitive.D,
+	failed map[string]bool,
 ) ([]indexes.IndexAnalysis, analysisScope, map[string]map[string]int64) {
 	var allAnalysis []indexes.IndexAnalysis
 	var scope analysisScope
@@ -529,6 +535,7 @@ func analyzeUnused(
 			colls, err = indexes.CollectionNames(ctx, client, database)
 			if err != nil {
 				log.Errorf("cannot get the list of collections for the database %s: %s", database, err)
+				failed[database] = true
 				continue
 			}
 		}
@@ -547,6 +554,7 @@ func analyzeUnused(
 			stats, err := indexes.CollectIndexStats(ctx, client, database, collection)
 			if err != nil {
 				log.Errorf("error collecting $indexStats for %s: %s", ns, err)
+				failed[ns] = true
 				continue
 			}
 			if shardKeys == nil {
@@ -564,6 +572,7 @@ func analyzeUnused(
 			metadata, err := indexes.CollectIndexMetadata(ctx, client, database, collection)
 			if err != nil {
 				log.Errorf("error collecting index metadata for %s: %s", ns, err)
+				failed[ns] = true
 				continue
 			}
 
@@ -620,7 +629,7 @@ func analyzeUnused(
 	return allAnalysis, scope, sizes
 }
 
-func findDuplicated(ctx context.Context, client *mongo.Client, databases []string, collections []string, shardKeys map[string]primitive.D) ([]indexes.Duplicate, []indexes.SkippedDuplicate) {
+func findDuplicated(ctx context.Context, client *mongo.Client, databases []string, collections []string, shardKeys map[string]primitive.D, failed map[string]bool) ([]indexes.Duplicate, []indexes.SkippedDuplicate) {
 	duplicated := []indexes.Duplicate{}
 	var skipped []indexes.SkippedDuplicate
 	var err error
@@ -637,6 +646,7 @@ func findDuplicated(ctx context.Context, client *mongo.Client, databases []strin
 			colls, err = indexes.CollectionNames(ctx, client, database)
 			if err != nil {
 				log.Errorf("cannot get the list of collections for the database %s: %s", database, err)
+				failed[database] = true
 				continue
 			}
 		}
@@ -651,6 +661,7 @@ func findDuplicated(ctx context.Context, client *mongo.Client, databases []strin
 			dups, skips, err := indexes.FindDuplicated(ctx, client, database, collection)
 			if err != nil {
 				log.Errorf("error while checking duplicated indexes in %s.%s: %s", database, collection, err)
+				failed[database+"."+collection] = true
 				continue
 			}
 			dups, skips = indexes.SkipShardKeyPrefixes(dups, skips, shardKeys[database+"."+collection])

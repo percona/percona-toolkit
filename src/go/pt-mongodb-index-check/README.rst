@@ -149,6 +149,10 @@ errors are written to standard error; if you paste output from several runs
 or from a wrapper that merges streams, a failed authentication line can appear
 above a successful report from a different invocation.
 
+When a database or collection cannot be checked, for example because the user
+lacks a privilege, the tool logs the error, reports the rest and exits with
+status 1.
+
 Available commands
 ~~~~~~~~~~~~~~~~~~
 
