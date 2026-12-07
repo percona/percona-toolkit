@@ -56,7 +56,8 @@ duplicates because they use fundamentally different index structures.
 A prefix of a hidden index, or of an index that adds a text or ``2dsphere`` key
 after the prefix fields, is not reported as redundant either, because such an
 index cannot serve the prefix's queries. These pairs are also listed under
-``NOT REPORTED``.
+``NOT REPORTED``, and so are pairs whose prefix supports the shard key, which
+the unused index check always keeps.
 
 Key fields are compared one by one, so ``{a: 1}`` is not a prefix of
 ``{ab: 1, x: 1}``.

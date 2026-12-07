@@ -344,10 +344,10 @@ func main() {
 		allAnalysis, scope, _ = analyzeUnused(ctx, client, args.Databases, args.Collections, cfg, nil, shardKeys)
 		resp.Analysis = allAnalysis
 	case "check-duplicates":
-		duplicates, skipped = findDuplicated(ctx, client, args.Databases, args.Collections)
+		duplicates, skipped = findDuplicated(ctx, client, args.Databases, args.Collections, shardKeys)
 		resp.Duplicated, resp.SkippedDuplicates = duplicates, skipped
 	case "check-all":
-		duplicates, skipped = findDuplicated(ctx, client, args.Databases, args.Collections)
+		duplicates, skipped = findDuplicated(ctx, client, args.Databases, args.Collections, shardKeys)
 		resp.Duplicated, resp.SkippedDuplicates = duplicates, skipped
 		allAnalysis, scope, sizeByNS = analyzeUnused(ctx, client, args.Databases, args.Collections, cfg, duplicates, shardKeys)
 		resp.Analysis = allAnalysis
@@ -620,7 +620,7 @@ func analyzeUnused(
 	return allAnalysis, scope, sizes
 }
 
-func findDuplicated(ctx context.Context, client *mongo.Client, databases []string, collections []string) ([]indexes.Duplicate, []indexes.SkippedDuplicate) {
+func findDuplicated(ctx context.Context, client *mongo.Client, databases []string, collections []string, shardKeys map[string]primitive.D) ([]indexes.Duplicate, []indexes.SkippedDuplicate) {
 	duplicated := []indexes.Duplicate{}
 	var skipped []indexes.SkippedDuplicate
 	var err error
@@ -653,6 +653,7 @@ func findDuplicated(ctx context.Context, client *mongo.Client, databases []strin
 				log.Errorf("error while checking duplicated indexes in %s.%s: %s", database, collection, err)
 				continue
 			}
+			dups, skips = indexes.SkipShardKeyPrefixes(dups, skips, shardKeys[database+"."+collection])
 
 			log.Debugf("check-duplicates done namespace=%s.%s duplicate-groups=%d", database, collection, len(dups))
 

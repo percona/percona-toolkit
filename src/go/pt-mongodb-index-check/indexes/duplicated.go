@@ -293,3 +293,24 @@ func duplicatePairs(namespace string, results []collectionIndex) ([]Duplicate, [
 
 	return di, skipped
 }
+
+func SkipShardKeyPrefixes(dups []Duplicate, skipped []SkippedDuplicate, shardKey primitive.D) ([]Duplicate, []SkippedDuplicate) {
+	kept := make([]Duplicate, 0, len(dups))
+
+	for _, d := range dups {
+		if keyStartsWith(primitive.D(d.Key), shardKey) {
+			skipped = append(skipped, SkippedDuplicate{
+				Namespace:     d.Namespace,
+				Name:          d.Name,
+				ContainerName: d.ContainerName,
+				Reason:        "the prefix supports the shard key",
+			})
+
+			continue
+		}
+
+		kept = append(kept, d)
+	}
+
+	return kept, skipped
+}
