@@ -52,4 +52,31 @@ like($output, qr/Check results: writewait=, matched=no/, "writewait: a failed ch
 $output = first_check("7", "--function", "writewait", "--threshold", "5");
 like($output, qr/Check results: writewait=7, matched=yes/, "writewait: a number is compared");
 
+# ###########################################################################
+# Values that are not numbers do not match: awk would compare them as strings.
+# ###########################################################################
+
+for my $value ( 'PRIMARY', 'true', 'false', '{"a":1}', 'abc 99', '1.2.3' ) {
+   $output = first_check($value, "--variable", "repl.x", "--threshold", "25", "--cycles", "1");
+   like($output, qr/Detected value is not a number: \Q$value\E\n/,
+      "not a number: '$value' is reported");
+   like($output, qr/Check results: status\(repl\.x\)=\Q$value\E, matched=no, cycles_true=0/,
+      "not a number: '$value' does not match");
+}
+
+# More than one line, e.g. a mongosh warning before the value: no arithmetic
+# error from bash.
+$output = first_check('Warning: something\n30', "--threshold", "25", "--cycles", "1");
+like($output, qr/Detected value is not a number/, "two lines are not a number");
+unlike($output, qr/syntax error/, "two lines do not give a bash syntax error");
+
+for my $value ( '30', '25.5', '-1', '1e3', '2.5E+1' ) {
+   $output = first_check($value, "--threshold", "25", "--cycles", "1");
+   unlike($output, qr/not a number/, "number: '$value' is a number");
+}
+$output = first_check('1e3', "--threshold", "25", "--cycles", "1");
+like($output, qr/matched=yes/, "number: 1e3 is greater than 25");
+$output = first_check('-1', "--threshold", "25", "--cycles", "1");
+like($output, qr/matched=no/, "number: -1 is not greater than 25");
+
 done_testing;

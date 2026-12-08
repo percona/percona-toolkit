@@ -2270,6 +2270,12 @@ sigtrap() {
    fi
 }
 
+# True if $1 is one line holding one decimal number, such as 12, -3.5 or 1e6.
+_is_number() {
+   printf '%s\n' "$1" \
+      | awk 'NR > 1 { exit 1 } !/^-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?$/ { exit 1 }'
+}
+
 stalk() {
    local cycles_true=0
    local matched=""
@@ -2283,6 +2289,11 @@ stalk() {
          local trg_exit_status=$?
          if [ -z "$value" ]; then
             warn "Detected value is empty; something failed? Trigger exit status: $trg_exit_status"
+            matched=""
+            cycles_true=0
+         elif ! _is_number "$value"; then
+            # awk would compare strings: PRIMARY or true is "greater" than 25.
+            warn "Detected value is not a number: $value"
             matched=""
             cycles_true=0
          elif (( $(echo "$value $OPT_THRESHOLD" | awk '{print ($1 > $2)}') )); then
@@ -3022,6 +3033,9 @@ all.
 type: float; default: 25
 
 Collection is triggered when L<"--variable"> is greater than this value.
+A trigger value that is empty or is not a number, such as a string, a boolean
+or a sub-document, never matches: the tool logs a warning and resets the
+count of L<"--cycles">.
 
 =item --tls
 
