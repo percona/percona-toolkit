@@ -9,15 +9,14 @@
 . "$(dirname "$0")/procs.sh"
 
 if [ "$1" = "-p" ] && [ "$3" = "-o" ]; then
-   read -r pid name port elapsed cpu <<END
+   read -r pid name port elapsed pct <<END
 $(fake_proc pid "$2")
 END
    if [ -n "$pid" ]; then
       case "$4" in
          comm=)  echo "$name" ;;
          etime=) printf '%02d:%02d:%02d\n' $((elapsed / 3600)) $((elapsed % 3600 / 60)) $((elapsed % 60)) ;;
-         %cpu=)  echo "$cpu" ;;
-         %mem=)  echo "1.5" ;;
+         %cpu=|%mem=) echo "$pct" ;;
       esac
       exit 0
    fi

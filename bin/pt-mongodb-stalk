@@ -2223,23 +2223,48 @@ EOF
    echo "$pid"
 }
 
-# A ps field (%cpu or %mem) of the server's process.
-_trg_process_stat() {
-   local field="$1" pid
+# The server's process on this host, for the process triggers.
+_trg_process_pid() {
+   local pid
    if ! pid=$(trigger_mongo_pid); then
       warn "Cannot find the MongoDB server's process on this host: $pid"
       return 1
    fi
-   ps -p "$pid" -o "$field=" 2>/dev/null \
-      | awk 'NF {gsub(/,/, "."); printf "%.2f\n", $1 + 0; exit}'
+   echo "$pid"
 }
 
+# The CPU usage of the server's process since the previous check, in percent
+# of one CPU, from the user and system time in /proc/<pid>/stat.  ps %cpu
+# would be the average over the process's whole lifetime, which a spike on a
+# server that has run for days barely moves.  The first check, and the first
+# after the process changed, print 0, as the cpu trigger does.
 trg_process_cpu() {
-   _trg_process_stat %cpu
+   local pid ticks now last_pid last_ticks last_now
+   local state="$PT_TMPDIR/process-cpu-state"
+   pid=$(_trg_process_pid) || return 1
+   # Strip "pid (comm) " first, as comm can contain spaces and parentheses;
+   # utime and stime are then fields 12 and 13.
+   ticks=$(sed 's/^.*) //' "/proc/$pid/stat" 2>/dev/null | awk '{print $12 + $13}')
+   [ -n "$ticks" ] || return 1
+   now=$(date +%s.%N)
+   if [ -f "$state" ] && read -r last_pid last_ticks last_now < "$state" \
+      && [ "$last_pid" = "$pid" ]; then
+      echo "$pid $ticks $now" > "$state"
+      awk -v t="$ticks" -v lt="$last_ticks" -v n="$now" -v ln="$last_now" \
+          -v hz="$(getconf CLK_TCK)" \
+          'BEGIN { d = n - ln; printf "%.2f\n", (d > 0 ? (t - lt) / hz / d * 100 : 0) }'
+   else
+      echo "$pid $ticks $now" > "$state"
+      echo 0
+   fi
 }
 
+# The %mem that ps reports for the server's process: its resident memory now.
 trg_process_memory() {
-   _trg_process_stat %mem
+   local pid
+   pid=$(_trg_process_pid) || return 1
+   ps -p "$pid" -o %mem= 2>/dev/null \
+      | awk 'NF {gsub(/,/, "."); printf "%.2f\n", $1 + 0; exit}'
 }
 
 trg_writewait() {
@@ -2855,10 +2880,14 @@ C</proc/meminfo>. C<mem> is accepted as an alias for C<memory>. Example:
   --function cpu --threshold 85
   --function memory --threshold 90
 
-With C<process-cpu> and C<process-memory>, the trigger value is the C<%cpu> or
-C<%mem> that C<ps> reports for the server's own mongod or mongos process,
-which must run on this host.  C<processcpu>, C<proc-cpu>, C<proc_cpu>, C<processmemory>,
-C<proc-memory> and C<proc_memory> are accepted as aliases.  The process is the one with the PID
+With C<process-cpu> and C<process-memory>, the trigger value is the CPU or
+memory usage of the server's own mongod or mongos process, which must run on
+this host.  For C<process-cpu> it is the CPU usage since the previous check,
+in percent of one CPU (so it can be over 100 on a host with several CPUs),
+from the user and system time in C</proc/E<lt>pidE<gt>/stat>; the first check
+gives 0.  For C<process-memory> it is the C<%mem> that C<ps> reports.
+C<processcpu>, C<proc-cpu>, C<proc_cpu>, C<processmemory>, C<proc-memory> and
+C<proc_memory> are accepted as aliases.  The process is the one with the PID
 the server reports in C<serverStatus>, if it also started when the server did
 and listens on the server's port; another mongod or mongos on this host is
 never used instead.  With L<"--system-only"> the tool does not connect to

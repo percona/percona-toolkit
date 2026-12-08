@@ -109,41 +109,85 @@ ok(-f "$p-stacktrace", "matching server: --collect-gdb attaches to it");
 # Process triggers.
 # ###########################################################################
 
-# Two local mongods: 4242 on 27017 at 5% CPU, 4343 on 27018 at 90% CPU.
+# Two local mongods: 4242 on 27017 at 5% memory, 4343 on 27018 at 90%.
+# process-memory uses ps, which the fake ps answers; process-cpu finds the
+# process the same way, and its value is tested below on Linux.
 local $ENV{FAKE_PROCS} = "4242:mongod:27017:1000:5 4343:mongod:27018:1000:90";
 
 # Run a process trigger for a few checks, with no collection.
-sub stalk_process_cpu {
-   my (@args) = @_;
+sub stalk_process {
+   my ($function, @args) = @_;
    return run_capture_timeout(
       4,
       "bash", $tool, @args,
-      "--function", "process-cpu", "--threshold", "1000",
+      "--function", $function, "--threshold", "1000",
       "--interval", "1", "--no-collect", "--disk-pct-free", "1", "--verbose", "3",
       "--pid", "$tmpdir/stalk.pid",
    );
 }
 
 # --system-only does not connect: the process listening on the --uri port.
-$output = stalk_process_cpu("--uri", "mongodb://localhost:27018/", "--system-only");
+$output = stalk_process("process-memory", "--uri", "mongodb://localhost:27018/", "--system-only");
 like($output, qr/measures the server's process, PID 4343/,
    "--system-only --uri port 27018: uses the mongod on 27018");
-like($output, qr/Check results: process-cpu=90\.00/,
+like($output, qr/Check results: process-memory=90\.00/,
    "--system-only --uri port 27018: measures the mongod on 27018, not the one on 27017");
-like($output, qr/--function=process-cpu --threshold=/,
-   "process-cpu: the options logged have no --variable or --match, which it does not use");
+like($output, qr/--function=process-memory --threshold=/,
+   "process-memory: the options logged have no --variable or --match, which it does not use");
 
-$output = stalk_process_cpu("--host", "localhost", "--port", "27017", "--system-only");
-like($output, qr/Check results: process-cpu=5\.00/,
+$output = stalk_process("process-memory", "--host", "localhost", "--port", "27017", "--system-only");
+like($output, qr/Check results: process-memory=5\.00/,
    "--system-only --port 27017: measures the mongod on 27017");
+
+$output = stalk_process("process-cpu", "--uri", "mongodb://localhost:27018/", "--system-only");
+like($output, qr/measures the server's process, PID 4343/,
+   "process-cpu --system-only --uri port 27018: uses the mongod on 27018");
 
 # Connected: the PID the server reports, checked against the local process.
 {
    local $ENV{FAKE_SERVER_PID}  = 4343;
    local $ENV{FAKE_SERVER_PORT} = 27018;
-   $output = stalk_process_cpu("--uri", "mongodb://localhost:27018/");
-   like($output, qr/Check results: process-cpu=90\.00/,
+   $output = stalk_process("process-memory", "--uri", "mongodb://localhost:27018/");
+   like($output, qr/Check results: process-memory=90\.00/,
       "connected: measures the process the server reports");
+}
+
+# process-cpu: the CPU usage since the previous check, from /proc/<pid>/stat,
+# not the lifetime average of ps %cpu (which the fake ps says is 5 here).
+# Real processes stand in for the server: the fake ps and lsof give their
+# port and start time.
+SKIP: {
+   skip "process-cpu reads /proc/<pid>/stat, which needs Linux", 4
+      unless -r "/proc/$PID/stat";
+   my %value;
+   for my $kind ( qw(busy idle) ) {
+      my $child = fork();
+      die "Cannot fork: $OS_ERROR" unless defined $child;
+      if ( !$child ) {
+         if ( $kind eq 'busy' ) { 1 while 1; }
+         sleep 60;
+         exit 0;
+      }
+      local $ENV{FAKE_PROCS}       = "$child:mongod:27018:1000:5";
+      local $ENV{FAKE_SERVER_PID}  = $child;
+      local $ENV{FAKE_SERVER_PORT} = 27018;
+      $output = run_capture_until(
+         qr/Check results: process-cpu=.*\n(?s:.*)Check results: process-cpu=/, 30,
+         "bash", $tool, "--uri", "mongodb://localhost:27018/",
+         "--function", "process-cpu", "--threshold", "1000",
+         "--interval", "1", "--no-collect", "--disk-pct-free", "1", "--verbose", "3",
+         "--pid", "$tmpdir/stalk.pid",
+      );
+      kill 'KILL', $child;
+      waitpid($child, 0);
+      my @values = $output =~ m/Check results: process-cpu=([\d.]+)/g;
+      is($values[0], "0", "process-cpu, $kind process: the first check is 0")
+         or diag($output);
+      $value{$kind} = $values[1];
+   }
+   cmp_ok($value{busy} || 0, '>', 50, "process-cpu: a busy process is over 50% between checks");
+   cmp_ok(defined $value{idle} ? $value{idle} : 100, '<', 10,
+      "process-cpu: an idle process is under 10% between checks");
 }
 
 # Fail clearly instead of measuring another process.
