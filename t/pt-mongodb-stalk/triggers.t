@@ -180,13 +180,20 @@ SKIP: {
    is($unlocked, "0", "repllag: secondary unlocked");
 }
 
-# repllag on a server that is not in a replica set has no value.
+# repllag on a server that is not in a replica set (a standalone or a
+# mongos): an error at start.
 $output = stalk($uri, $first_check, "--function", "repllag", "--threshold", "0", "--cycles", "1");
 if ( $output =~ m/repllag=\d/ ) {
    pass("repllag: the server is in a replica set");
 }
 else {
-   like($output, qr/Detected value is empty/, "repllag: no value outside a replica set");
+   like($output, qr/--function repllag needs a replica set member, but the server is not in a replica set/,
+      "repllag: an error at start outside a replica set");
+}
+if ( my $mongos = $ENV{PT_TEST_MONGODB_MONGOS_URI} ) {
+   $output = stalk($mongos, $first_check, "--function", "repllag", "--threshold", "0", "--cycles", "1");
+   like($output, qr/--function repllag needs a replica set member/,
+      "repllag: an error at start on a mongos");
 }
 
 # Never leave the secondary locked, the slow query running, or the test

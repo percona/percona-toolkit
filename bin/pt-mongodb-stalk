@@ -963,53 +963,23 @@ mongo_currentop_count() {
 }
 
 mongo_repl_lag_seconds() {
-   mongo_eval "
-      const __pt = db.getSiblingDB('admin');
+   mongo_eval "$MONGO_JS_LIB
       let __doc = {};
       try {
-         __doc = __pt.runCommand({replSetGetStatus: 1});
+         __doc = db.getSiblingDB('admin').runCommand({replSetGetStatus: 1});
       } catch (e) {
-         print('');
-         quit(0);
+         __doc = {};
       }
-      if (!__doc || !Array.isArray(__doc.members)) {
-         print('');
-         quit(0);
-      }
-
-      let __primary = null;
-      for (const __member of __doc.members) {
-         if (__member.stateStr === 'PRIMARY' && __member.optimeDate) {
-            __primary = __member;
-            break;
-         }
-      }
-      if (!__primary) {
-         print(0);
-         quit(0);
-      }
-
-      const __primaryMs = new Date(__primary.optimeDate).getTime();
-      let __maxLag = 0;
-      for (const __member of __doc.members) {
-         if (__member._id === __primary._id || !__member.optimeDate) {
-            continue;
-         }
-         const __state = __member.stateStr || '';
-         if (!/^(SECONDARY|STARTUP2|RECOVERING|ROLLBACK)$/.test(__state)) {
-            continue;
-         }
-         const __memberMs = new Date(__member.optimeDate).getTime();
-         if (isNaN(__memberMs)) {
-            continue;
-         }
-         const __lag = Math.max(0, Math.floor((__primaryMs - __memberMs) / 1000));
-         if (__lag > __maxLag) {
-            __maxLag = __lag;
-         }
-      }
-      print(__maxLag);
+      print(__repl_lag(__doc));
    "
+}
+
+# True if the server is a replica set member, for --function repllag.
+mongo_is_replset() {
+   local out
+   out=$(mongo_eval "$MONGO_JS_LIB
+print('replset|' + __replset());" 2>/dev/null | sed -n 's/^replset|//p' | tail -n 1)
+   [ "$out" = "true" ]
 }
 
 _js_quote() {
@@ -1306,6 +1276,45 @@ function __write(name, doc, ts) {
 // --skip-collection: true if this collection type is skipped.
 function __skip(name) {
    return P_SKIP.indexOf(',' + name + ',') !== -1;
+}
+
+// The replication lag, in seconds, from a replSetGetStatus document: how far
+// the most lagging member in SECONDARY, STARTUP2, RECOVERING or ROLLBACK is
+// behind the primary.  With no primary, e.g. during an election, the lag is
+// measured against the most recent optime of any member instead, so it is
+// not hidden when it is most likely to matter.  '' if there is nothing to
+// measure against, e.g. no replica set.
+function __repl_lag(doc) {
+   if (!doc || !Array.isArray(doc.members)) {
+      return '';
+   }
+   const __ms = (m) => (m && m.optimeDate ? new Date(m.optimeDate).getTime() : NaN);
+   let ref = null;
+   for (const m of doc.members) {
+      if (m.stateStr === 'PRIMARY' && !isNaN(__ms(m))) {
+         ref = m;
+         break;
+      }
+   }
+   if (!ref) {
+      for (const m of doc.members) {
+         if (!isNaN(__ms(m)) && (!ref || __ms(m) > __ms(ref))) {
+            ref = m;
+         }
+      }
+   }
+   if (!ref) {
+      return '';
+   }
+   let maxLag = 0;
+   for (const m of doc.members) {
+      if (m === ref || isNaN(__ms(m))
+          || !/^(SECONDARY|STARTUP2|RECOVERING|ROLLBACK)$/.test(m.stateStr || '')) {
+         continue;
+      }
+      maxLag = Math.max(maxLag, Math.floor((__ms(ref) - __ms(m)) / 1000));
+   }
+   return maxLag;
 }
 
 // True if the server is a replica set member.  hello replaced isMaster in
@@ -2626,9 +2635,14 @@ if [ "${0##*/}" = "$TOOL" ] || [ "${0##*/}" = "bash" -a "${_:-""}" = "$0" ]; the
    fi
 
    # The process triggers measure the server's own process, so it must run
-   # on this host; never measure another mongod or mongos instead.
+   # on this host; never measure another mongod or mongos instead.  repllag
+   # has no value outside a replica set.
    if [ "$OPT_STALK" ]; then
       case "$TRIGGER_FUNCTION" in
+         trg_repllag)
+            mongo_is_replset \
+               || die "--function $OPT_FUNCTION needs a replica set member, but the server is not in a replica set (or hello failed)"
+            ;;
          trg_process_cpu|trg_process_memory)
             trigger_pid="$(trigger_mongo_pid)" \
                || die "--function $OPT_FUNCTION needs the MongoDB server to run on this host, but $trigger_pid"
@@ -2904,7 +2918,10 @@ C<serverStatus.globalLock.currentQueue.writers>. Example:
   --function writewait --threshold 5
 
 With C<repllag>, the trigger value is the maximum replica set member lag behind
-the primary, in seconds, from C<replSetGetStatus>. C<replicationlag> and
+the primary, in seconds, from C<replSetGetStatus>.  When there is no primary,
+e.g. during an election, the lag is measured against the most recent optime of
+any member instead.  The server must be a replica set member: the tool exits
+with an error when it starts otherwise, e.g. on a standalone or a mongos. C<replicationlag> and
 C<waitForReplicationLag> are accepted as aliases. Example:
 
   --function repllag --threshold 30
