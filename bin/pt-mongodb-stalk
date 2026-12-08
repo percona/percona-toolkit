@@ -2584,8 +2584,10 @@ files that only the current user can read in a temporary directory, which is
 removed when the tool exits.
 
 Collecting data adds load to a server that may already be in trouble.  Each
-trigger check and each MongoDB sample starts a C<mongosh> process, and
-C<currentOp> lists every active operation on the server.
+trigger check starts a C<mongosh> process.  Each collection starts one
+C<mongosh> for the metadata and one that takes all the MongoDB samples, plus
+C<mongostat> and C<mongotop>.  C<currentOp> lists every active operation on
+the server.
 
 The collected files can contain sensitive data: the queries and their
 parameters in C<currentOp>, the process list, and the system journal.  Keep
