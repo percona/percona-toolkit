@@ -41,6 +41,16 @@ like($output, qr/^pt-mongodb-stalk \d+\.\d+\.\d+\n\z/, "--version prints the ver
 is($status, 1, "invalid --function exits 1");
 like($output, qr/Invalid --function value: bogus/, "invalid --function is reported");
 
+# The repllag aliases in the POD are accepted; misspellings of them are not.
+for my $alias ( qw(replicationlag waitForReplicationLag) ) {
+   ($status, $output) = run_capture("bash", $tool, "--function", $alias, "--help");
+   is($status, 0, "--function $alias is accepted") or diag($output);
+}
+for my $typo ( qw(replciationlag waitforreplciationlag) ) {
+   ($status, $output) = run_capture("bash", $tool, "--function", $typo, "--no-stalk");
+   like($output, qr/Invalid --function value: $typo/, "--function $typo is not accepted");
+}
+
 ($status, $output) = run_capture("bash", $tool, "--plugin", "$tmpdir/no-such-plugin", "--no-stalk");
 is($status, 1, "--plugin that is not a file exits 1");
 like($output, qr/Invalid --plugin value: \S+ is not a file/, "--plugin that is not a file is reported");

@@ -2038,7 +2038,7 @@ set_trg_func() {
          TRIGGER_FUNCTION="trg_process_memory"
          return 0
          ;;
-      replicationlag|replciationlag|waitforreplicationlag|waitforreplciationlag)
+      replicationlag|waitforreplicationlag)
          TRIGGER_FUNCTION="trg_repllag"
          return 0
          ;;
