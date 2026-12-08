@@ -38,6 +38,17 @@ case "$script" in
       ;;
 esac
 
+# FAKE_STATUS_VALUE: what a serverStatus trigger check prints (the status and
+# writewait triggers), even if empty; \n separates lines.
+if [ -n "${FAKE_STATUS_VALUE+set}" ]; then
+   case "$script" in
+      *"let __val = __doc;"*)
+         [ -n "$FAKE_STATUS_VALUE" ] && printf '%b\n' "$FAKE_STATUS_VALUE"
+         exit 0
+         ;;
+   esac
+fi
+
 case "$script" in
    *"print('identity|'"*)
       # The server's identity, for the process triggers.

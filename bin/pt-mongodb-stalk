@@ -2178,12 +2178,7 @@ trg_process_memory() {
 }
 
 trg_writewait() {
-   local value
-   value=$(mongo_status_value "globalLock.currentQueue.writers")
-   if [ -z "$value" ]; then
-      value=0
-   fi
-   echo "$value"
+   mongo_status_value "globalLock.currentQueue.writers"
 }
 
 trg_repllag() {
