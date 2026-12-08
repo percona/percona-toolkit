@@ -728,6 +728,7 @@ remove_pid_file() {
 CMD_MONGOSH="${CMD_MONGOSH:-"$(_which mongosh)"}"
 CMD_MONGOSTAT="${CMD_MONGOSTAT:-"$(_which mongostat)"}"
 CMD_MONGOTOP="${CMD_MONGOTOP:-"$(_which mongotop)"}"
+CMD_TIMEOUT="${CMD_TIMEOUT:-"$(_which timeout)"}"
 CMD_IOSTAT="${CMD_IOSTAT:-"$(_which iostat)"}"
 CMD_VMSTAT="${CMD_VMSTAT:-"$(_which vmstat)"}"
 CMD_MPSTAT="${CMD_MPSTAT:-"$(_which mpstat)"}"
@@ -747,6 +748,8 @@ CMD_TCPDUMP="${CMD_TCPDUMP:-"$(_which tcpdump)"}"
 
 MONGO_SHELL=""
 MONGO_CONNECT_JS=""    # mongosh script prefix that connects to MongoDB
+MONGO_TRIGGER_CONNECT_JS=""  # The same, with the --trigger-timeout limits
+MONGO_EVAL_TIMEOUT=""  # Seconds mongo_eval may take, set for trigger checks
 MONGO_TOOLS_CONFIG=""  # mongostat/mongotop --config file
 MONGO_IS_MONGOS=""     # The tool is connected to a mongos (no mongotop)
 
@@ -809,16 +812,43 @@ mongo_uri() {
 # mongostat/mongotop --config file.  Both contain the URI with the password,
 # so the password never appears on a command line, where it could be seen
 # in the process list (and in the ps samples this tool collects).
+# The URI for trigger checks: the driver gives up selecting the server and
+# connecting after --trigger-timeout seconds, unless the URI sets its own
+# limits.  The default, 30 seconds, would make each check against a server
+# that does not answer take 30 seconds.
+_trigger_uri() {
+   local uri="$1" ms sep param
+   if [ "${OPT_TRIGGER_TIMEOUT:-0}" -le 0 ]; then
+      echo "$uri"
+      return
+   fi
+   ms=$((OPT_TRIGGER_TIMEOUT * 1000))
+   for param in serverSelectionTimeoutMS connectTimeoutMS; do
+      if ! printf '%s' "$uri" | grep -qi "[?&]$param="; then
+         case "$uri" in
+            *[?\&]) sep="" ;;
+            *\?*)   sep="&" ;;
+            *)      sep="?" ;;
+         esac
+         uri="$uri$sep$param=$ms"
+      fi
+   done
+   echo "$uri"
+}
+
 setup_mongo_connection() {
    local uri
    uri="$(mongo_uri)" || die "Cannot build the MongoDB connection URI"
 
    MONGO_CONNECT_JS="$PT_TMPDIR/mongo-connect.js"
+   MONGO_TRIGGER_CONNECT_JS="$PT_TMPDIR/mongo-trigger-connect.js"
    MONGO_TOOLS_CONFIG="$PT_TMPDIR/mongo-tools.yaml"
    (
       umask 077
       printf 'db = connect(%s).getSiblingDB("admin");\n' "$(_js_quote "$uri")" \
          > "$MONGO_CONNECT_JS"
+      printf 'db = connect(%s).getSiblingDB("admin");\n' \
+         "$(_js_quote "$(_trigger_uri "$uri")")" > "$MONGO_TRIGGER_CONNECT_JS"
       printf 'uri: "%s"\n' "$(printf '%s' "$uri" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')" \
          > "$MONGO_TOOLS_CONFIG"
    ) || die "Cannot write the MongoDB connection files in $PT_TMPDIR"
@@ -832,17 +862,41 @@ setup_mongo_connection() {
 
 # Run a mongosh script against the server.  The script is written to a file
 # after the connection prefix; mongosh only runs files whose names end in .js.
+#
+# During a trigger check (see run_trigger_check), MONGO_EVAL_TIMEOUT is set:
+# the script connects with the --trigger-timeout driver limits and is
+# stopped after that many seconds, which $PT_TMPDIR/trigger-timed-out
+# records.
 mongo_eval() {
    local script="$1"
-   local file status
+   local file status connect_js="$MONGO_CONNECT_JS"
    file="$(mktemp "$PT_TMPDIR/mongo-eval.XXXXXX")" || return 1
    mv "$file" "$file.js" || return 1
    file="$file.js"
-   { cat "$MONGO_CONNECT_JS"; printf '%s\n' "$script"; } > "$file"
-   "$MONGO_SHELL" --nodb --quiet "$file"
-   status=$?
+   if [ "${MONGO_EVAL_TIMEOUT:-0}" -gt 0 ] && [ -n "$MONGO_TRIGGER_CONNECT_JS" ]; then
+      connect_js="$MONGO_TRIGGER_CONNECT_JS"
+   fi
+   { cat "$connect_js"; printf '%s\n' "$script"; } > "$file"
+   if [ "${MONGO_EVAL_TIMEOUT:-0}" -gt 0 ] && [ -n "$CMD_TIMEOUT" ]; then
+      # -k: mongosh gets SIGTERM, then SIGKILL 2 seconds later.
+      "$CMD_TIMEOUT" -k 2 "$MONGO_EVAL_TIMEOUT" "$MONGO_SHELL" --nodb --quiet "$file"
+      status=$?
+      if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+         touch "$PT_TMPDIR/trigger-timed-out"
+      fi
+   else
+      "$MONGO_SHELL" --nodb --quiet "$file"
+      status=$?
+   fi
    rm -f "$file"
    return $status
+}
+
+# maxTimeMS for the commands of a trigger check: --trigger-timeout, so the
+# server stops the work the tool stopped waiting for; 0 (no limit) outside
+# trigger checks.
+_trigger_max_time_ms() {
+   echo $(( ${MONGO_EVAL_TIMEOUT:-0} * 1000 ))
 }
 
 mongo_monitor_exec() {
@@ -906,7 +960,7 @@ mongo_status_value() {
    local var="$1"
    mongo_eval "
       const __pt = db.getSiblingDB('admin');
-      const __doc = __pt.runCommand({serverStatus: 1});
+      const __doc = __pt.runCommand({serverStatus: 1, maxTimeMS: $(_trigger_max_time_ms)});
       let __val = __doc;
       for (const __part of $(_js_quote "$var").split('.')) {
          if (__val && Object.prototype.hasOwnProperty.call(__val, __part)) {
@@ -937,7 +991,7 @@ mongo_currentop_count() {
       const __pt = db.getSiblingDB('admin');
       // In the currentOp command, fields other than currentOp and $-options are
       // filters; it returns the operations of all users the user may see.
-      const __doc = __pt.runCommand({currentOp: 1, active: true});
+      const __doc = __pt.runCommand({currentOp: 1, active: true, maxTimeMS: $(_trigger_max_time_ms)});
       const __parts = $(_js_quote "$field").split('.');
       const __re = ${js_regex};
       let __count = 0;
@@ -967,7 +1021,7 @@ mongo_repl_lag_seconds() {
    mongo_eval "$MONGO_JS_LIB
       let __doc = {};
       try {
-         __doc = db.getSiblingDB('admin').runCommand({replSetGetStatus: 1});
+         __doc = db.getSiblingDB('admin').runCommand({replSetGetStatus: 1, maxTimeMS: $(_trigger_max_time_ms)});
       } catch (e) {
          __doc = {};
       }
@@ -2072,10 +2126,18 @@ trigger_label() {
 
 # The trigger options the function uses, for the options logged in RAN_WITH.
 trigger_options() {
+   local opts=""
    case "$TRIGGER_FUNCTION" in
-      trg_currentop) echo " --variable=$OPT_VARIABLE --match=$OPT_MATCH" ;;
-      trg_status|trg_plugin) echo " --variable=$OPT_VARIABLE" ;;
+      trg_currentop) opts=" --variable=$OPT_VARIABLE --match=$OPT_MATCH" ;;
+      trg_status|trg_plugin) opts=" --variable=$OPT_VARIABLE" ;;
    esac
+   case "$TRIGGER_FUNCTION" in
+      trg_status|trg_currentop|trg_writewait|trg_repllag|trg_plugin)
+         opts="$opts --trigger-timeout=$OPT_TRIGGER_TIMEOUT"
+         [ "$OPT_TRIGGER_TIMEOUT_MATCH" ] && opts="$opts --trigger-timeout-match"
+         ;;
+   esac
+   echo "$opts"
 }
 
 # Copy the value of a lowercase option name (e.g. --ssl-ca-file) to the
@@ -2406,6 +2468,14 @@ _is_number() {
       | awk 'NR > 1 { exit 1 } !/^-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?$/ { exit 1 }'
 }
 
+# Run the trigger function, with its MongoDB queries limited by
+# --trigger-timeout.  It runs in a subshell, so MONGO_EVAL_TIMEOUT is set
+# only for the check, and plugins that use mongo_eval get the limit too.
+run_trigger_check() {
+   MONGO_EVAL_TIMEOUT="${OPT_TRIGGER_TIMEOUT:-0}"
+   $TRIGGER_FUNCTION "$OPT_VARIABLE"
+}
+
 stalk() {
    local cycles_true=0
    local matched=""
@@ -2414,10 +2484,26 @@ stalk() {
    while oktorun; do
       local msg=""
       if [ "$OPT_STALK" ]; then
-         local value
-         value=$($TRIGGER_FUNCTION "$OPT_VARIABLE")
+         local value timed_out=""
+         rm -f "$PT_TMPDIR/trigger-timed-out"
+         value=$(run_trigger_check)
          local trg_exit_status=$?
-         if [ -z "$value" ]; then
+         if [ -f "$PT_TMPDIR/trigger-timed-out" ]; then
+            rm -f "$PT_TMPDIR/trigger-timed-out"
+            timed_out="yes"
+         fi
+         if [ "$timed_out" ]; then
+            value="timeout"
+            if [ "$OPT_TRIGGER_TIMEOUT_MATCH" ]; then
+               warn "Trigger check timed out after $OPT_TRIGGER_TIMEOUT seconds; counted as a match (--trigger-timeout-match)"
+               matched="yes"
+               cycles_true=$((cycles_true + 1))
+            else
+               warn "Trigger check timed out after $OPT_TRIGGER_TIMEOUT seconds"
+               matched=""
+               cycles_true=0
+            fi
+         elif [ -z "$value" ]; then
             warn "Detected value is empty; something failed? Trigger exit status: $trg_exit_status"
             matched=""
             cycles_true=0
@@ -2663,6 +2749,9 @@ if [ "${0##*/}" = "$TOOL" ] || [ "${0##*/}" = "bash" -a "${_:-""}" = "$0" ]; the
       setup_mongo_connection
       ping_output="$(mongo_eval "db.runCommand({ping: 1})" 2>&1)" \
          || die "Cannot connect to MongoDB: $(echo "$ping_output" | tail -n 1)"
+      if [ "$OPT_STALK" ] && [ "${OPT_TRIGGER_TIMEOUT:-0}" -gt 0 ] && [ -z "$CMD_TIMEOUT" ]; then
+         warn "Cannot find timeout; trigger checks are limited only by the driver's connection timeouts, not by --trigger-timeout.  Install coreutils or set CMD_TIMEOUT."
+      fi
       # mongotop uses the top command, which only a mongod has.
       if [ "$OPT_COLLECT" ] && ! _should_skip "mongotop" && mongo_is_mongos; then
          MONGO_IS_MONGOS="yes"
@@ -3250,6 +3339,31 @@ Give the value after a space, as in C<--sslPEMKeyFile value>.
 C<--sslPEMKeyFile=value> is not accepted, and this name cannot be used in a
 config file: use L<"--ssl-pem-key-file"> there.
 
+=item --trigger-timeout
+
+type: int; default: 10
+
+Seconds a trigger check may take.  Each MongoDB query of a check runs with
+C<serverSelectionTimeoutMS> and C<connectTimeoutMS> (unless L<"--uri"> sets
+them), and C<maxTimeMS>, set to this value, and C<mongosh> is stopped after
+this many seconds.  Without a limit, a server that does not answer would make
+each check take 30 seconds, the driver's default, or never end if the server
+accepts the connection but the command blocks, so L<"--interval"> and
+L<"--cycles"> would not mean what they say.  0 means no limit.
+
+A check that times out is logged as a timeout.  It does not match, and resets
+the count of L<"--cycles">, unless L<"--trigger-timeout-match"> is given.
+This applies to the triggers that query MongoDB, plugins that use
+C<mongo_eval> included (see L<"--plugin">).  The stop needs the C<timeout>
+command (coreutils); without it, only the driver limits apply.
+
+=item --trigger-timeout-match
+
+Count a trigger check that times out as a match.  See
+L<"--trigger-timeout">.  A server that stops answering is often exactly when the data is needed: with
+this option, L<"--cycles"> checks in a row that time out trigger a
+collection.
+
 =item --uri
 
 type: string
@@ -3545,6 +3659,8 @@ example to use a C<mongosh> that is not in C<PATH>:
 =item CMD_SYSCTL
 
 =item CMD_TCPDUMP
+
+=item CMD_TIMEOUT
 
 =item CMD_TOP
 

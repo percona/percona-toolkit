@@ -38,16 +38,19 @@ case "$script" in
       ;;
 esac
 
-# FAKE_STATUS_VALUE: what a serverStatus trigger check prints (the status and
-# writewait triggers), even if empty; \n separates lines.
-if [ -n "${FAKE_STATUS_VALUE+set}" ]; then
-   case "$script" in
-      *"let __val = __doc;"*)
+# A serverStatus trigger check (the status and writewait triggers).
+# FAKE_STATUS_BLOCK: hang for that many seconds first, like a server that does
+# not answer; sleep does not hold stdout, so a stopped check ends at once.
+# FAKE_STATUS_VALUE: what the check prints, even if empty; \n separates lines.
+case "$script" in
+   *"let __val = __doc;"*)
+      [ -n "${FAKE_STATUS_BLOCK:-}" ] && sleep "$FAKE_STATUS_BLOCK" >/dev/null 2>&1
+      if [ -n "${FAKE_STATUS_VALUE+set}" ]; then
          [ -n "$FAKE_STATUS_VALUE" ] && printf '%b\n' "$FAKE_STATUS_VALUE"
          exit 0
-         ;;
-   esac
-fi
+      fi
+      ;;
+esac
 
 case "$script" in
    *"print('mongos|'"*)

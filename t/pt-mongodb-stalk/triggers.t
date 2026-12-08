@@ -97,8 +97,8 @@ $output = stalk($uri, $first_check, "--function", "currentop", "--variable", "ns
    "--match", "^$test_db\\.slow\$", "--threshold", "0", "--cycles", "1");
 like($output, qr/Check results: currentop\(ns\)=0, matched=no/,
    "currentop: no matching operations is 0");
-like($output, qr/--function=currentop --variable=ns --match=\^\Q$test_db\E\\.slow\$ --threshold=/,
-   "currentop: the options logged include --variable and --match");
+like($output, qr/--function=currentop --variable=ns --match=\^\Q$test_db\E\\.slow\$ --trigger-timeout=10 --threshold=/,
+   "currentop: the options logged include --variable, --match and --trigger-timeout");
 
 mongosh_eval($uri, "db.getSiblingDB(\"$test_db\").slow.insertOne({x: 1})");
 my $slow = fork();
@@ -196,9 +196,49 @@ if ( my $mongos = $ENV{PT_TEST_MONGODB_MONGOS_URI} ) {
       "repllag: an error at start on a mongos");
 }
 
-# Never leave the secondary locked, the slow query running, or the test
-# database behind.
+# ###########################################################################
+# A server that stops answering: --trigger-timeout stops each check, and with
+# --trigger-timeout-match the timeouts trigger a collection.  The server's
+# process is stopped with SIGSTOP by a before_stalk plugin, after the tool
+# has connected, so only if it runs on this host and the test may signal it.
+# ###########################################################################
+
+my $stopped_pid;
+my $server_pid = mongosh_eval($uri, "print(String(db.serverStatus().pid))");
+SKIP: {
+   skip "the server does not run on this host as this user", 6
+      unless $server_pid =~ m/^\d+$/ && kill(0, $server_pid);
+   my $plugin = "$tmpdir/stop-server.sh";
+   open my $fh, ">", $plugin or die "Cannot write $plugin: $OS_ERROR";
+   print {$fh} "before_stalk() { kill -STOP $server_pid; }\n";
+   close $fh;
+
+   $stopped_pid = $server_pid;
+   my $start = time;
+   $output = stalk($uri, qr/(?s:Check results: .*){2}/, "--plugin", $plugin,
+      "--function", "status", "--variable", "connections.current",
+      "--threshold", "0", "--cycles", "2", "--trigger-timeout", "2");
+   my $elapsed = time - $start;
+   kill 'CONT', $server_pid;
+   like($output, qr/Trigger check timed out after 2 seconds\n/, "stopped server: the check times out");
+   like($output, qr/Check results: status\(connections\.current\)=timeout, matched=no, cycles_true=0\n/,
+      "stopped server: a timeout does not match by default");
+   ok($elapsed < 30, "stopped server: two checks take seconds ($elapsed s)");
+
+   $output = stalk($uri, $exited, "--plugin", $plugin,
+      "--function", "status", "--variable", "connections.current",
+      "--threshold", "1000000", "--cycles", "2", "--trigger-timeout", "2", "--trigger-timeout-match");
+   kill 'CONT', $server_pid;
+   like($output, qr/Check results: status\(connections\.current\)=timeout, matched=yes, cycles_true=2\n/,
+      "stopped server, --trigger-timeout-match: timeouts match");
+   like($output, qr/Collect 1 triggered/, "stopped server, --trigger-timeout-match: triggers a collection");
+   is(mongosh_eval($uri, "print(db.runCommand({ping: 1}).ok)"), "1", "stopped server: answers again");
+}
+
+# Never leave the server stopped, the secondary locked, the slow query
+# running, or the test database behind.
 END {
+   kill 'CONT', $stopped_pid if $stopped_pid;
    if ( $secondary ) {
       mongosh_eval($secondary, "while (db.currentOp().fsyncLock) db.fsyncUnlock()");
    }

@@ -153,4 +153,73 @@ LAGS
 $output = first_check(undef, "--function", "repllag", "--threshold", "5");
 like($output, qr/Check results: repllag=/, "repllag in a replica set: checks run");
 
+# ###########################################################################
+# --trigger-timeout and --trigger-timeout-match
+# ###########################################################################
+
+# A server that does not answer: each check is stopped after --trigger-timeout
+# seconds and logged as a timeout, which does not match by default.
+{
+   local $ENV{FAKE_STATUS_BLOCK} = 30;
+   my $start = time;
+   $output = run_capture_until(
+      qr/(?s:Check results: .*){2}/, 60,
+      "bash", $tool, "--host", "localhost", "--port", "27017",
+      "--trigger-timeout", "1", "--cycles", "2",
+      "--no-collect", "--iterations", "1", "--sleep", "0", "--interval", "1",
+      "--disk-pct-free", "1", "--verbose", "3", "--pid", "$tmpdir/timeout-1.pid",
+   );
+   my $elapsed = time - $start;
+   like($output, qr/Trigger check timed out after 1 seconds\n/, "timeout: logged as a timeout");
+   like($output, qr/Check results: status\(connections\.active\)=timeout, matched=no, cycles_true=0\n/,
+      "timeout: does not match by default");
+   unlike($output, qr/Detected value is empty/, "timeout: not reported as an empty value");
+   unlike($output, qr/Collect 1 triggered/, "timeout: no collection by default");
+   ok($elapsed < 15, "timeout: two checks take seconds, not the 30 the server hangs ($elapsed s)");
+   like($output, qr/--trigger-timeout=1 --threshold=/, "--trigger-timeout is in the options logged");
+
+   # --trigger-timeout-match: --cycles timeouts in a row trigger a collection.
+   $output = run_capture_until(
+      qr/Collect 1 triggered/, 60,
+      "bash", $tool, "--host", "localhost", "--port", "27017",
+      "--trigger-timeout", "1", "--trigger-timeout-match", "--cycles", "2",
+      "--no-collect", "--iterations", "1", "--sleep", "0", "--interval", "1",
+      "--disk-pct-free", "1", "--verbose", "3", "--pid", "$tmpdir/timeout-2.pid",
+   );
+   like($output, qr/timed out after 1 seconds; counted as a match \(--trigger-timeout-match\)/,
+      "--trigger-timeout-match: logged");
+   like($output, qr/Check results: status\(connections\.active\)=timeout, matched=yes, cycles_true=1\n/,
+      "--trigger-timeout-match: the first timeout matches");
+   like($output, qr/Check results: status\(connections\.active\)=timeout, matched=yes, cycles_true=2\n/,
+      "--trigger-timeout-match: the second timeout matches");
+   like($output, qr/Collect 1 triggered/, "--trigger-timeout-match: --cycles timeouts trigger a collection");
+   like($output, qr/--trigger-timeout=1 --trigger-timeout-match --threshold=/,
+      "--trigger-timeout-match is in the options logged");
+}
+
+# The trigger checks connect with the driver limits and send maxTimeMS; the
+# other scripts (here the ping at start) do not.
+sub trigger_script_with {
+   my (@args) = @_;
+   unlink $ENV{MONGOSH_LOG};
+   first_check("5", @args);
+   my @scripts = split /^(?=--nodb --quiet )/m, slurp_file($ENV{MONGOSH_LOG});
+   my ($check) = grep { m/let __val = __doc;/ } @scripts;
+   my ($ping)  = grep { m/ping: 1/ } @scripts;
+   return ($check || '', $ping || '');
+}
+my ($check, $ping) = trigger_script_with("--trigger-timeout", "3");
+like($check, qr{connect\('mongodb://localhost:27017/\?serverSelectionTimeoutMS=3000&connectTimeoutMS=3000'\)},
+   "trigger check: driver limits of --trigger-timeout");
+like($check, qr/serverStatus: 1, maxTimeMS: 3000\}/, "trigger check: maxTimeMS of --trigger-timeout");
+unlike($ping, qr/TimeoutMS/, "other scripts: no driver limits");
+
+($check) = trigger_script_with("--uri", "mongodb://localhost:27017/?serverSelectionTimeoutMS=500", "--trigger-timeout", "3");
+like($check, qr{connect\('mongodb://localhost:27017/\?serverSelectionTimeoutMS=500&connectTimeoutMS=3000'\)},
+   "trigger check: a limit set in --uri is kept");
+
+($check) = trigger_script_with("--trigger-timeout", "0");
+like($check, qr{connect\('mongodb://localhost:27017/'\)}, "--trigger-timeout 0: no driver limits");
+like($check, qr/maxTimeMS: 0\}/, "--trigger-timeout 0: no maxTimeMS limit");
+
 done_testing;
