@@ -150,4 +150,41 @@ like(slurp_file($ENV{MONGOSH_LOG}), qr/^print\("from mongo_eval"\)$/m,
 is_deeply([ grep { m/\Q$password\E/ } @mongosh_args ], [],
    "no password on the plugin's mongosh command lines");
 
+# ###########################################################################
+# --function: built-in names come before files in the current directory.
+# ###########################################################################
+
+# Each file records that it was sourced.  The tool stops right after reading
+# --function, at the missing --plugin file, so no server is needed.
+my $cwd_dir = "$tmpdir/cwd";
+mkdir $cwd_dir;
+my $sourced = "$tmpdir/sourced.log";
+for my $name ( qw(status cpu mytrigger) ) {
+   write_file("$cwd_dir/$name", "echo $name >> '$sourced'\ntrg_plugin() { echo 0; }\n");
+}
+sub sourced_for {
+   my ($function) = @_;
+   unlink $sourced;
+   my $pid = fork();
+   die "Cannot fork: $OS_ERROR" unless defined $pid;
+   if ( !$pid ) {
+      chdir $cwd_dir or die "Cannot chdir: $OS_ERROR";
+      open STDOUT, ">", "/dev/null";
+      open STDERR, ">", "/dev/null";
+      exec "bash", $tool, "--function", $function, "--plugin", "$tmpdir/no-such-plugin", "--no-stalk";
+      die "Cannot exec: $OS_ERROR";
+   }
+   waitpid($pid, 0);
+   return -f $sourced ? slurp_file($sourced) : "";
+}
+
+is(sourced_for("status"), "", "--function status uses the built-in trigger, not ./status");
+is(sourced_for("CPU"), "", "--function CPU uses the built-in trigger, not ./cpu");
+is(sourced_for("./status"), "status\n", "--function ./status is the file");
+is(sourced_for("mytrigger"), "mytrigger\n",
+   "--function with a name that is not built-in is a file in the current directory");
+($status, $output) = run_capture("bash", $tool, "--function", "$tmpdir/no-such-dir/status", "--no-stalk");
+like($output, qr/Invalid --function value: \S+no-such-dir\/status/,
+   "--function with a / that is not a file is invalid, not the built-in trigger");
+
 done_testing;

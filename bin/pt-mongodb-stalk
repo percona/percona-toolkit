@@ -2012,15 +2012,37 @@ trigger_options() {
    esac
 }
 
+# A --function value with a / is a plugin file.  Otherwise a built-in name
+# comes first, and only another name is looked for as a file: pt-stalk sourced
+# a file named e.g. "status" in the current directory instead of using the
+# built-in trigger, and the tool usually runs as root.
 set_trg_func() {
    local func="$1"
-   if [ -f "$func" ]; then
-      . "$func"
-      TRIGGER_FUNCTION="trg_plugin"
+   case "$func" in
+      */*)
+         [ -f "$func" ] || return 1
+         _source_trg_plugin "$func"
+         return 0
+         ;;
+   esac
+   if _set_builtin_trg_func "$func"; then
       return 0
    fi
+   if [ -f "$func" ]; then
+      _source_trg_plugin "$func"
+      return 0
+   fi
+   return 1
+}
 
-   func=$(echo "$func" | tr '[:upper:]' '[:lower:]')
+_source_trg_plugin() {
+   . "$1"
+   TRIGGER_FUNCTION="trg_plugin"
+}
+
+_set_builtin_trg_func() {
+   local func
+   func=$(echo "$1" | tr '[:upper:]' '[:lower:]')
    case "$func" in
       status|currentop|cpu|memory|writewait|repllag)
          TRIGGER_FUNCTION="trg_$func"
@@ -2800,7 +2822,10 @@ C<waitForReplicationLag> are accepted as aliases. Example:
   --function repllag --threshold 30
 
 You can also specify a file that defines C<trg_plugin>, which gets
-L<"--variable"> as its first argument and prints the trigger value.
+L<"--variable"> as its first argument and prints the trigger value.  A value
+with a C</>, such as C<./mytrigger.sh>, is always a file.  A value without
+one is a file only if it is not one of the built-in names above: a file named
+C<status> in the current directory does not replace the C<status> trigger.
 
 =item --help
 
