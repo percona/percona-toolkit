@@ -2484,10 +2484,13 @@ if [ "${0##*/}" = "$TOOL" ] || [ "${0##*/}" = "bash" -a "${_:-""}" = "$0" ]; the
    done
 
    if [ -n "$OPT_ASK_PASS" ]; then
+      [ -t 0 ] || die "--ask-pass needs a terminal; use a config file with password=... instead"
       stty_orig=$(stty -g)
       echo -n "Enter MongoDB password: "
       stty -echo
-      read OPT_PASSWORD
+      # -r and an empty IFS: the password as typed, backslashes and leading
+      # or trailing spaces included.
+      IFS= read -r OPT_PASSWORD
       stty "$stty_orig"
       echo
    fi
@@ -2641,7 +2644,8 @@ fail to start.
 Prompt for a password when connecting to MongoDB.
 
 Use this instead of L<"--password"> to keep the password out of the process
-list.  See L<"RISKS">.
+list.  See L<"RISKS">.  The tool exits with an error if its standard input is
+not a terminal.
 
 =item --authenticationDatabase
 
