@@ -91,10 +91,42 @@ ok(-f "$p-vmstat", "--system-only collects system data");
 is_deeply([ grep { -e "$p-$_" } qw(serverstatus currentop hostinfo mongostat mongotop pmap) ], [],
    "--system-only collects no MongoDB data");
 
-# --system-only with a trigger that uses MongoDB still connects to it.
+# --system-only --no-stalk (collect_with's default): no trigger at all, so
+# no mongosh, even with the default --function status.
 unlink $ENV{MONGOSH_ARGS_LOG};
 ($status, $output, $p) = collect_with("--system-only");
-ok(-e $ENV{MONGOSH_ARGS_LOG}, "--system-only --function status runs mongosh");
+is($status, 0, "--system-only --no-stalk exits 0") or diag($output);
+ok(!-e $ENV{MONGOSH_ARGS_LOG}, "--system-only --no-stalk does not run mongosh");
+ok(-f "$p-vmstat", "--system-only --no-stalk collects system data");
+
+# ... nor does it need mongosh to be installed.  PATH has the fake commands
+# except mongosh, and the system directories.
+SKIP: {
+   skip "mongosh is installed in /usr/bin or /bin", 2
+      if grep { -x $_ } qw(/usr/bin/mongosh /bin/mongosh);
+   my $no_mongosh = "$tmpdir/bin-no-mongosh";
+   mkdir $no_mongosh;
+   for my $file ( glob("$fakebin/*") ) {
+      (my $name = $file) =~ s{.*/}{};
+      next if $name eq 'mongosh';
+      symlink $file, "$no_mongosh/$name" or die "Cannot symlink $file: $OS_ERROR";
+   }
+   local $ENV{PATH} = "$no_mongosh:/usr/bin:/bin:/usr/sbin:/sbin";
+   ($status, $output, $p) = collect_with("--system-only");
+   is($status, 0, "--system-only --no-stalk without mongosh exits 0") or diag($output);
+   ok(-f "$p-vmstat", "--system-only --no-stalk without mongosh collects system data");
+}
+
+# --system-only with a trigger that uses MongoDB still connects to it.
+unlink $ENV{MONGOSH_ARGS_LOG};
+my $stalk_out = run_capture_until(
+   qr/Check results: /, 30,
+   "bash", $tool, "--host", "localhost", "--port", "27017", "--system-only",
+   "--no-collect", "--iterations", "1", "--sleep", "0", "--interval", "1",
+   "--disk-pct-free", "1", "--verbose", "3", "--pid", "$tmpdir/system-only-stalk.pid",
+);
+ok(-e $ENV{MONGOSH_ARGS_LOG}, "--system-only --function status runs mongosh")
+   or diag($stalk_out);
 
 ($status, $output) = collect_with("--system-only", "--mongodb-only");
 like($output, qr/Both options --system-only and --mongodb-only specified/,

@@ -2499,13 +2499,18 @@ if [ "${0##*/}" = "$TOOL" ] || [ "${0##*/}" = "bash" -a "${_:-""}" = "$0" ]; the
       OPT_CYCLES=0
    fi
 
-   # With --system-only and a trigger that does not use MongoDB, MongoDB is not
-   # needed at all, as pt-stalk does not need MySQL with --system-only.
+   # With --system-only and no trigger that uses MongoDB (--no-stalk, or a
+   # trigger on the host or the server's process), MongoDB is not needed at
+   # all, as pt-stalk does not need MySQL with --system-only.
    need_mongodb="yes"
    if [ "$OPT_SYSTEM_ONLY" ]; then
-      case "$TRIGGER_FUNCTION" in
-         trg_cpu|trg_memory|trg_process_cpu|trg_process_memory) need_mongodb="" ;;
-      esac
+      if [ -z "$OPT_STALK" ]; then
+         need_mongodb=""
+      else
+         case "$TRIGGER_FUNCTION" in
+            trg_cpu|trg_memory|trg_process_cpu|trg_process_memory) need_mongodb="" ;;
+         esac
+      fi
    fi
 
    [ "$need_mongodb" ] && choose_mongo_shell
@@ -3028,9 +3033,10 @@ collect immediately.
 
 Trigger only operating system related captures, ignoring all others.
 
-If the trigger does not use MongoDB (L<"--function"> C<cpu>, C<memory>,
-C<process-cpu> or C<process-memory>), the tool does not connect to MongoDB at
-all.
+With C<--no-stalk> (see L<"--stalk">), or if the trigger does not use MongoDB
+(L<"--function"> C<cpu>, C<memory>, C<process-cpu> or C<process-memory>), the
+tool does not connect to MongoDB at all, and C<mongosh> need not be
+installed.
 
 =item --threshold
 
