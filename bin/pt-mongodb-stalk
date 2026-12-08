@@ -1464,6 +1464,11 @@ MONGO_JS
 read -r -d '' MONGO_JS_LOOP <<'MONGO_JS'
 const __is_replset = __replset();
 const __start = Date.now();
+// One mongosh runs every command in turn, so each gets at most one interval:
+// a command that hangs on the server (replSetGetStatus during an election,
+// currentOp under heavy contention) costs that sample, not all the later
+// ones.
+const __maxTimeMS = P_INTERVAL * 1000;
 for (let i = 0; i < P_COUNT; i++) {
    const __wait = __start + i * P_INTERVAL * 1000 - Date.now();
    if (__wait > 0) {
@@ -1472,17 +1477,18 @@ for (let i = 0; i < P_COUNT; i++) {
    const ts = __ts();
    if (!__skip('serverstatus')) {
       __try('serverStatus', () => {
-         const status = __cmd({serverStatus: 1});
+         const status = __cmd({serverStatus: 1, maxTimeMS: __maxTimeMS});
          __write('serverstatus', status, ts);
          __fs.appendFileSync(__file('serverstatus-ext'), __extTable(status));
       });
    }
    if (!__skip('currentop')) {
       __try('currentOp', () => __write('currentop',
-         __cmd({currentOp: 1, active: true}), ts));
+         __cmd({currentOp: 1, active: true, maxTimeMS: __maxTimeMS}), ts));
    }
    if (__is_replset && !__skip('replsetgetstatus')) {
-      __try('replSetGetStatus', () => __write('replsetgetstatus', __cmd({replSetGetStatus: 1}), ts));
+      __try('replSetGetStatus', () => __write('replsetgetstatus',
+         __cmd({replSetGetStatus: 1, maxTimeMS: __maxTimeMS}), ts));
    }
 }
 MONGO_JS
@@ -3363,7 +3369,10 @@ the error output of the commands it ran.
 
 Time series are collected every L<"--sleep-collect"> seconds for
 L<"--run-time"> seconds.  For example, C<--run-time 5 --sleep-collect 1> takes
-5 samples of serverStatus and runs commands like C<vmstat 1 5>.
+5 samples of serverStatus and runs commands like C<vmstat 1 5>.  Each
+C<serverStatus>, C<currentOp> and C<replSetGetStatus> of a sample runs with
+C<maxTimeMS> set to L<"--sleep-collect">, so one that hangs on the server
+loses that sample, logged in C<E<lt>prefixE<gt>-output>, not the later ones.
 
 All collectors start at once, and none waits for MongoDB: if the server
 stalls, the operating system data is still collected.  The process data

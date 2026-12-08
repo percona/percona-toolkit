@@ -35,6 +35,16 @@ unlike(slurp_file($ENV{MONGO_TOOLS_LOG}), qr/^mongostat/m, "mongostat is not run
 like(slurp_file($ENV{MONGOSH_LOG}), qr/^const P_SKIP = ',mongostat,metadata,';$/m,
    "--skip-collection is passed to the mongosh scripts");
 
+# Each command of the time series has a time limit of one --sleep-collect.
+like(slurp_file($ENV{MONGOSH_LOG}), qr/^const __maxTimeMS = P_INTERVAL \* 1000;$/m,
+   "the time series commands are limited to one --sleep-collect");
+like(slurp_file($ENV{MONGOSH_LOG}), qr/^const P_INTERVAL = 1;$/m, "P_INTERVAL is --sleep-collect");
+my ($loop) = slurp_file($ENV{MONGOSH_LOG}) =~ m/^(const __maxTimeMS = .*?^\})$/ms;
+my @cmds = ($loop || '') =~ m/__cmd\(\{((?:serverStatus|currentOp|replSetGetStatus)[^}]*)\}/g;
+is(scalar @cmds, 3, "the time series runs serverStatus, currentOp and replSetGetStatus");
+is_deeply([ grep { !/maxTimeMS: __maxTimeMS/ } @cmds ], [],
+   "serverStatus, currentOp and replSetGetStatus have maxTimeMS");
+
 # Skipping all of serverStatus, currentOp and replSetGetStatus: the mongosh
 # collection loop is not started at all.
 unlink $ENV{MONGOSH_LOG};
