@@ -1904,11 +1904,34 @@ collect_system_data_loop() {
 # as "--name value" and cannot be set in a config file, where every line is
 # name=value.  parse_options would report "--name=value" as an unknown option
 # on the command line, and silently ignore it in the global config files, so
-# detect both cases here and print a clear error instead.  Only option names
-# are printed, never their values.
+# detect both cases here and print a clear error instead, naming the option's
+# lowercase name (--authentication-database, --ssl-ca-file,
+# --ssl-pem-key-file), which works everywhere.  Only option names are
+# printed, never their values.
+# The lowercase name of an option with uppercase letters, if it has one.
+_lowercase_option() {
+   case "$1" in
+      authenticationDatabase) echo "authentication-database" ;;
+      sslCAFile)              echo "ssl-ca-file" ;;
+      sslPEMKeyFile)          echo "ssl-pem-key-file" ;;
+   esac
+}
+
+# How to give an option with uppercase letters: its lowercase name if it has
+# one, else "--name <value>" on the command line.
+_uppercase_option_hint() {
+   local alias
+   alias=$(_lowercase_option "$1")
+   if [ -n "$alias" ]; then
+      echo "use '$alias' instead"
+   else
+      echo "give it on the command line as '--$1 <value>'"
+   fi
+}
+
 check_uppercase_options() {
    local errors=0
-   local arg name
+   local arg name alias
    for arg in "$@"; do
       [ "$arg" = "--" ] && break
       case "$arg" in
@@ -1916,7 +1939,12 @@ check_uppercase_options() {
             name="${arg%%=*}"
             case "$name" in
                *[[:upper:]]*)
-                  echo "Use '$name <value>' instead of '$name=<value>': options with uppercase letters must be separated from their value by a space." >&2
+                  alias=$(_lowercase_option "${name#--}")
+                  if [ -n "$alias" ]; then
+                     echo "Use '$name <value>' instead of '$name=<value>', or '--$alias=<value>': options with uppercase letters must be separated from their value by a space." >&2
+                  else
+                     echo "Use '$name <value>' instead of '$name=<value>': options with uppercase letters must be separated from their value by a space." >&2
+                  fi
                   errors=$((errors + 1))
                   ;;
             esac
@@ -1939,12 +1967,10 @@ check_uppercase_options() {
 
    local config_file
    for config_file in $global_files; do
-      _uppercase_config_options "$config_file" \
-         "is ignored in this config file; give it on the command line"
+      _uppercase_config_options "$config_file" "is ignored in this config file"
    done
    for config_file in $config_files; do
-      _uppercase_config_options "$config_file" \
-         "cannot be set in a config file; give it on the command line" \
+      _uppercase_config_options "$config_file" "cannot be set in a config file" \
          && errors=$((errors + 1))
    done
 
@@ -1961,7 +1987,7 @@ _uppercase_config_options() {
    grep -n -E '^[[:space:]]*[A-Za-z-]*[[:upper:]][A-Za-z-]*[[:space:]]*=' "$config_file" 2>/dev/null \
       | while IFS= read -r line; do
          name=$(echo "${line#*:}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*=.*$//')
-         echo "$config_file line ${line%%:*}: option '$name' $msg as '--$name <value>'."
+         echo "$config_file line ${line%%:*}: option '$name' $msg; $(_uppercase_option_hint "$name")."
       done | grep . >&2
 }
 
@@ -2010,6 +2036,23 @@ trigger_options() {
       trg_currentop) echo " --variable=$OPT_VARIABLE --match=$OPT_MATCH" ;;
       trg_status|trg_plugin) echo " --variable=$OPT_VARIABLE" ;;
    esac
+}
+
+# Copy the value of a lowercase option name (e.g. --ssl-ca-file) to the
+# option with uppercase letters it stands for (--sslCAFile), unless that one
+# was given a different value.  $5 is the default of the uppercase option.
+_use_lowercase_option() {
+   local upper_var="$1" lower_var="$2" upper="$3" lower="$4" default="${5:-}"
+   local upper_val lower_val
+   eval "upper_val=\"\${OPT_$upper_var:-}\""
+   eval "lower_val=\"\${OPT_$lower_var:-}\""
+   [ -n "$lower_val" ] || return 0
+   if [ -n "$upper_val" ] && [ "$upper_val" != "$default" ] \
+      && [ "$upper_val" != "$lower_val" ]; then
+      option_error "--$upper and --$lower are the same option; give only one"
+      return 0
+   fi
+   eval "OPT_$upper_var=\"\$lower_val\""
 }
 
 # A --function value with a / is a plugin file.  Otherwise a built-in name
@@ -2468,6 +2511,14 @@ if [ "${0##*/}" = "$TOOL" ] || [ "${0##*/}" = "bash" -a "${_:-""}" = "$0" ]; the
       usage_or_errors "$0" >/dev/null || exit 1
    fi
 
+   # The lowercase names of the options with uppercase letters, which can be
+   # set in a config file and as --name=value.
+   _use_lowercase_option AUTHENTICATIONDATABASE AUTHENTICATION_DATABASE \
+      authenticationDatabase authentication-database admin
+   _use_lowercase_option SSLCAFILE SSL_CA_FILE sslCAFile ssl-ca-file
+   _use_lowercase_option SSLPEMKEYFILE SSL_PEM_KEY_FILE sslPEMKeyFile ssl-pem-key-file
+   usage_or_errors "$0" >/dev/null || exit 1
+
    if ! set_trg_func "$OPT_FUNCTION"; then
       option_error "Invalid --function value: $OPT_FUNCTION"
       usage_or_errors "$0" >/dev/null || exit 1
@@ -2655,8 +2706,9 @@ there are more than 50 client connections with an operation in progress:
   password=...
 
 A config file is also the recommended place for the password; see
-L<"RISKS">.  L<"--authenticationDatabase">, L<"--sslCAFile"> and
-L<"--sslPEMKeyFile"> cannot be set in a config file.
+L<"RISKS">.  Options with uppercase letters cannot be set in a config file
+under those names; use their lowercase names instead:
+C<authentication-database>, C<ssl-ca-file> and C<ssl-pem-key-file>.
 
 If you don't run the tool as root, then you will need specify several options,
 such as L<"--pid">, L<"--log">, and L<"--dest">, else the tool will probably
@@ -2674,6 +2726,13 @@ Use this instead of L<"--password"> to keep the password out of the process
 list.  See L<"RISKS">.  The tool exits with an error if its standard input is
 not a terminal.
 
+=item --authentication-database
+
+type: string
+
+Same as L<"--authenticationDatabase">.  This name can be used anywhere, including
+as C<--authentication-database=value> and in a config file.
+
 =item --authenticationDatabase
 
 type: string; default: admin
@@ -2681,8 +2740,8 @@ type: string; default: admin
 Authentication database, used only when authenticating with a user.
 
 Give the value after a space, as in C<--authenticationDatabase value>.
-C<--authenticationDatabase=value> is not accepted, and this option cannot be
-set in a config file.
+C<--authenticationDatabase=value> is not accepted, and this name cannot be
+used in a config file: use L<"--authentication-database"> there.
 
 =item --collect
 
@@ -3076,6 +3135,20 @@ count of L<"--cycles">.
 
 Enable TLS for the connections to MongoDB.
 
+=item --ssl-ca-file
+
+type: string
+
+Same as L<"--sslCAFile">.  This name can be used anywhere, including
+as C<--ssl-ca-file=value> and in a config file.
+
+=item --ssl-pem-key-file
+
+type: string
+
+Same as L<"--sslPEMKeyFile">.  This name can be used anywhere, including
+as C<--ssl-pem-key-file=value> and in a config file.
+
 =item --sslCAFile
 
 type: string
@@ -3083,8 +3156,8 @@ type: string
 Path to the TLS CA file.
 
 Give the value after a space, as in C<--sslCAFile value>.
-C<--sslCAFile=value> is not accepted, and this option cannot be set in a
-config file.
+C<--sslCAFile=value> is not accepted, and this name cannot be used in a config
+file: use L<"--ssl-ca-file"> there.
 
 =item --sslPEMKeyFile
 
@@ -3093,8 +3166,8 @@ type: string
 Path to the TLS client certificate and key file.
 
 Give the value after a space, as in C<--sslPEMKeyFile value>.
-C<--sslPEMKeyFile=value> is not accepted, and this option cannot be set in a
-config file.
+C<--sslPEMKeyFile=value> is not accepted, and this name cannot be used in a
+config file: use L<"--ssl-pem-key-file"> there.
 
 =item --uri
 
