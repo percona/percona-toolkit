@@ -9396,7 +9396,7 @@ use constant PTDEBUG => $ENV{PTDEBUG} || 0;
 use Lmo;
 
 use Quoter;
-use Transformers qw(make_checksum parse_timestamp);
+use Transformers qw(make_checksum parse_timestamp encode_json);
 
 has history_dbh => (
    is       => 'ro',
@@ -9408,6 +9408,11 @@ has history_sth => (
 );
 
 has history_metrics => (
+   is => 'rw',
+   isa => 'ArrayRef',
+);
+
+has main_columns => (
    is => 'rw',
    isa => 'ArrayRef',
 );
@@ -9433,29 +9438,33 @@ sub set_history_options {
    my $col_pat = $self->column_pattern();
 
    my @cols;
+   my @main_cols;
    my @metrics;
    foreach my $col ( @{$args{tbl_struct}->{cols}} ) {
       my ( $attr, $metric ) = $col =~ m/$col_pat/;
-      next unless $attr && $metric;
+      if ( $attr && $metric ) {
 
+        $attr = ucfirst $attr if $attr =~ m/_/;
+        $attr = 'Filesort' if $attr eq 'filesort';
 
-      $attr = ucfirst $attr if $attr =~ m/_/;
-      $attr = 'Filesort' if $attr eq 'filesort';
+        $attr =~ s/^Qc_hit/QC_Hit/;  # Qc_hit is really QC_Hit
+        $attr =~ s/^Innodb/InnoDB/g; # Innodb is really InnoDB
+        $attr =~ s/_io_/_IO_/g;      # io is really IO
 
-      $attr =~ s/^Qc_hit/QC_Hit/;  # Qc_hit is really QC_Hit
-      $attr =~ s/^Innodb/InnoDB/g; # Innodb is really InnoDB
-      $attr =~ s/_io_/_IO_/g;      # io is really IO
-
-      push @cols, $col;
-      push @metrics, [$attr, $metric];
+        push @cols, $col;
+        push @metrics, [$attr, $metric];
+      } elsif ( $col =~ m/\A(?:checksum|sample|usernames)\z/ ) {
+          push @main_cols, $col;
+      }
    }
 
    my $ts_default = $self->ts_default;
 
    my $sql = "REPLACE INTO $args{table}("
       . join(', ',
-         map { Quoter->quote($_) } ('checksum', 'sample', @cols))
-      . ') VALUES (?, ?'
+         map { Quoter->quote($_) } (@main_cols, @cols))
+      . ') VALUES ('
+      . join(', ', map { $_ eq 'usernames' ? 'CONVERT(UNHEX(?) USING utf8mb4)' : '?' } @main_cols)
       . (@cols ? ', ' : '')  # issue 1265
       . join(', ', map {
          $_ eq 'ts_min' || $_ eq 'ts_max'
@@ -9466,20 +9475,46 @@ sub set_history_options {
 
    $self->history_sth($self->history_dbh->prepare($sql));
    $self->history_metrics(\@metrics);
+   $self->main_columns(\@main_cols);
 
    return;
 }
 
 sub set_review_history {
-   my ( $self, $id, $sample, %data ) = @_;
+   my ( $self, $id, $sample, $data, $users) = @_;
    foreach my $thing ( qw(min max) ) {
-      next unless defined $data{ts} && defined $data{ts}->{$thing};
-      $data{ts}->{$thing} = parse_timestamp($data{ts}->{$thing});
+      next unless defined $data->{ts} && defined $data->{ts}->{$thing};
+      $data->{ts}->{$thing} = parse_timestamp($data->{ts}->{$thing});
    }
-   $self->history_sth->execute(
-      make_checksum($id),
-      $sample,
-      map { $data{$_->[0]}->{$_->[1]} } @{$self->history_metrics});
+   my @execute_params;
+   for my $col (@{$self->main_columns}) {
+     push @execute_params, make_checksum($id) if $col eq 'checksum';
+     push @execute_params, $sample if $col eq 'sample';
+     if ( $col eq 'usernames' ) {
+        push @execute_params, unpack('H*', encode_json([sort keys %{ $users || {} }]));
+     }
+   }
+   push @execute_params, map { $data->{$_->[0]}->{$_->[1]} } @{$self->history_metrics};
+   $self->history_sth->execute(@execute_params);
+}
+
+sub record_user {
+   my ( $self, $group, $classes, $user, $host ) = @_;
+   return unless defined $classes && defined $user && length $user;
+
+   for ($user, $host) {
+      utf8::decode($_) if defined $_ && !utf8::is_utf8($_);
+   }
+   $user =~ s/\A\[([^\[\]]+)\]\z/$1/;
+   $user .= '@' . $host if defined $host && length $host;
+   foreach my $class ( ref $classes ? @$classes : ($classes) ) {
+      $self->{users}{$group}{$class}{$user} = 1;
+   }
+}
+
+sub take_users {
+   my ( $self, $group ) = @_;
+   return delete $self->{users}{$group} || {};
 }
 
 sub _d {
@@ -14590,6 +14625,20 @@ sub main {
       );
       push @ea, $ea;
 
+      if ( $qh && grep { $_ eq 'usernames' } @{$qh->main_columns} ) {
+         my %ignore = map { $_ => 1 } @{$o->get('ignore-attributes')};
+         $pipeline->add(
+            name    => "history users $groupby",
+            process => sub {
+               my ( $args ) = @_;
+               my $event = $args->{event};
+               $qh->record_user($i, $event->{$groupby}, $event->{user},
+                  $ignore{host} ? undef : $event->{host});
+               return $args;
+            },
+         ) unless $ignore{user};
+      }
+
       $pipeline->add(
          name    => "aggregate $groupby",
          process => sub {
@@ -14857,6 +14906,7 @@ sub print_reports {
             ea           => $eas->[$i],
             worst        => $worst,
             QueryHistory => $qh,
+            users        => $qh->take_users($i),
          );
       }
 
@@ -15123,7 +15173,7 @@ sub update_query_history_table {
          );
       }
       $qh->set_review_history(
-         $item, $sample->{arg} || '', %history);
+         $item, $sample->{arg} || '', \%history, $args{users}{$item});
    }
 
    return;
@@ -16022,10 +16072,13 @@ is specified (see L<"--[no]create-history-table">).
 pt-query-digest inspects the columns in the table.  The table must have at
 least the following columns:
 
-  CREATE TABLE query_review_history (
+  CREATE TABLE query_history (
     checksum     CHAR(32) NOT NULL,
     sample       TEXT NOT NULL
   );
+
+The optional C<usernames JSON> column lists the distinct accounts seen for
+the query as C<user@host>, or just C<user> when no host is available.
 
 Any columns not mentioned above are inspected to see if they follow a certain
 naming convention.  The column is special if the name ends with an underscore
@@ -16055,6 +16108,7 @@ MAGIC_create_history_table
  CREATE TABLE IF NOT EXISTS query_history (
    checksum             CHAR(32) NOT NULL,
    sample               TEXT NOT NULL,
+   usernames            JSON,
    ts_min               DATETIME,
    ts_max               DATETIME,
    ts_cnt               FLOAT,
