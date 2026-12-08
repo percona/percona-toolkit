@@ -128,6 +128,16 @@ for my $kind ( sort keys %servers ) {
    unlike(slurp_file("$p-output"), qr/^MongoDB /m, "$kind: no MongoDB command errors")
       or diag(slurp_file("$p-output"));
 
+   # mongotop needs the top command, which only a mongod has.
+   if ( $kind eq 'mongos' ) {
+      ok(!-e "$p-mongotop", "$kind: no mongotop");
+      like(slurp_file("$p-output"), qr/Connected to a mongos; not collecting mongotop/,
+         "$kind: <prefix>-output says why there is no mongotop");
+   }
+   else {
+      ok(-s "$p-mongotop", "$kind: mongotop collected");
+   }
+
    if ( $kind eq 'replicaset' ) {
       is(scalar(samples("$p-$_")), 1, "$kind: $_: one sample") for qw(rs-conf oplog-info);
       is(scalar(samples("$p-replsetgetstatus")), 3, "$kind: replsetgetstatus: 3 samples");

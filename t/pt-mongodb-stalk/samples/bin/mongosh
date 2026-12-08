@@ -50,6 +50,10 @@ if [ -n "${FAKE_STATUS_VALUE+set}" ]; then
 fi
 
 case "$script" in
+   *"print('mongos|'"*)
+      # FAKE_MONGOS=true: the server is a mongos.
+      printf 'mongos|%s\n' "${FAKE_MONGOS:-false}"
+      ;;
    *"print('replset|'"*)
       # FAKE_REPLSET=false: the server is not a replica set member.
       printf 'replset|%s\n' "${FAKE_REPLSET:-true}"

@@ -73,6 +73,22 @@ SKIP: {
    is($status, 0, "no mongostat or mongotop, skipped: collection exits 0") or diag($output);
 }
 
+# Connected to a mongos: no mongotop, which needs the top command of a mongod.
+{
+   local $ENV{FAKE_MONGOS} = "true";
+   unlink $ENV{MONGO_TOOLS_LOG};
+   ($status, $output, $p) = collect_with();
+   is($status, 0, "mongos: collection exits 0") or diag($output);
+   ok(!-e "$p-mongotop", "mongos: no mongotop");
+   ok(-f "$p-mongostat", "mongos: mongostat is collected");
+   unlike(slurp_file($ENV{MONGO_TOOLS_LOG}), qr/^mongotop/m, "mongos: mongotop is not run");
+   like(slurp_file("$p-output"), qr/Connected to a mongos; not collecting mongotop/,
+      "mongos: <prefix>-output says why");
+}
+($status, $output, $p) = collect_with();
+ok(-f "$p-mongotop", "mongod: mongotop is collected");
+unlike(slurp_file("$p-output"), qr/Connected to a mongos/, "mongod: no mongos message");
+
 # --mongodb-only: no system data except the free disk space.
 ($status, $output, $p) = collect_with("--mongodb-only");
 is($status, 0, "--mongodb-only exits 0") or diag($output);

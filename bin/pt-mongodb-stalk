@@ -748,6 +748,7 @@ CMD_TCPDUMP="${CMD_TCPDUMP:-"$(_which tcpdump)"}"
 MONGO_SHELL=""
 MONGO_CONNECT_JS=""    # mongosh script prefix that connects to MongoDB
 MONGO_TOOLS_CONFIG=""  # mongostat/mongotop --config file
+MONGO_IS_MONGOS=""     # The tool is connected to a mongos (no mongotop)
 
 choose_mongo_shell() {
    [ -n "$CMD_MONGOSH" ] \
@@ -972,6 +973,14 @@ mongo_repl_lag_seconds() {
       }
       print(__repl_lag(__doc));
    "
+}
+
+# True if the server is a mongos.
+mongo_is_mongos() {
+   local out
+   out=$(mongo_eval "$MONGO_JS_LIB
+print('mongos|' + __is_mongos());" 2>/dev/null | sed -n 's/^mongos|//p' | tail -n 1)
+   [ "$out" = "true" ]
 }
 
 # True if the server is a replica set member, for --function repllag.
@@ -1315,6 +1324,20 @@ function __repl_lag(doc) {
       maxLag = Math.max(maxLag, Math.floor((__ms(ref) - __ms(m)) / 1000));
    }
    return maxLag;
+}
+
+// True if the server is a mongos: hello (or isMaster) reports msg isdbgrid.
+function __is_mongos() {
+   for (const cmd of [{hello: 1}, {isMaster: 1}]) {
+      try {
+         const doc = db.getSiblingDB('admin').runCommand(cmd);
+         if (doc && doc.ok) {
+            return doc.msg === 'isdbgrid';
+         }
+      } catch (e) {
+      }
+   }
+   return false;
 }
 
 // True if the server is a replica set member.  hello replaced isMaster in
@@ -1770,7 +1793,9 @@ $MONGO_JS_LOOP" &
       fi
    fi
    if ! _should_skip "mongotop"; then
-      if [ -z "$CMD_MONGOTOP" ]; then
+      if [ "$MONGO_IS_MONGOS" ]; then
+         log "Connected to a mongos; not collecting mongotop, which only works with a mongod."
+      elif [ -z "$CMD_MONGOTOP" ]; then
          warn "Cannot find mongotop; not collecting it.  Install the MongoDB Database Tools, set CMD_MONGOTOP, or use --skip-collection mongotop."
       else
          run_collector "$d/$p-mongotop" mongotop \
@@ -2632,6 +2657,10 @@ if [ "${0##*/}" = "$TOOL" ] || [ "${0##*/}" = "bash" -a "${_:-""}" = "$0" ]; the
       setup_mongo_connection
       ping_output="$(mongo_eval "db.runCommand({ping: 1})" 2>&1)" \
          || die "Cannot connect to MongoDB: $(echo "$ping_output" | tail -n 1)"
+      # mongotop uses the top command, which only a mongod has.
+      if [ "$OPT_COLLECT" ] && ! _should_skip "mongotop" && mongo_is_mongos; then
+         MONGO_IS_MONGOS="yes"
+      fi
    fi
 
    # The process triggers measure the server's own process, so it must run
@@ -3402,6 +3431,9 @@ L<"--run-time">:
 
   mongostat (mongostat)
   mongotop (mongotop)
+
+mongotop is not run when the tool connects to a mongos, as it needs the
+C<top> command, which only a mongod has; C<E<lt>prefixE<gt>-output> says so.
 
 If the server runs on the same host and its log file is readable, the log is
 followed during the collection and saved to C<E<lt>prefixE<gt>-mongod-log>.
