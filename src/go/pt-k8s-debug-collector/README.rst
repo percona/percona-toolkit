@@ -205,30 +205,16 @@ Default: ``auto``
 ``--log-level``
     Set the logging level. Supported values: ``debug``, ``info``, ``warn``, ``error``, ``fatal``, ``panic``. Default: ``warn``.
 
+``--version-check``
+    Check for updates (enabled by default).
+
 ``--no-version-check``
     Do not check for tool updates on startup.
 
 ``--skip-pod-summary``
     Skip the collection of pod-specific summary data.
 
-``--skip-pod-summary``
-
-Skip pod summary collection.
-
-``--version-check``
-
-Check for updates (enabled by default).
-
-``--no-version-check``
-
-Disable update checks.
-
-``--version-check``
-    Check for updates (enabled by default).
-
-``--no-version-check``
-    Disable update checks.
-
+``--version``
     Print version info.
 
 

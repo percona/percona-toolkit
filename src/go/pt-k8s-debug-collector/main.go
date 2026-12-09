@@ -94,10 +94,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	if opts.Version {
-		return
-	}
-
 	if opts.Kubeconfig == "" {
 		// path is not required, if it fails, the default kubeconfig will be used by the Kubernetes client
 		path, err := utils.GetKubeConfigPath()
