@@ -1,0 +1,19 @@
+# Time: 071218 11:48:27
+# User@Host: sveta[sveta] @ localhost []
+# Query_time: 1  Lock_time: 0  Rows_sent: 1  Rows_examined: 1
+SELECT id FROM widgets WHERE id = 1;
+# User@Host: sveta[sveta] @ foo.bar []
+# Query_time: 1  Lock_time: 0  Rows_sent: 1  Rows_examined: 1
+SELECT id FROM widgets WHERE id = 2;
+# User@Host: root[root] @ localhost []
+# Query_time: 1  Lock_time: 0  Rows_sent: 1  Rows_examined: 1
+SELECT id FROM widgets WHERE id = 3;
+# User@Host: sveta[sveta] @ localhost []
+# Query_time: 1  Lock_time: 0  Rows_sent: 1  Rows_examined: 1
+SELECT id FROM widgets WHERE id = 4;
+# User@Host: св'ета[св'ета] @ москва.рф []
+# Query_time: 1  Lock_time: 0  Rows_sent: 1  Rows_examined: 1
+SELECT id FROM widgets WHERE id = 5;
+# User@Host: sv"eta[sv"eta] @ db-1.example []
+# Query_time: 1  Lock_time: 0  Rows_sent: 1  Rows_examined: 1
+SELECT id FROM widgets WHERE id = 6;

@@ -24,13 +24,13 @@ import (
 	"time"
 
 	"github.com/alecthomas/kong"
-	"github.com/go-ini/ini"
 	"github.com/percona/percona-toolkit/src/go/lib/config"
 	"github.com/percona/percona-toolkit/src/go/lib/versioncheck"
 	"github.com/pkg/errors"
 	"github.com/sirupsen/logrus"
 	log "github.com/sirupsen/logrus"
 	"golang.org/x/term"
+	"gopkg.in/ini.v1"
 )
 
 type cliOptions struct {

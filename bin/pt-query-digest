@@ -64,7 +64,7 @@ BEGIN {
 {
 package Percona::Toolkit;
 
-our $VERSION = '3.7.1';
+our $VERSION = '3.7.2';
 
 use strict;
 use warnings FATAL => 'all';
@@ -943,7 +943,7 @@ sub get_cxn_params {
       $dsn = 'DBI:mysql:' . ( $info->{D} || '' ) . ';'
          . join(';', map  { "$opts{$_}->{dsn}=$info->{$_}" }
                      grep { defined $info->{$_} }
-                     qw(F h P S A s))
+                     qw(F h P S A s o))
          . ';mysql_read_default_group=client'
          . ($info->{L} ? ';mysql_local_infile=1' : '');
    }
@@ -5234,6 +5234,10 @@ sub parse_event {
       }
 
       PTDEBUG && _d('Properties of event:', Dumper(\@properties));
+      if ( @properties % 2 ) {
+         PTDEBUG && _d('Skipping malformed event (odd properties):', Dumper(\@properties));
+         next EVENT;
+      }
       my $event = { @properties };
       if ( !$event->{arg} ) {
          PTDEBUG && _d('Partial event, no arg');
@@ -5625,6 +5629,10 @@ sub make_handler {
       );
    }
 
+   if ( $type =~ m/^(?:num|bool)$/ ) {
+      push @lines, q{$val = 0 if defined $val && $val eq '';};
+   }
+
    if ( $type eq 'num' && $self->{attrib_limit} ) {
       push @lines, (
          "if ( \$val > $self->{attrib_limit} ) {",
@@ -5654,7 +5662,7 @@ sub make_handler {
          . $gt . ' PLACE->{max};',
       );
       if ( $track{sum} ) {
-         push @tmp, 'PLACE->{sum} += $val;';
+         push @tmp, 'PLACE->{sum} += (defined $val && $val ne q{} ? $val : 0);';
       }
 
       if ( $track{all} ) {
@@ -7799,15 +7807,14 @@ sub explain_report {
          }
          my $sth;
          eval {
-             $sth = $dbh->prepare("EXPLAIN /*!50100 PARTITIONS*/ $query");
+             $sth = $dbh->prepare("EXPLAIN /*!50100 PARTITIONS*/ /*!90700 FORMAT=TRADITIONAL */ $query");
              $sth->execute();
          };
          if ($EVAL_ERROR) { # MySQL 8.0+ doesn't support PARTITIONS
              $self->{no_partitions} = 1;
-             $sth = $dbh->prepare("EXPLAIN $query");
+             $sth = $dbh->prepare("EXPLAIN /*!90700 FORMAT=TRADITIONAL */ $query");
              $sth->execute();
          }
-         $sth->execute();
          my $i = 1;
          while ( my @row = $sth->fetchrow_array() ) {
             $explain .= "# *************************** $i. "
@@ -9023,7 +9030,7 @@ sub find_best_index {
 sub find_possible_keys {
    my ( $self, $dbh, $database, $table, $quoter, $where ) = @_;
    return () unless $where;
-   my $sql = 'EXPLAIN SELECT * FROM ' . $quoter->quote($database, $table)
+   my $sql = 'EXPLAIN /*!90700 FORMAT=TRADITIONAL */ SELECT * FROM ' . $quoter->quote($database, $table)
       . ' WHERE ' . $where;
    PTDEBUG && _d($sql);
    my $expl = $dbh->selectrow_hashref($sql);
@@ -9389,7 +9396,7 @@ use constant PTDEBUG => $ENV{PTDEBUG} || 0;
 use Lmo;
 
 use Quoter;
-use Transformers qw(make_checksum parse_timestamp);
+use Transformers qw(make_checksum parse_timestamp encode_json);
 
 has history_dbh => (
    is       => 'ro',
@@ -9401,6 +9408,11 @@ has history_sth => (
 );
 
 has history_metrics => (
+   is => 'rw',
+   isa => 'ArrayRef',
+);
+
+has main_columns => (
    is => 'rw',
    isa => 'ArrayRef',
 );
@@ -9426,29 +9438,33 @@ sub set_history_options {
    my $col_pat = $self->column_pattern();
 
    my @cols;
+   my @main_cols;
    my @metrics;
    foreach my $col ( @{$args{tbl_struct}->{cols}} ) {
       my ( $attr, $metric ) = $col =~ m/$col_pat/;
-      next unless $attr && $metric;
+      if ( $attr && $metric ) {
 
+        $attr = ucfirst $attr if $attr =~ m/_/;
+        $attr = 'Filesort' if $attr eq 'filesort';
 
-      $attr = ucfirst $attr if $attr =~ m/_/;
-      $attr = 'Filesort' if $attr eq 'filesort';
+        $attr =~ s/^Qc_hit/QC_Hit/;  # Qc_hit is really QC_Hit
+        $attr =~ s/^Innodb/InnoDB/g; # Innodb is really InnoDB
+        $attr =~ s/_io_/_IO_/g;      # io is really IO
 
-      $attr =~ s/^Qc_hit/QC_Hit/;  # Qc_hit is really QC_Hit
-      $attr =~ s/^Innodb/InnoDB/g; # Innodb is really InnoDB
-      $attr =~ s/_io_/_IO_/g;      # io is really IO
-
-      push @cols, $col;
-      push @metrics, [$attr, $metric];
+        push @cols, $col;
+        push @metrics, [$attr, $metric];
+      } elsif ( $col =~ m/\A(?:checksum|sample|usernames)\z/ ) {
+          push @main_cols, $col;
+      }
    }
 
    my $ts_default = $self->ts_default;
 
    my $sql = "REPLACE INTO $args{table}("
       . join(', ',
-         map { Quoter->quote($_) } ('checksum', 'sample', @cols))
-      . ') VALUES (?, ?'
+         map { Quoter->quote($_) } (@main_cols, @cols))
+      . ') VALUES ('
+      . join(', ', map { $_ eq 'usernames' ? 'CONVERT(UNHEX(?) USING utf8mb4)' : '?' } @main_cols)
       . (@cols ? ', ' : '')  # issue 1265
       . join(', ', map {
          $_ eq 'ts_min' || $_ eq 'ts_max'
@@ -9459,20 +9475,46 @@ sub set_history_options {
 
    $self->history_sth($self->history_dbh->prepare($sql));
    $self->history_metrics(\@metrics);
+   $self->main_columns(\@main_cols);
 
    return;
 }
 
 sub set_review_history {
-   my ( $self, $id, $sample, %data ) = @_;
+   my ( $self, $id, $sample, $data, $users) = @_;
    foreach my $thing ( qw(min max) ) {
-      next unless defined $data{ts} && defined $data{ts}->{$thing};
-      $data{ts}->{$thing} = parse_timestamp($data{ts}->{$thing});
+      next unless defined $data->{ts} && defined $data->{ts}->{$thing};
+      $data->{ts}->{$thing} = parse_timestamp($data->{ts}->{$thing});
    }
-   $self->history_sth->execute(
-      make_checksum($id),
-      $sample,
-      map { $data{$_->[0]}->{$_->[1]} } @{$self->history_metrics});
+   my @execute_params;
+   for my $col (@{$self->main_columns}) {
+     push @execute_params, make_checksum($id) if $col eq 'checksum';
+     push @execute_params, $sample if $col eq 'sample';
+     if ( $col eq 'usernames' ) {
+        push @execute_params, unpack('H*', encode_json([sort keys %{ $users || {} }]));
+     }
+   }
+   push @execute_params, map { $data->{$_->[0]}->{$_->[1]} } @{$self->history_metrics};
+   $self->history_sth->execute(@execute_params);
+}
+
+sub record_user {
+   my ( $self, $group, $classes, $user, $host ) = @_;
+   return unless defined $classes && defined $user && length $user;
+
+   for ($user, $host) {
+      utf8::decode($_) if defined $_ && !utf8::is_utf8($_);
+   }
+   $user =~ s/\A\[([^\[\]]+)\]\z/$1/;
+   $user .= '@' . $host if defined $host && length $host;
+   foreach my $class ( ref $classes ? @$classes : ($classes) ) {
+      $self->{users}{$group}{$class}{$user} = 1;
+   }
+}
+
+sub take_users {
+   my ( $self, $group ) = @_;
+   return delete $self->{users}{$group} || {};
 }
 
 sub _d {
@@ -10617,6 +10659,7 @@ sub get_replicas {
          dsn_table_dsn => $dsn_table_dsn,
          wait_no_die => $args{'wait_no_die'},
          parent => $dsn,
+         replicas => $args{replicas},
       );
    }
    elsif ( $methods->[0] =~ m/none/i ) {
@@ -11391,38 +11434,77 @@ sub get_cxn_from_dsn_table {
    }
 
    my $done = 0;
-   my $dsn_tbl_cxn = $make_cxn->(dsn => $dsn);
+   my $dsn_tbl_cxn = $self->{dsn_tbl_cxn}->{$dsn_table_dsn} ||= $make_cxn->(dsn => $dsn);
    my $dbh         = $dsn_tbl_cxn->connect();
    my $sql         = "SELECT dsn FROM $dsn_table ORDER BY id";
    PTDEBUG && _d($sql);
    my @cxn;
-   use Data::Dumper;
+   my $o = $self->{OptionParser};
+   my $my_dsn;
+   my $lcxn;
    DSN:
    do {
       @cxn = ();
       my $dsn_strings = $dbh->selectcol_arrayref($sql);
       if ( $dsn_strings ) {
+         DSN_STRING:
          foreach my $dsn_string ( @$dsn_strings ) {
             PTDEBUG && _d('DSN from DSN table:', $dsn_string);
-            if ($args{wait_no_die}) {
-               my $lcxn;
-               eval {
-                  $lcxn = $make_cxn->(dsn_string => $dsn_string);
-               };
-               if ( $EVAL_ERROR && ($dsn_tbl_cxn->lost_connection($EVAL_ERROR)
-                     || $EVAL_ERROR =~ m/Can't connect to MySQL server/)) {
+
+            my $raw_dsn      = $dp->parse($dsn_string);
+            my $dsn_defaults = $dp->parse_options($o);
+            $my_dsn = $dp->parse($dsn_string, undef, $dsn_defaults);
+
+            if ( $o->got('replica-user') && !defined $raw_dsn->{u} ) {
+               PTDEBUG && _d('DSN - username set from --replica-user');
+               $my_dsn->{u} = $o->get('replica-user');
+            }
+            if ( $o->got('replica-password') && !defined $raw_dsn->{p} ) {
+               PTDEBUG && _d('DSN - password set from --replica-password');
+               $my_dsn->{p} = $o->get('replica-password');
+            }
+
+            foreach my $known_replica ( @{$args{replicas}} ) {
+               if ( $known_replica->{dsn}->{h} eq $my_dsn->{h}
+                     and $known_replica->{dsn}->{P} eq $my_dsn->{P}
+                     and $known_replica->{dsn}->{u} eq $my_dsn->{u}
+                     and $known_replica->{dsn}->{p} eq $my_dsn->{p}
+               ) {
+                  push @cxn, $known_replica;
+                  next DSN_STRING;
+               }
+            }
+
+            eval {
+               $lcxn = $make_cxn->(dsn => $my_dsn, parent => $parent);
+            };
+            if ( $EVAL_ERROR ) {
+               if ( $args{wait_no_die} && ($dsn_tbl_cxn->lost_connection($EVAL_ERROR)
+                     || $EVAL_ERROR =~ m/Can't connect to MySQL server/) ) {
                   PTDEBUG && _d("Server is not accessible, waiting when it is online again");
                   sleep(1);
                   goto DSN;
                }
-               push @cxn, $lcxn;
-            } else {
-               push @cxn, $make_cxn->(dsn_string => $dsn_string, parent => $parent);
+               die $EVAL_ERROR;
             }
+            push @cxn, $lcxn;
          }
       }
       $done = 1;
    } until $done;
+   REPLICAS:
+   foreach my $known_replica ( @{$args{replicas}} ) {
+      foreach my $new_replica ( @cxn ) {
+         if ( $known_replica->{dsn}->{h} eq $new_replica->{dsn}->{h}
+               and $known_replica->{dsn}->{P} eq $new_replica->{dsn}->{P}
+               and $known_replica->{dsn}->{u} eq $new_replica->{dsn}->{u}
+               and $known_replica->{dsn}->{p} eq $new_replica->{dsn}->{p}
+         ) {
+            next REPLICAS;
+         }
+      }
+      $known_replica->{dbh}->disconnect if $known_replica->{dbh};
+   }
    return \@cxn;
 }
 
@@ -14543,6 +14625,20 @@ sub main {
       );
       push @ea, $ea;
 
+      if ( $qh && grep { $_ eq 'usernames' } @{$qh->main_columns} ) {
+         my %ignore = map { $_ => 1 } @{$o->get('ignore-attributes')};
+         $pipeline->add(
+            name    => "history users $groupby",
+            process => sub {
+               my ( $args ) = @_;
+               my $event = $args->{event};
+               $qh->record_user($i, $event->{$groupby}, $event->{user},
+                  $ignore{host} ? undef : $event->{host});
+               return $args;
+            },
+         ) unless $ignore{user};
+      }
+
       $pipeline->add(
          name    => "aggregate $groupby",
          process => sub {
@@ -14810,6 +14906,7 @@ sub print_reports {
             ea           => $eas->[$i],
             worst        => $worst,
             QueryHistory => $qh,
+            users        => $qh->take_users($i),
          );
       }
 
@@ -15076,7 +15173,7 @@ sub update_query_history_table {
          );
       }
       $qh->set_review_history(
-         $item, $sample->{arg} || '', %history);
+         $item, $sample->{arg} || '', \%history, $args{users}{$item});
    }
 
    return;
@@ -15975,10 +16072,13 @@ is specified (see L<"--[no]create-history-table">).
 pt-query-digest inspects the columns in the table.  The table must have at
 least the following columns:
 
-  CREATE TABLE query_review_history (
+  CREATE TABLE query_history (
     checksum     CHAR(32) NOT NULL,
     sample       TEXT NOT NULL
   );
+
+The optional C<usernames JSON> column lists the distinct accounts seen for
+the query as C<user@host>, or just C<user> when no host is available.
 
 Any columns not mentioned above are inspected to see if they follow a certain
 naming convention.  The column is special if the name ends with an underscore
@@ -16008,6 +16108,7 @@ MAGIC_create_history_table
  CREATE TABLE IF NOT EXISTS query_history (
    checksum             CHAR(32) NOT NULL,
    sample               TEXT NOT NULL,
+   usernames            JSON,
    ts_min               DATETIME,
    ts_max               DATETIME,
    ts_cnt               FLOAT,
@@ -16196,6 +16297,12 @@ Trim lines to this length. 0=Do not trim lines.
 short form: -s; type: int
 
 Create SSL MySQL connection.
+
+=item --mysql_ssl_optional
+
+short form: -o; type: int
+
+Disables strict SSL enforcement and makes SSL connection optional.
 
 =item --order-by
 
@@ -16927,6 +17034,12 @@ dsn: mysql_ssl; copy: yes
 
 Create SSL connection
 
+=item * o
+
+dsn: mysql_ssl_optional; copy: yes
+
+Disables strict SSL enforcement and makes SSL connection optional
+
 =back
 
 =head1 ENVIRONMENT
@@ -17152,6 +17265,6 @@ along with this program; if not, see <https://www.gnu.org/licenses/>.
 
 =head1 VERSION
 
-pt-query-digest 3.7.1
+pt-query-digest 3.7.2
 
 =cut

@@ -1,0 +1,24 @@
+# Time: 2026-03-06T03:04:31.076598Z
+# User@Host: app[app] @ localhost []  Id: 1
+# Query_time: 0.000094  Lock_time: 0.000001 Rows_sent: 0  Rows_examined: 0
+SET timestamp=1772766271;
+SELECT id FROM t1 WHERE user_id = 1 ORDER BY id ASC LIMIT 1;
+# Time: 2026-03-06T03:04:31.076744Z
+# User@Host: app[app] @ localhost []  Id: 2
+# Query_time: 0.000170  Lock_time: 0.000001 Rows_sent: 0  Rows_examined: 
+ [Your log message was truncated]
+
+SET timestamp=1772766271;
+SELECT t2.* FROM t2 INNER JOIN t3 ON t2.id = t3.rule_id;
+# Time: 2026-03-06T03:04:57.943589Z
+# User@Host: app[app] @ localhost []  Id: 3
+# Query_time: 0.000146  Lock_time: 0.000001 Rows_sent: 1  Rows_examined: 1
+SET timestamp
+ [Your log message was truncated]
+
+SELECT id FROM t4 WHERE id = 2 LIMIT 21;
+# Time: 2026-03-06T03:04:57.943661Z
+# User@Host: app[app] @ localhost []  Id: 4
+# Query_time: 0.000156  Lock_time: 0.000001 Rows_sent: 1  Rows_examined: 1
+SET timestamp=1772766297;
+SELECT id FROM t5 ORDER BY id DESC LIMIT 1;
