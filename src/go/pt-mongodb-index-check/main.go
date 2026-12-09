@@ -36,19 +36,7 @@ import (
 	"github.com/percona/percona-toolkit/src/go/pt-mongodb-index-check/templates"
 )
 
-const (
-	toolname = "pt-mongodb-index-check"
-)
-
-// We do not set anything here, these variables are defined by the Makefile
-var (
-	Build     string //nolint
-	GoVersion string //nolint
-	Version   string //nolint
-	Commit    string //nolint
-)
-
-type CmdlineArgs struct {
+type cmdlineArgs struct {
 	config.ConfigFlag
 	CheckUnused     struct{} `cmd:"" name:"check-unused" help:"Check for unused indexes."`
 	CheckDuplicated struct{} `cmd:"" name:"check-duplicates" help:"Check for duplicated indexes."`
@@ -66,7 +54,7 @@ type CmdlineArgs struct {
 	config.VersionCheckFlag
 }
 
-func (c *CmdlineArgs) AfterApply() error {
+func (c *cmdlineArgs) AfterApply() error {
 	if c.VersionCheck {
 		advice, err := versioncheck.CheckUpdates(toolname, Version)
 		if err != nil {
@@ -84,8 +72,20 @@ type response struct {
 	Duplicated []indexes.Duplicate
 }
 
+const (
+	toolname = "pt-mongodb-index-check"
+)
+
+// We do not set anything here, these variables are defined by the Makefile
+var (
+	Build     string //nolint
+	GoVersion string //nolint
+	Version   string //nolint
+	Commit    string //nolint
+)
+
 func main() {
-	var args CmdlineArgs
+	var args cmdlineArgs
 	kongctx, _, err := config.Setup(
 		toolname,
 		&args,
@@ -100,10 +100,6 @@ func main() {
 	if err != nil {
 		log.Errorf("cannot get parameters: %s", err.Error())
 		os.Exit(1)
-	}
-
-	if args.Version {
-		return
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
