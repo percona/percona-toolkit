@@ -28,9 +28,9 @@ Options
 -------
 
 ``--config``
-List of Percona Toolkit configuration file(s) separated by a comma without an equal sign. Must be a first flag. Uses default config file locations if not specified.
+  List of Percona Toolkit configuration file(s) separated by a comma without an equal sign. Must be a first flag. Uses default config file locations if not specified.
 
-``--help``
+``-h``, ``--help``
   Show help and exit
 
 ``-a``, ``--authenticationDatabase``
@@ -41,7 +41,7 @@ List of Percona Toolkit configuration file(s) separated by a comma without an eq
 ``--version-check``
   Check for updates (enabled by default).
 
-``--no-version-check``
+``-c``, ``--no-version-check``
   Disable update checks.
 
 ``-d``, ``--database``
@@ -94,7 +94,7 @@ List of Percona Toolkit configuration file(s) separated by a comma without an eq
   Specifies the user name for connecting to a server
   with authentication enabled.
 
-``--version``
+``-v``, ``--version``
   Show version and exit
 
 Output Example

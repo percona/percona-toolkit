@@ -62,19 +62,20 @@ var (
 
 type cliOptions struct {
 	config.ConfigFlag
-	AuthDB          string                    `name:"authenticationDatabase" short:"a" help:"Database to use for optional MongoDB authentication" default:"admin"`
-	Database        string                    `name:"database" short:"d" help:"MongoDB database to profile"`
-	Host            string                    `arg:"" name:"host" help:"host[:port]" default:"localhost:27017"`
-	Limit           int                       `name:"limit" short:"n" help:"Show the first n queries"`
-	LogLevel        string                    `name:"log-level" short:"l" help:"panic, fatal, error, warn, info, debug" default:"error"`
-	OrderBy         []string                  `name:"order-by" short:"o" help:"Comma separated list of order by fields (count, ratio, query-time, docs-scanned, docs-returned). Prefix '-' for reverse order." default:"-count"`
-	SkipCollections []string                  `name:"skip-collections" short:"s" help:"A comma separated list of collections (namespaces) to skip." default:"system.profile"`
-	OutputFormat    string                    `name:"output-format" short:"f" help:"Output format: text, json." default:"text"`
-	User            string                    `name:"username" short:"u" help:"Username to use for optional MongoDB authentication"`
-	Password        config.StdinRequestString `name:"password" short:"p" help:"Password to use for optional MongoDB authentication"`
-	SSLCAFile       string                    `name:"sslCAFile" help:"SSL CA cert file used for authentication"`
-	SSLPEMKeyFile   string                    `name:"sslPEMKeyFile" help:"SSL client PEM file used for authentication"`
-	config.VersionFlag
+	AuthDB           string                    `name:"authenticationDatabase" short:"a" help:"Database to use for optional MongoDB authentication" default:"admin"`
+	Database         string                    `name:"database" short:"d" help:"MongoDB database to profile"`
+	Host             string                    `arg:"" name:"host" help:"host[:port]" default:"localhost:27017"`
+	Limit            int                       `name:"limit" short:"n" help:"Show the first n queries"`
+	LogLevel         string                    `name:"log-level" short:"l" help:"Log level: ${enum}" enum:"panic,fatal,error,warn,info,debug" default:"warn"`
+	OrderBy          []string                  `name:"order-by" short:"o" help:"Comma separated list of order by fields (count, ratio, query-time, docs-scanned, docs-returned). Prefix '-' for reverse order." default:"-count"`
+	SkipCollections  []string                  `name:"skip-collections" short:"s" help:"A comma separated list of collections (namespaces) to skip." default:"system.profile"`
+	OutputFormat     string                    `name:"output-format" short:"f" help:"Output format: text, json." default:"text"`
+	User             string                    `name:"username" short:"u" help:"Username to use for optional MongoDB authentication"`
+	Password         config.StdinRequestString `name:"password" placeholder:"PASSWORD" short:"p" help:"Password to use for optional MongoDB authentication"`
+	SSLCAFile        string                    `name:"sslCAFile" help:"SSL CA cert file used for authentication"`
+	SSLPEMKeyFile    string                    `name:"sslPEMKeyFile" help:"SSL client PEM file used for authentication"`
+	Version          kong.VersionFlag          `name:"version" short:"v" help:"Show version and exit"`
+	SkipVersionCheck bool                      `name:"skip-version-check" short:"c" hidden:""`
 	config.VersionCheckFlag
 }
 
@@ -122,12 +123,12 @@ func (c *cliOptions) AfterApply() error {
 	}
 	log.SetLevel(logLevel)
 
-	if c.VersionCheck {
+	if c.VersionCheck && !c.SkipVersionCheck {
 		advice, err := versioncheck.CheckUpdates(toolname, Version)
 		if err != nil {
-			log.Errorf("cannot check version updates: %s", err.Error())
+			log.Infof("cannot check version updates: %s", err.Error())
 		} else if advice != "" {
-			log.Infof("%s", advice)
+			log.Warn(advice)
 		}
 	}
 
@@ -156,10 +157,6 @@ func main() {
 	if err != nil {
 		log.Errorf("cannot get parameters: %s", err.Error())
 		os.Exit(1)
-	}
-
-	if opts.Version {
-		return
 	}
 
 	log.Debugf("Command line options:\n%+v\n", opts)
