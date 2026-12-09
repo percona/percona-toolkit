@@ -503,6 +503,51 @@ func TestCmdWithArgs(t *testing.T) {
 	}
 }
 
+func TestStdinRequestString(t *testing.T) {
+	tests := []struct {
+		name     string
+		args     []string
+		password StdinRequestString
+		other    string
+	}{
+		{
+			name:     "value",
+			args:     []string{"--password", "secret", "--stringvar", "x"},
+			password: "secret",
+			other:    "x",
+		},
+		{
+			name:     "last_flag",
+			args:     []string{"--stringvar", "x", "--password"},
+			password: ASK_PLACEHOLDER,
+			other:    "x",
+		},
+		{
+			name:     "followed_by_flag",
+			args:     []string{"--password", "--stringvar", "x"},
+			password: ASK_PLACEHOLDER,
+			other:    "x",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			cli := &struct {
+				ConfigFlag
+				Password  StdinRequestString `name:"password"`
+				StringVar string             `name:"stringvar"`
+			}{}
+			os.Args = append([]string{test.name, "--config", ""}, test.args...)
+			if _, _, err := Setup(test.name, cli); err != nil {
+				t.Fatal(err)
+			}
+			if cli.Password != test.password || cli.StringVar != test.other {
+				t.Errorf("got password %q stringvar %q, want %q %q", cli.Password, cli.StringVar, test.password, test.other)
+			}
+		})
+	}
+}
+
 func TestCmdWithArgsAndDefaultConfig(t *testing.T) {
 	tests := []struct {
 		name     string
