@@ -48,7 +48,7 @@ type cliOptions struct {
 	config.VersionCheckFlag
 }
 
-func (c *cliOptions) AfterApply(args ...any) error {
+func (c *cliOptions) AfterApply() error {
 	if c.VersionCheck {
 		advice, err := versioncheck.CheckUpdates(toolname, Version)
 		if err != nil {
@@ -75,16 +75,11 @@ type myDefaults struct {
 const (
 	toolname = "pt-secure-collect"
 
-	decryptCmd       = "decrypt"
-	encryptCmd       = "encrypt"
-	collectCmd       = "collect"
-	sanitizeCmd      = "sanitize"
 	defaultMySQLHost = "127.0.0.1"
 	defaultMySQLPort = 3306
 )
 
 var (
-	CLI         = &cliOptions{}
 	defaultCmds = []string{
 		"pt-stalk --no-stalk --iterations=2 --sleep=30 --host=$mysql-host --dest=$temp-dir --port=$mysql-port --user=$mysql-user --password=$mysql-pass",
 		"pt-summary",
@@ -109,7 +104,8 @@ func main() {
 		log.Fatalf("Cannot get current user: %s", err)
 	}
 
-	kCtx, _, err := config.Setup(toolname, CLI,
+	var opts cliOptions
+	kCtx, _, err := config.Setup(toolname, &opts,
 		kong.Description("Collect, sanitize, pack and encrypt data.\nBy default, this program will collect the output of:\n "+strings.Join(defaultCmds, "\n ")),
 		kong.Vars{
 			"default_temp_dir": path.Join(u.HomeDir, fmt.Sprintf("data_collection_%s", time.Now().Format("2006-01-02_15_04_05"))),
@@ -118,14 +114,10 @@ func main() {
 				toolname, Version, Build, GoVersion, Commit,
 			),
 		},
-	) //TODO fix help
+	)
 	if err != nil {
 		log.Errorf("cannot get parameters: %s", err.Error())
 		os.Exit(1)
-	}
-
-	if CLI.Version {
-		return
 	}
 
 	err = kCtx.Run()

@@ -55,23 +55,22 @@ var (
 )
 
 type EncryptCmd struct {
-	EncryptInFile   string                    `name:"infile" help:"Unencrypted file." required:""`
+	EncryptInFile   string                    `arg:"" name:"infile" help:"Unencrypted file."`
 	EncryptOutFile  string                    `name:"outfile" help:"Encrypted file. Default: <input file>.aes"`
-	EncryptPassword config.StdinRequestString `name:"encrypt-password" help:"Encrypt the output file using this password. If omitted, the file won't be encrypted."` // if set, it will produce an encrypted .aes file
+	EncryptPassword config.StdinRequestString `name:"encrypt-password" placeholder:"PASSWORD" help:"Password to encrypt the file. If omitted, the password is requested from the terminal."`
 }
 
-func (c *EncryptCmd) AfterApply(args ...any) error {
+func (c *EncryptCmd) AfterApply() error {
 	if c.EncryptOutFile == "" {
 		c.EncryptOutFile = filepath.Base(c.EncryptInFile) + ".aes"
 	}
 
-	err := c.EncryptPassword.Request(func() (string, error) {
+	if c.EncryptPassword == "" {
+		c.EncryptPassword = config.ASK_PLACEHOLDER
+	}
+	return c.EncryptPassword.Request(func() (string, error) {
 		return askEncryptionPassword(true)
 	})
-	if err != nil {
-		return err
-	}
-	return nil
 }
 
 func (c *EncryptCmd) Run() error {
@@ -85,25 +84,25 @@ func (c *EncryptCmd) Run() error {
 }
 
 type DecryptCmd struct {
-	DecryptInFile   string                    `name:"infile" help:"Encrypted file." required:""`
+	DecryptInFile   string                    `arg:"" name:"infile" help:"Encrypted file."`
 	DecryptOutFile  string                    `name:"outfile" help:"Unencrypted file. Default: same name without .aes extension"`
-	EncryptPassword config.StdinRequestString `name:"encrypt-password" help:"Encrypt the output file using this password. If omitted, the file won't be encrypted."` // if set, it will produce an encrypted .aes file
+	EncryptPassword config.StdinRequestString `name:"encrypt-password" placeholder:"PASSWORD" help:"Password to decrypt the file. If omitted, the password is requested from the terminal."`
 }
 
-func (c *DecryptCmd) AfterApply(args ...any) error {
-	if c.DecryptOutFile == "" && strings.HasSuffix(c.DecryptInFile, ".aes") {
+func (c *DecryptCmd) AfterApply() error {
+	if c.DecryptOutFile == "" {
+		if !strings.HasSuffix(c.DecryptInFile, ".aes") {
+			return fmt.Errorf("Input file does not have .aes extension. I cannot infer the output file")
+		}
 		c.DecryptOutFile = strings.TrimSuffix(filepath.Base(c.DecryptInFile), ".aes")
-	} else if !strings.HasSuffix(c.DecryptInFile, ".aes") {
-		return fmt.Errorf("Input file does not have .aes extension. I cannot infer the output file")
 	}
 
-	err := c.EncryptPassword.Request(func() (string, error) {
+	if c.EncryptPassword == "" {
+		c.EncryptPassword = config.ASK_PLACEHOLDER
+	}
+	return c.EncryptPassword.Request(func() (string, error) {
 		return askEncryptionPassword(false)
 	})
-	if err != nil {
-		return err
-	}
-	return nil
 }
 
 func (c *DecryptCmd) Run() error {

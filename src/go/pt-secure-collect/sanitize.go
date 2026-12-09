@@ -25,8 +25,8 @@ import (
 type SanitizeCmd struct {
 	SanitizeInputFile  string `name:"input-file" help:"Input file. If not specified, the input will be Stdin."`
 	SanitizeOutputFile string `name:"output-file" help:"Output file. If not specified, the input will be Stdout."`
-	SanitizeHostnames  bool   `name:"sanitize-hostnames" negatable:"" default:"true"`
-	SanitizeQueries    bool   `name:"sanitize-queries" negatable:"" default:"true"`
+	SanitizeHostnames  bool   `name:"sanitize-hostnames" negatable:"" default:"true" help:"Sanitize host names."`
+	SanitizeQueries    bool   `name:"sanitize-queries" negatable:"" default:"true" help:"Replace queries by their fingerprints."`
 }
 
 func (c *SanitizeCmd) Run() error {

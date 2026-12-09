@@ -49,7 +49,6 @@ Global flags
 .. option:: --no-version-check
 
    Disable update checks.
-   
 
 COMMANDS
 ========
@@ -93,7 +92,11 @@ COMMANDS
 
   .. option:: --mysql-password
 
-     MySQL password.
+     MySQL password. If the value is omitted, it will be asked in the command line.
+
+  .. option:: --ask-mysql-pass
+
+     Ask MySQL password.
 
   .. option:: --extra-cmd
 
@@ -105,29 +108,29 @@ COMMANDS
      Encrypt the output file using this password. If omitted, it will be asked
      in the command line.
 
-  .. option:: --collect / --no-collect
+  .. option:: --no-collect
 
-     Enable or disable archive encryption stage.
+     Do not collect data
 
-  .. option:: --sanitize / --no-sanitize
+  .. option:: --no-sanitize
 
-     Enable or disable sanitization stage.
+     Do not sanitize data
 
-  .. option:: --encrypt / --no-encrypt
+  .. option:: --no-encrypt
 
-     Enable or disable hostname sanitization.
+     Do not encrypt the output file.
 
-  .. option:: --sanitize-hostnames / --no-sanitize-hostnames
+  .. option:: --no-sanitize-hostnames
 
-     Enable or disable query fingerprint sanitization.
+     Do not sanitize hostnames.
 
-  .. option:: --sanitize-queries / --no-sanitize-queries
+  .. option:: --no-sanitize-queries
 
-     Enable or disable command data collection.
+     Do not replace queries by their fingerprints.
 
-  .. option:: --remove-temp-files / --no-remove-temp-files
+  .. option:: --no-remove-temp-files
 
-     Keep or remove temporary files.
+     Do not remove temporary files.
 
 * **Decrypt command**
 
@@ -136,11 +139,7 @@ COMMANDS
 
   ::
 
-    pt-secure-collect decrypt --infile=<encrypted-file> [flags]
-
-  .. option:: --infile
-
-     Encrypted input file (required).
+    pt-secure-collect decrypt [flags] <input file>
 
   .. option:: --outfile
 
@@ -157,11 +156,7 @@ COMMANDS
 
   ::
 
-    pt-secure-collect encrypt --infile=<plain-file> [flags]
-
-  .. option:: --infile
-
-     Unencrypted input file (required).
+    pt-secure-collect encrypt [flags] <input file>
 
   .. option:: --outfile
 
@@ -189,13 +184,13 @@ COMMANDS
 
      Output file. If not specified, the input will be Stdout.
 
-  .. option:: --sanitize-hostnames / --no-sanitize-hostnames
+  .. option:: --no-sanitize-hostnames
 
-     Enable or disable hostname sanitization.
+     Do not sanitize host names.
 
-  .. option:: --sanitize-queries / --no-sanitize-queries
+  .. option:: --no-sanitize-queries
 
-     Enable or disable query fingerprint sanitization.
+     Do not replace queries by their fingerprints.
 
 Authors
 =======

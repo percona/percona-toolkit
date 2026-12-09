@@ -37,54 +37,33 @@ import (
 )
 
 type CollectCmd struct {
-	BinDir      string                    `name:"bin-dir" help:"Directory having the Percona Toolkit binaries (if they are not in PATH)."`
-	TempDir     string                    `name:"temp-dir" help:"Temporary directory used for the data collection." default:"${default_temp_dir}"` // in case Percona Toolkit is not in the PATH
-	IncludeDirs []string                  `name:"include-dir" help:"Include this dir into the sanitized tar file"`
-	ConfigFile  string                    `name:"config-file" help:"Path to the config file." default:"~/.my.cnf"` // .my.cnf file
-	MySQLHost   string                    `name:"mysql-host" help:"MySQL host."`
-	MySQLPort   int                       `name:"mysql-port" help:"MySQL port."`
-	MySQLUser   string                    `name:"mysql-user" help:"MySQL user name."`
-	MySQLPass   config.StdinRequestString `name:"mysql-password" help:"MySQL password."` //TODO: list in changed
+	BinDir       string                    `name:"bin-dir" help:"Directory having the Percona Toolkit binaries (if they are not in PATH)."`
+	TempDir      string                    `name:"temp-dir" help:"Temporary directory used for the data collection." default:"${default_temp_dir}"` // in case Percona Toolkit is not in the PATH
+	IncludeDirs  []string                  `name:"include-dir" sep:"none" help:"Include this dir into the sanitized tar file"`
+	ConfigFile   string                    `name:"config-file" help:"Path to the config file." default:"~/.my.cnf"` // .my.cnf file
+	MySQLHost    string                    `name:"mysql-host" help:"MySQL host."`
+	MySQLPort    int                       `name:"mysql-port" help:"MySQL port."`
+	MySQLUser    string                    `name:"mysql-user" help:"MySQL user name."`
+	MySQLPass    config.StdinRequestString `name:"mysql-password" placeholder:"PASSWORD" help:"MySQL password. Omit the value to be prompted."`
+	AskMySQLPass bool                      `name:"ask-mysql-pass" help:"Ask MySQL password."`
 
-	AdditionalCmds  []string                  `name:"extra-cmd" help:"Also run this command as part of the data collection. This parameter can be used more than once."`
-	EncryptPassword config.StdinRequestString `name:"encrypt-password" help:"Encrypt the output file using this password. If omitted, the file won't be encrypted."` // if set, it will produce an encrypted .aes file
+	AdditionalCmds  []string                  `name:"extra-cmd" sep:"none" help:"Also run this command as part of the data collection. This parameter can be used more than once."`
+	EncryptPassword config.StdinRequestString `name:"encrypt-password" placeholder:"PASSWORD" help:"Encrypt the output file using this password. If omitted, the password is requested from the terminal."` // if set, it will produce an encrypted .aes file
 
-	Encrypt           bool `name:"collect" negatable:"" default:"true"`
-	Sanitize          bool `name:"sanitize" negatable:"" default:"true"`
-	SanitizeHostnames bool `name:"encrypt" negatable:"" default:"true"`
-	SanitizeQueries   bool `name:"sanitize-hostnames" negatable:"" default:"true"`
-	Collect           bool `name:"sanitize-queries" negatable:"" default:"true"`
-	RemoveTempFiles   bool `name:"remove-temp-files" negatable:"" default:"true"`
+	Collect           bool `name:"collect" negatable:"" default:"true" help:"Collect data."`
+	Sanitize          bool `name:"sanitize" negatable:"" default:"true" help:"Sanitize data."`
+	Encrypt           bool `name:"encrypt" negatable:"" default:"true" help:"Encrypt the output file."`
+	SanitizeHostnames bool `name:"sanitize-hostnames" negatable:"" default:"true" help:"Sanitize host names."`
+	SanitizeQueries   bool `name:"sanitize-queries" negatable:"" default:"true" help:"Replace queries by their fingerprints."`
+	RemoveTempFiles   bool `name:"remove-temp-files" negatable:"" default:"true" help:"Remove temporary files."`
 }
 
-func (c *CollectCmd) AfterApply(args ...any) error {
-	err := c.ParseMySQLConfig()
-	if err != nil {
-		return err
-	}
-
-	err = c.MySQLPass.Request(func() (string, error) {
-		return askMysqlPassword(c.MySQLUser)
-	})
-	if err != nil {
-		return err
-	}
-
-	err = c.EncryptPassword.Request(func() (string, error) {
-		if !c.Encrypt {
-			return "", nil
-		}
-		return askEncryptionPassword(true)
-	})
-	if err != nil {
-		return err
-	}
-
+func (c *CollectCmd) AfterApply() error {
 	c.BinDir = expandHomeDir(c.BinDir)
 	c.ConfigFile = expandHomeDir(c.ConfigFile)
 	c.TempDir = expandHomeDir(c.TempDir)
-	for _, incDir := range c.IncludeDirs {
-		incDir = expandHomeDir(incDir)
+	for i := range c.IncludeDirs {
+		c.IncludeDirs[i] = expandHomeDir(c.IncludeDirs[i])
 	}
 
 	if c.BinDir != "" {
@@ -96,15 +75,32 @@ func (c *CollectCmd) AfterApply(args ...any) error {
 		return errors.New("Cannot find Percona Toolkit binaries. Please run this tool again using --bin-dir parameter")
 	}
 
-	return nil
-}
-
-func (c *CollectCmd) ParseMySQLConfig() error {
 	mycnf, err := getParamsFromMyCnf(c.ConfigFile)
+	if err == nil {
+		if err = c.applyMyCnf(mycnf); err != nil {
+			return err
+		}
+	}
+
+	if c.AskMySQLPass {
+		c.MySQLPass = config.ASK_PLACEHOLDER
+	}
+	err = c.MySQLPass.Request(func() (string, error) {
+		return askMysqlPassword(c.MySQLUser)
+	})
 	if err != nil {
 		return err
 	}
 
+	if c.Encrypt && c.EncryptPassword == "" {
+		c.EncryptPassword = config.ASK_PLACEHOLDER
+	}
+	return c.EncryptPassword.Request(func() (string, error) {
+		return askEncryptionPassword(true)
+	})
+}
+
+func (c *CollectCmd) applyMyCnf(mycnf *myDefaults) error {
 	if c.MySQLPort == 0 && mycnf.MySQLPort > 0 {
 		log.Debugf("Setting default port from config file")
 		c.MySQLPort = mycnf.MySQLPort
@@ -138,6 +134,28 @@ func (c *CollectCmd) ParseMySQLConfig() error {
 }
 
 func (c *CollectCmd) Run() error {
+	if _, err := os.Stat(c.TempDir); os.IsNotExist(err) {
+		log.Infof("Creating temporary directory: %s", c.TempDir)
+		if err = os.Mkdir(c.TempDir, os.ModePerm); err != nil {
+			return errors.Wrapf(err, "Cannot create temporary directory %q", c.TempDir)
+		}
+	}
+
+	if err := c.collectData(); err != nil {
+		return err
+	}
+
+	if c.RemoveTempFiles {
+		return removeTempFiles(c.TempDir, c.encrypted())
+	}
+	return nil
+}
+
+func (c *CollectCmd) encrypted() bool {
+	return c.Encrypt && c.EncryptPassword != ""
+}
+
+func (c *CollectCmd) collectData() error {
 	log.Infof("Temp directory is %q", c.TempDir)
 
 	if c.Collect {
@@ -162,7 +180,7 @@ func (c *CollectCmd) Run() error {
 		return err
 	}
 
-	if c.Encrypt {
+	if c.encrypted() {
 		key, err := deriveKey(string(c.EncryptPassword))
 		if err != nil {
 			return errors.WithStack(err)

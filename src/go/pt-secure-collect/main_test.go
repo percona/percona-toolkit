@@ -14,12 +14,48 @@
 package main
 
 import (
+	"os"
 	"os/exec"
+	"os/user"
+	"path/filepath"
 	"regexp"
 	"testing"
+
+	"github.com/alecthomas/kong"
+	"github.com/stretchr/testify/require"
+
+	"github.com/percona/percona-toolkit/src/go/lib/config"
 )
 
 func TestCollect(t *testing.T) {
+}
+
+func TestCollectFlags(t *testing.T) {
+	oldArgs := os.Args
+	t.Cleanup(func() { os.Args = oldArgs })
+	os.Args = []string{
+		toolname, "--no-version-check", "collect",
+		"--no-collect", "--no-sanitize-queries", "--encrypt-password", "pw",
+		"--config-file", filepath.Join(t.TempDir(), "my.cnf"),
+		"--extra-cmd", "echo a,b", "--include-dir", "~/a,b",
+	}
+
+	var opts cliOptions
+	_, _, err := config.Setup(toolname, &opts, kong.Vars{"default_temp_dir": t.TempDir(), "version": ""})
+	require.NoError(t, err)
+
+	u, err := user.Current()
+	require.NoError(t, err)
+
+	c := opts.CollectCommand
+	require.False(t, c.Collect)
+	require.True(t, c.Sanitize)
+	require.True(t, c.Encrypt)
+	require.True(t, c.SanitizeHostnames)
+	require.False(t, c.SanitizeQueries)
+	require.True(t, c.RemoveTempFiles)
+	require.Equal(t, []string{"echo a,b"}, c.AdditionalCmds)
+	require.Equal(t, []string{filepath.Join(u.HomeDir, "a,b")}, c.IncludeDirs)
 }
 
 // semVerRE is the SemVer pattern from https://semver.org (RE2-compatible
