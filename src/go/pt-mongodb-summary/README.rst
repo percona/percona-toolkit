@@ -253,7 +253,7 @@ Output example
 
    # Security ###############################################################################################
    Users  : not readable with this login (needs find on admin.system.users)
-   Roles  : not readable with this login
+   Roles  : not readable with this login (needs find on admin.system.roles)
    Auth   : enabled
    SSL    : disabled
    Port   : 37018

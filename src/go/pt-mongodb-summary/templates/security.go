@@ -21,7 +21,7 @@ Users  : {{ .Users }}
 Roles  : {{ .Roles }}
 {{- else if .CountsDenied }}
 Users  : not readable with this login (needs find on admin.system.users)
-Roles  : not readable with this login
+Roles  : not readable with this login (needs find on admin.system.roles)
 {{- else }}
 Users  : not collected{{ with .CountsReason }} ({{ . }}){{ end }}
 Roles  : not collected{{ with .CountsReason }} ({{ . }}){{ end }}

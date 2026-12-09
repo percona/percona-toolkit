@@ -193,3 +193,18 @@ func TestSecurityTLSAndLocalWarnings(t *testing.T) {
 		"Warning: You might be insecure (bind ip 8.8.8.8 is public)\n",
 		sectionBetweenHeaders(string(out), "Security"))
 }
+
+func TestSecurityCountsDenied(t *testing.T) {
+	snap := parsedOptionsSnapshot(t, bson.D{})
+	src := &fakeSecuritySource{countsErr: mongo.CommandError{Code: 13, Name: "Unauthorized"}}
+
+	s := securitySettings(context.Background(), src, snap, &hostInfo{}, newBudget(time.Minute))
+	require.NotNil(t, s)
+	assert.True(t, s.CountsDenied())
+
+	out, err := formatResults(&collectedInfo{SecuritySettings: s}, "text")
+	require.NoError(t, err)
+	section := sectionBetweenHeaders(string(out), "Security")
+	assert.Contains(t, section, "Users  : not readable with this login (needs find on admin.system.users)\n")
+	assert.Contains(t, section, "Roles  : not readable with this login (needs find on admin.system.roles)\n")
+}
