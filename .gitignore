@@ -14,6 +14,7 @@ bin/pt-secure-*
 bin/pt-pg-*
 bin/pt-k8s-debug-collector
 bin/pt-galera-log-explainer
+bin/pt-unused-indexes
 !src/go/pt-mongodb-query-digest/vendor/vendor.json
 !src/go/pt-mongodb-summary/vendor/vendor.json
 src/go/pt-mongodb-query-digest/vendor/

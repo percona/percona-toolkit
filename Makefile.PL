@@ -28,7 +28,7 @@ WriteMakefile(
       map {
          (my $name = $_) =~ s/^bin.//;
          my $file_name = $_;
-         if ( $file_name =~ m/(mongo|pg|galera|k8s|secure)/ ) {
+         if ( $file_name =~ m/(mongo|pg|galera|k8s|secure|unused-indexes)/ ) {
             # We have to put empty line here to avoid the MAN1PODS hash corruption
             '' => '',
          }
