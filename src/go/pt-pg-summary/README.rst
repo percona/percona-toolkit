@@ -17,7 +17,7 @@ Options
 -------
 
 ``--config``
-List of Percona Toolkit configuration file(s) separated by a comma without an equal sign. Must be a first flag. Uses default config file locations if not specified.
+  List of Percona Toolkit configuration file(s) separated by a comma without an equal sign. Must be a first flag. Uses default config file locations if not specified.
 
 ``--help``
   Show help message and exit.
@@ -39,8 +39,10 @@ List of Percona Toolkit configuration file(s) separated by a comma without an eq
 ``-h``, ``--host``
   Host or local Unix socket for connection.
 
-``-W``, ``--passwrord``
+``-W``, ``--password``
   Password to use when connecting.
+
+  If the value is omitted, the tool prompts for the password.
 
 ``-p``, ``--port``
   Port number to use for connection.
@@ -50,16 +52,25 @@ List of Percona Toolkit configuration file(s) separated by a comma without an eq
   
   Sleeps 10 seconds if not provided.
 
-``-u``, ``--username``
+``-U``, ``--username``
   User for login if not current user.
 
-``--ssl`` / ``--no-ssl``
-  Enable or disable SSL for the connection.
-  Default: disabled.
+``--disable-ssl``
+  Disable SSL for the connection.
+
+  Enabled by default.
 
 ``-l``, ``--log-level``
   Specifies the log level:
   ``panic``, ``fatal``, ``error``, ``warn``, ``info``, ``debug``
+
+  Default: ``info``.
+
+``--verbose``
+  Show verbose log.
+
+``--debug``
+  Show debug information in the logs.
 
 
 Experimental Options
@@ -67,6 +78,9 @@ Experimental Options
 
 ``--list-encrypted-tables``
   Include a list of the encrypted tables in all databases.
+
+``--ask-pass``
+  Prompt for a password when connecting to PostgreSQL.
 
 ``--defaults-file``
   Only read PostgreSQL options from the given file.

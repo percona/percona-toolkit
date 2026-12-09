@@ -20,8 +20,10 @@ import (
 	"regexp"
 	"testing"
 
+	"github.com/alecthomas/kong"
 	"github.com/sirupsen/logrus"
 
+	"github.com/percona/percona-toolkit/src/go/lib/config"
 	"github.com/percona/percona-toolkit/src/go/lib/pginfo"
 	"github.com/percona/percona-toolkit/src/go/pt-pg-summary/internal/tu"
 )
@@ -47,6 +49,20 @@ func TestMain(m *testing.M) {
 	logger.SetLevel(logrus.WarnLevel)
 	code := m.Run()
 	os.Exit(code)
+}
+
+func TestParseFlags(t *testing.T) {
+	oldArgs := os.Args
+	t.Cleanup(func() { os.Args = oldArgs })
+	os.Args = []string{toolname, "--no-version-check", "-h", "db.example.com", "-U", "bob", "--no-disable-ssl"}
+
+	var opts cliOptions
+	if _, _, err := config.Setup(toolname, &opts, kong.PostBuild(noShortHelp)); err != nil {
+		t.Fatal(err)
+	}
+	if opts.Host != "db.example.com" || opts.User != "bob" || opts.DisableSSL {
+		t.Errorf("got host %q user %q disable-ssl %v", opts.Host, opts.User, opts.DisableSSL)
+	}
 }
 
 func TestConnection(t *testing.T) {

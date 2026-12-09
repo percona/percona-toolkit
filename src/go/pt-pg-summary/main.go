@@ -45,28 +45,34 @@ var (
 )
 
 type connOpts struct {
-	Host     string                    `name:"host" short:"h" help:"Host to connect to"`
-	Port     int                       `name:"port" short:"p" help:"Port number to use for connection"`
-	User     string                    `name:"username" short:"u" help:"User for login if not current user"`
-	Password config.StdinRequestString `name:"password" short:"W" help:"Password to use when connecting"`
-	SSL      bool                      `name:"ssl" help:"Enable SSL for the connection" default:"false" negatable:""`
+	Host       string                    `name:"host" short:"h" help:"Host to connect to"`
+	Port       int                       `name:"port" short:"p" help:"Port number to use for connection"`
+	User       string                    `name:"username" short:"U" help:"User for login if not current user"`
+	Password   config.StdinRequestString `name:"password" placeholder:"PASSWORD" short:"W" help:"Password to use when connecting. Omit the value to be prompted"`
+	DisableSSL bool                      `name:"disable-ssl" help:"Disable SSL for the connection" default:"true" negatable:""`
 }
 
 type cliOptions struct {
 	config.ConfigFlag
 	connOpts
+	AskPass             bool     `name:"ask-pass" hidden:"" help:"Prompt for a password when connecting to PostgreSQL"`
 	ReadSamples         string   `name:"read-samples" hidden:"" help:"Create a report from the files found in this directory"`
 	SaveSamples         string   `name:"save-samples" hidden:"" help:"Save the data files used to generate the summary in this directory"`
 	Databases           []string `name:"databases" help:"Summarize this comma-separated list of databases. All if not specified"`
 	Seconds             int      `name:"sleep" help:"Seconds to sleep when gathering status counters" default:"10"`
 	DefaultsFile        string   `name:"defaults-file" hidden:"" help:"Only read PostgreSQL options from the given file"`
 	ListEncryptedTables bool     `name:"list-encrypted-tables" hidden:"" help:"Include a list of the encrypted tables in all databases"`
-	LogLevel            string   `name:"log-level" short:"l" help:"Log level: panic, fatal, error, warn, info, debug." default:"warn"`
+	LogLevel            string   `name:"log-level" short:"l" help:"Log level: ${enum}" enum:"panic,fatal,error,warn,info,debug" default:"info"`
+	Verbose             bool     `name:"verbose" help:"Show verbose log"`
+	Debug               bool     `name:"debug" help:"Show debug information in the logs"`
 	config.VersionFlag
 	config.VersionCheckFlag
 }
 
 func (c *cliOptions) AfterApply() error {
+	if c.AskPass && c.Password == "" {
+		c.Password = config.ASK_PLACEHOLDER
+	}
 	err := c.connOpts.Password.Request(func() (string, error) {
 		print("Password: ")
 		pass, err := term.ReadPassword(0)
@@ -76,12 +82,7 @@ func (c *cliOptions) AfterApply() error {
 		return err
 	}
 
-	logLevel, err := log.ParseLevel(c.LogLevel)
-	if err != nil {
-		fmt.Printf("cannot set log level: %s", err.Error())
-	}
-
-	log.SetLevel(logLevel)
+	log.SetLevel(c.logLevel())
 
 	if c.VersionCheck {
 		advice, err := versioncheck.CheckUpdates(toolname, Version)
@@ -95,12 +96,32 @@ func (c *cliOptions) AfterApply() error {
 	return nil
 }
 
+func (c *cliOptions) logLevel() log.Level {
+	switch {
+	case c.Debug:
+		return log.DebugLevel
+	case c.Verbose:
+		return log.InfoLevel
+	}
+	level, err := log.ParseLevel(c.LogLevel)
+	if err != nil {
+		return log.InfoLevel
+	}
+	return level
+}
+
+func noShortHelp(k *kong.Kong) error {
+	k.Model.HelpFlag.Short = 0
+	return nil
+}
+
 func main() {
 	var opts cliOptions
 	kongCtx, _, err := config.Setup(
 		toolname,
 		&opts,
 		kong.UsageOnError(),
+		kong.PostBuild(noShortHelp),
 		kong.Vars{
 			"version": fmt.Sprintf(
 				"%s\nVersion %s\nBuild: %s using %s\nCommit: %s",
@@ -113,12 +134,9 @@ func main() {
 		os.Exit(1)
 	}
 
-	if opts.Version {
-		return
-	}
-
 	dsn := buildConnString(opts.connOpts, "postgres")
 	logger := log.New()
+	logger.SetLevel(opts.logLevel())
 	logger.Infof("Connecting to the database server using: %s", safeConnString(opts.connOpts, "postgres"))
 
 	db, err := connect(dsn)
@@ -227,9 +245,7 @@ func buildConnString(opts connOpts, dbName string) string {
 	if opts.Password != "" {
 		parts = append(parts, fmt.Sprintf("password=%s", opts.Password))
 	}
-	if opts.SSL {
-		parts = append(parts, "sslmode=enable")
-	} else {
+	if opts.DisableSSL {
 		parts = append(parts, "sslmode=disable")
 	}
 	if dbName == "" {
@@ -256,9 +272,7 @@ func safeConnString(opts connOpts, dbName string) string {
 	if opts.Password != "" {
 		parts = append(parts, "password=******")
 	}
-	if opts.SSL {
-		parts = append(parts, "sslmode=enable")
-	} else {
+	if opts.DisableSSL {
 		parts = append(parts, "sslmode=disable")
 	}
 	if dbName == "" {
