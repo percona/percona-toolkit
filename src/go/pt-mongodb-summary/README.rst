@@ -37,15 +37,8 @@ Options
   with a MongoDB server.
   By default, the ``admin`` database is used.
 
-``--config``
-  List of Percona Toolkit configuration file(s) separated by a comma without an equal sign.
-  Must be the first flag. Uses default config file locations if not specified.
-
-``--version-check``
-  Check for updates (enabled by default).
-
-``--no-version-check``
-  Disable update checks.
+``-c``, ``--no-version-check``
+  Disables checking the version of MongoDB before running the report.
 
 ``-f``, ``--output-format``
   Specifies the report output format. Valid options are: ``text``, ``json``.
@@ -64,7 +57,7 @@ Options
 ``-l``, ``--log-level``
   Specifies the logging level. Valid options: ``panic``, ``fatal``, ``error``, 
   ``warn``, ``info``, ``debug``.
-  Default: ``warn``.
+  Default: ``error``.
 
 ``-p``, ``--password``
   Specifies the password to use when connecting to a server
@@ -98,7 +91,7 @@ Options
   Specifies the username to use when connecting to a server
   with authentication enabled.
 
-``--version``
+``-v``, ``--version``
   Show version information and exit.
 
 Output example
