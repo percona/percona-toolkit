@@ -174,6 +174,10 @@ Synchronize MySQL table data efficiently.
 
 Analyze how queries use tables.
 
+=item pt-unused-indexes
+
+Find indexes unused on every server of a MySQL topology.
+
 =item pt-upgrade
 
 Verify that query results are identical on different servers.
