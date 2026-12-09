@@ -15,7 +15,6 @@ package main
 
 import (
 	"fmt"
-	"io/ioutil"
 	"os"
 	"os/user"
 	"path"
@@ -127,7 +126,7 @@ func main() {
 func removeTempFiles(tempDir string, removeTarFile bool) error {
 	tarFile := path.Base(tempDir) + ".tar.gz"
 	encryptedFile := tarFile + ".aes"
-	files, err := ioutil.ReadDir(tempDir)
+	files, err := os.ReadDir(tempDir)
 	if err != nil {
 		return errors.Wrapf(err, "Cannot get the listing of %q", tempDir)
 	}

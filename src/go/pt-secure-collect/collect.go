@@ -18,7 +18,6 @@ import (
 	"compress/gzip"
 	"fmt"
 	"io"
-	"io/ioutil"
 	"os"
 	"os/exec"
 	"os/user"
@@ -199,7 +198,7 @@ func processFiles(dataDir string, includeDirs []string, outputDir string, saniti
 	dirs = append(dirs, includeDirs...)
 
 	for _, dir := range dirs {
-		files, err := ioutil.ReadDir(dir)
+		files, err := os.ReadDir(dir)
 		if err != nil {
 			return errors.Wrapf(err, "Cannot get the listing of %q", dir)
 		}
@@ -256,11 +255,15 @@ func tarit(outfile string, srcPaths []string) error {
 	defer tw.Close()
 
 	for _, srcPath := range srcPaths {
-		files, err := ioutil.ReadDir(srcPath)
+		files, err := os.ReadDir(srcPath)
 		if err != nil {
 			return errors.Wrapf(err, "Cannot get the listing of %q", srcPath)
 		}
-		for _, file := range files {
+		for _, entry := range files {
+			file, err := entry.Info()
+			if err != nil {
+				return errors.Wrapf(err, "Cannot get information about %q", entry.Name())
+			}
 			// Ignore tar.gz files from previous runs
 			if strings.HasSuffix(file.Name(), ".tar.gz") {
 				log.Debugf("Skipping file %q", file.Name())
@@ -379,7 +382,7 @@ func getTempDir() (string, error) {
 		return "", errors.Wrap(err, "Cannot get current user information")
 	}
 
-	dir, err := ioutil.TempDir(user.HomeDir, "sanitize_")
+	dir, err := os.MkdirTemp(user.HomeDir, "sanitize_")
 	if err != nil {
 		return "", errors.Wrap(err, "Cannot create temporary directory")
 	}
