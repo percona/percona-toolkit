@@ -154,6 +154,10 @@ Supported Flags
 
 List of Percona Toolkit configuration file(s) separated by a comma without an equal sign. Must be a first flag. Uses default config file locations if not specified.
 
+``--help``
+
+Show help and exit.
+
 ``--resource``
 
 Targeted custom resource name. Supported values:
@@ -200,6 +204,9 @@ Default: ``auto``
 
 ``--log-level``
     Set the logging level. Supported values: ``debug``, ``info``, ``warn``, ``error``, ``fatal``, ``panic``. Default: ``warn``.
+
+``--version-check``
+    Check for updates (enabled by default).
 
 ``--no-version-check``
     Do not check for tool updates on startup.

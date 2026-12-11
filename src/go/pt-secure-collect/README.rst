@@ -26,20 +26,32 @@ By default, :program:`pt-secure-collect` will collect the output of:
 Global flags
 ------------
 
+.. option:: --config
+
+   List of Percona Toolkit configuration file(s) separated by a comma without an equal sign. Must be a first flag. Uses default config file locations if not specified.
+
 .. option:: --help
 
-   Show context-sensitive help (also try --help-long and --help-man).
+   Show help and exit.
 
 .. option:: --debug
 
    Enable debug log level.
 
+.. option:: --version
+
+   Show version and exit.
+
+.. option:: --version-check
+
+   Check for updates (enabled by default).
+
+.. option:: --no-version-check
+
+   Disable update checks.
+
 COMMANDS
 ========
-
-* **Help command**
-
-  Show help
 
 * **Collect command**
 
@@ -80,7 +92,7 @@ COMMANDS
 
   .. option:: --mysql-password
 
-     MySQL password.
+     MySQL password. If the value is omitted, it will be asked in the command line.
 
   .. option:: --ask-mysql-pass
 
@@ -132,7 +144,11 @@ COMMANDS
   .. option:: --outfile
 
      Write the output to this file. If omitted, the output file
-     name will be the same as the input file, adding the ``.aes`` extension.
+     name is inferred from input file by removing ``.aes`` extension.
+
+  .. option:: --encrypt-password
+
+     Password used for decryption. If omitted, it will be requested interactively.
 
 * **Encrypt command**
 
@@ -145,7 +161,11 @@ COMMANDS
   .. option:: --outfile
 
      Write the output to this file. If omitted, the output file
-     name will be the same as the input file, without the ``.aes`` extension.
+     name will be the same as the input file, adding the ``.aes`` extension.
+
+  .. option:: --encrypt-password
+
+     Password used for encryption. If omitted, it will be requested interactively.
 
 * **Sanitize command**
 
