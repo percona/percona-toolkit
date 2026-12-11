@@ -4,9 +4,21 @@ on:
   push:
     branches:
       - 3.x
+    paths:
+      - 'src/go/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'bin/pt-mysql-summary'
+      - '.github/workflows/go.yml'
   pull_request:
     branches:
       - 3.x
+    paths:
+      - 'src/go/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'bin/pt-mysql-summary'
+      - '.github/workflows/go.yml'
 
 jobs:
   test:
@@ -62,17 +74,17 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Set up Go
-        uses: actions/setup-go@v4
+        uses: actions/setup-go@v7
         with:
           go-version-file: ${{ github.workspace }}/go.mod
 
       - name: Install k3d
-        run: curl -s https://raw.githubusercontent.com/k3d-io/k3d/main/install.sh | TAG=v5.9.0 bash
+        run: curl -s https://raw.githubusercontent.com/k3d-io/k3d/v5.9.0/install.sh | TAG=v5.9.0 bash
 
       - name: Disable AppArmor profile for mysqld
         run: |
