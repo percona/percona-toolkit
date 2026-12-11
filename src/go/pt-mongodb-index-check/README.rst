@@ -67,7 +67,7 @@ Available flags
 +----------------------------+----------------------------------------+
 | –json                      | Show output as JSON                    |
 +----------------------------+----------------------------------------+
-| --config=FILE[,FILE,...]   | Percona Toolkit configuration files.   |
+| --config FILE[,FILE,...]   | Percona Toolkit configuration files.   |
 |                            | Must be the first flag.                |
 +----------------------------+----------------------------------------+
 | --version-check            | Check for updates (enabled by          |
