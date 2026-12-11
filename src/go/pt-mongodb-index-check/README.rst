@@ -40,7 +40,7 @@ Available commands
 ================ ==================================
 Command          Description
 ================ ==================================
-check-duplicated Run checks for duplicated indexes.
+check-duplicates Run checks for duplicated indexes.
 check-unused     Run check for unused indexes.
 check-all        Run all checks
 ================ ==================================
