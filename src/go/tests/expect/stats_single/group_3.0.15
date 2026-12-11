@@ -3,7 +3,7 @@
     "ID": "ca8bb19386488570447f5753741fb494",
     "Namespace": "test.coll",
     "Operation": "GROUP",
-    "Query": "{\"ns\":\"test.$cmd\",\"op\":\"command\",\"command\":{\"group\":{\"key\":{\"a\":1,\"b\":1},\"cond\":{\"b\":3},\"initial\":{},\"ns\":\"coll\",\"$reduce\":\"\"}}}\n",
+    "Query": "{\"ns\":\"test.$cmd\",\"op\":\"command\",\"command\":{\"group\":{\"key\":{\"a\":{\"$numberInt\":\"1\"},\"b\":{\"$numberInt\":\"1\"}},\"cond\":{\"b\":{\"$numberInt\":\"3\"}},\"initial\":{},\"ns\":\"coll\",\"$reduce\":\"\"}}}",
     "Fingerprint": "GROUP coll a,b",
     "FirstSeen": "2020-01-01T00:00:00Z",
     "LastSeen": "2020-01-01T00:00:00Z",
@@ -14,14 +14,33 @@
     "NReturned": [
       0
     ],
-    "NScanned": [
-      0
-    ],
     "QueryTime": [
       42
     ],
     "ResponseLength": [
       139
-    ]
+    ],
+    "PlanSummary": "",
+    "CollScanCount": 0,
+    "DocsExamined": null,
+    "KeysExamined": null,
+    "QueryHash": "",
+    "AppName": "",
+    "Client": "127.0.0.1",
+    "User": "",
+    "Comments": "",
+    "LocksGlobalAcquireCountReadSharedCount": 1,
+    "LocksGlobalAcquireCountReadShared": 6,
+    "LocksGlobalAcquireCountWriteSharedCount": 0,
+    "LocksGlobalAcquireCountWriteShared": 0,
+    "LocksDatabaseAcquireCountReadSharedCount": 1,
+    "LocksDatabaseAcquireCountReadShared": 3,
+    "LocksDatabaseAcquireWaitCountReadSharedCount": 0,
+    "LocksDatabaseAcquireWaitCountReadShared": 0,
+    "LocksDatabaseTimeAcquiringMicrosReadShared": null,
+    "LocksCollectionAcquireCountReadSharedCount": 0,
+    "LocksCollectionAcquireCountReadShared": 0,
+    "StorageBytesRead": null,
+    "StorageTimeReadingMicros": null
   }
 ]
