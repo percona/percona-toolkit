@@ -2835,9 +2835,9 @@ sub _child_loop {
          $dirty = 0;
          next;
       }
-      my $rin = '';
-      vec($rin, fileno($reader), 1) = 1;
-      my $n = select(my $rout = $rin, undef, undef, $due - $now);
+      my $want_read = '';
+      vec($want_read, fileno($reader), 1) = 1;
+      my $n = select(my $can_read = $want_read, undef, undef, $due - $now);
       if ( $n < 0 ) {
          next if $OS_ERROR == POSIX::EINTR();
          $self->_apply_line($self->_gone_line());
