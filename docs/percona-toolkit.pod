@@ -126,6 +126,10 @@ ALTER tables without locking them.
 
 Collect information about a PostgreSQL cluster.
 
+=item pt-pmm-run
+
+Run a command and report the run to PMM.
+
 =item pt-pmp
 
 Aggregate GDB stack traces for a selected program.

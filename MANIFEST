@@ -27,6 +27,7 @@ bin/pt-mext
 bin/pt-mongodb-stalk
 bin/pt-mysql-summary
 bin/pt-online-schema-change
+bin/pt-pmm-run
 bin/pt-pmp
 bin/pt-query-digest
 bin/pt-show-grants
