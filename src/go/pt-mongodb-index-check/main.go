@@ -560,11 +560,7 @@ func analyzeUnused(
 				continue
 			}
 			if shardKeys == nil {
-				for _, s := range stats {
-					if s.Shard != "" {
-						log.Fatalf("this server is a member of shard %s and cannot read the shard keys, so %s", s.Shard, shardKeysHint)
-					}
-				}
+				stopIfShardMember(stats)
 			}
 			stats = indexes.AggregateShardStats(stats)
 			if len(stats) == 0 {
@@ -635,6 +631,7 @@ func findDuplicated(ctx context.Context, client *mongo.Client, databases []strin
 	duplicated := []indexes.Duplicate{}
 	var skipped []indexes.SkippedDuplicate
 	var err error
+	shardChecked := shardKeys != nil
 
 	colls := make([]string, len(collections))
 	copy(colls, collections)
@@ -660,6 +657,10 @@ func findDuplicated(ctx context.Context, client *mongo.Client, databases []strin
 
 			log.Debugf("check-duplicates start namespace=%s.%s", database, collection)
 
+			if !shardChecked {
+				shardChecked = checkShardMember(ctx, client, database, collection)
+			}
+
 			dups, skips, err := indexes.FindDuplicated(ctx, client, database, collection)
 			if err != nil {
 				log.Errorf("error while checking duplicated indexes in %s.%s: %s", database, collection, err)
@@ -676,6 +677,27 @@ func findDuplicated(ctx context.Context, client *mongo.Client, databases []strin
 	}
 
 	return duplicated, skipped
+}
+
+func checkShardMember(ctx context.Context, client *mongo.Client, database, collection string) bool {
+	stats, err := indexes.CollectIndexStats(ctx, client, database, collection)
+	if err != nil {
+		log.Debugf("%s.%s: %s", database, collection, err)
+		log.Warn("cannot read the shard keys or run $indexStats to tell whether this server is a shard member, so a prefix that supports a shard key can be reported as redundant")
+		return true
+	}
+
+	stopIfShardMember(stats)
+
+	return len(stats) > 0
+}
+
+func stopIfShardMember(stats []indexes.IndexStat) {
+	for _, s := range stats {
+		if s.Shard != "" {
+			log.Fatalf("this server is a member of shard %s and cannot read the shard keys, so %s", s.Shard, shardKeysHint)
+		}
+	}
 }
 
 // extractDBFromURI parses the MongoDB connection URI and returns the database

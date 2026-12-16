@@ -215,12 +215,17 @@ The user in ``--mongodb.uri`` needs these privileges on every database it checks
 
 - ``indexStats``, ``listIndexes`` and ``collStats`` for ``check-unused``
   (``collStats`` gives the document count and the index sizes);
-- ``listIndexes`` for ``check-duplicates``, plus ``collStats`` for the index sizes;
+- ``listIndexes`` for ``check-duplicates``, plus ``collStats`` for the index sizes
+  and ``indexStats`` when the user cannot read the shard keys (see below);
 - ``listCollections``, unless ``--collections`` names the collections to check;
 - ``listDatabases`` on the cluster for ``--all-databases``; without it, only the
   databases the user has privileges on are checked;
 - ``find`` on the ``config`` database, to read the shard keys on sharded clusters
-  (through ``mongos`` on MongoDB 8.0 and later, ``listCollections`` is enough);
+  (through ``mongos`` on MongoDB 8.0 and later, ``listCollections`` is enough).
+  Without it, the tool stops with an error on a shard member, which it detects
+  from ``$indexStats``; if ``check-duplicates`` cannot run ``$indexStats`` either,
+  it only warns that a prefix that supports a shard key can be reported as
+  redundant;
 - the built-in ``directShardOperations`` role on MongoDB 8.0 and later, to
   connect directly to a shard member (see *Read preference routing*); without
   it, MongoDB rejects every check.
