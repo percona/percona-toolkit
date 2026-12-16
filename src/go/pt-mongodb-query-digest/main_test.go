@@ -22,6 +22,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"runtime"
@@ -272,9 +273,17 @@ const semVerRE = `(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)` +
 	`(?:\+(?:[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?`
 
 func TestVersionOption(t *testing.T) {
-	out, err := exec.Command(TOOL_PATH, "--version").Output()
+	bin := TOOL_PATH
+	if _, err := os.Stat(bin); os.IsNotExist(err) {
+		bin = filepath.Join(t.TempDir(), toolname)
+		cmd := exec.Command("go", "build", "-ldflags", "-X main.Version=1.2.3", "-o", bin, ".")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("building %s: %v\n%s", toolname, err, out)
+		}
+	}
+	out, err := exec.Command(bin, "--version").Output()
 	if err != nil {
-		t.Errorf("error executing %s --version: %s", toolname, err.Error())
+		t.Fatalf("error executing %s --version: %s", toolname, err.Error())
 	}
 	// We are using MustCompile here, because hard-coded RE should not fail
 	re := regexp.MustCompile(toolname + `\n.*Version v?` + semVerRE + `\n`)
