@@ -198,8 +198,6 @@ func main() {
 		return
 	}
 
-	b := newBudget(rootBudget + samplingTime(opts))
-
 	if opts.VersionCheck && !opts.SkipVersionCheck {
 		advice, err := versioncheck.CheckUpdates(toolname, Version)
 		if err != nil {
@@ -208,6 +206,8 @@ func main() {
 			log.Infof("%s", advice)
 		}
 	}
+
+	b := newBudget(rootBudget + samplingTime(opts))
 
 	ctx := context.Background()
 	clientOptions, err := getClientOptions(opts)

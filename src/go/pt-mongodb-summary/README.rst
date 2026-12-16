@@ -71,7 +71,8 @@ Time limit
 ----------
 
 A run takes at most 23 seconds plus the sampling time
-(``--running-ops-samples`` x ``--running-ops-interval``, 5 seconds by default).
+(``--running-ops-samples`` x ``--running-ops-interval``, 5 seconds by default)
+and the version check (up to 3 seconds, skipped with ``--no-version-check``).
 Every server call has its own deadline within that limit:
 5 seconds for single calls, 10 seconds for the whole member phase
 (Instances and Oplog), 5 seconds each for the database pass and the TTL index walk
