@@ -37,16 +37,8 @@ type security struct {
 	WarningMsgs    []string
 	IsArbiter      bool
 	CountsReadable bool
-	countsDenied   bool
-	countsReason   string
-}
-
-func (s *security) CountsDenied() bool {
-	return s.countsDenied
-}
-
-func (s *security) CountsReason() string {
-	return s.countsReason
+	CountsDenied   bool
+	CountsReason   string
 }
 
 type securitySource interface {
@@ -125,13 +117,13 @@ func securitySettings(ctx context.Context, src securitySource, snap *snapshot, h
 		reason, _, expected := classifyError(err, hi.IsArbiter, needs)
 		if strings.HasPrefix(reason, "not authorized") {
 			logGap(item, err.Error(), true)
-			s.countsDenied = true
+			s.CountsDenied = true
 
 			return s
 		}
 
 		logGap(item, err.Error(), expected)
-		s.countsReason = reason
+		s.CountsReason = reason
 
 		return s
 	}

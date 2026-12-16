@@ -200,7 +200,11 @@ func TestSecurityCountsDenied(t *testing.T) {
 
 	s := securitySettings(context.Background(), src, snap, &hostInfo{}, newBudget(time.Minute))
 	require.NotNil(t, s)
-	assert.True(t, s.CountsDenied())
+	assert.True(t, s.CountsDenied)
+
+	js, err := formatResults(&collectedInfo{SecuritySettings: s}, "json")
+	require.NoError(t, err)
+	assert.Regexp(t, `"CountsDenied":\s*true`, string(js))
 
 	out, err := formatResults(&collectedInfo{SecuritySettings: s}, "text")
 	require.NoError(t, err)
