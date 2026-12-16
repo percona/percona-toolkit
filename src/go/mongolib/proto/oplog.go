@@ -34,6 +34,7 @@ type OplogInfo struct {
 
 	ReplicaSet     string
 	State          string
+	MaxSize        int64
 	MaxSizeMB      int64
 	Primary        string
 	ElectionReason string

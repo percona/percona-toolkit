@@ -540,6 +540,7 @@ func readOplog(ctx context.Context, client *mongo.Client, row *proto.OplogInfo) 
 	row.Size, _ = intValue(stats, "storageStats", "size")
 	row.UsedMB = row.Size / mib
 	maxSize, _ := intValue(stats, "storageStats", "maxSize")
+	row.MaxSize = maxSize
 	row.MaxSizeMB = maxSize / mib
 
 	first, err := entryTime(ctx, coll, 1)

@@ -369,11 +369,11 @@ func (s oplogSet) Lines() []string {
 }
 
 func usedPct(m proto.OplogInfo) string {
-	if m.MaxSizeMB <= 0 {
+	if m.MaxSize <= 0 {
 		return "-"
 	}
 
-	return formatPct(float64(m.Size) / float64(m.MaxSizeMB*mib) * 100)
+	return formatPct(float64(m.Size) / float64(m.MaxSize) * 100)
 }
 
 func cutMiddle(s string, width int) string {

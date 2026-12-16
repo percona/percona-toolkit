@@ -46,6 +46,7 @@ func oplogRow(host, set, state string, days float64) proto.OplogInfo {
 		State:      state,
 		Size:       14 << 20,
 		UsedMB:     14,
+		MaxSize:    990 << 20,
 		MaxSizeMB:  990,
 		TLast:      lastEntry,
 		Now:        lastEntry.Add(time.Second),
@@ -174,7 +175,7 @@ func TestOplogTableLongHost(t *testing.T) {
 		errorRow("other:27017", "rs0", "SECONDARY", hint),
 		errorRow("raw:27017", "rs0", "SECONDARY", "failed: "+strings.Repeat("x", 300)),
 	}
-	rows[1].MaxSizeMB, rows[1].UsedMB, rows[1].Size = 1234567, 1234567, 1234567<<20
+	rows[1].MaxSize, rows[1].MaxSizeMB, rows[1].UsedMB, rows[1].Size = 1234567<<20, 1234567, 1234567, 1234567<<20
 
 	set := groupOplogInfo(rows)[0]
 	assert.Equal(t, 60, set.HostWidth)
@@ -276,10 +277,15 @@ func TestFormatOplog(t *testing.T) {
 	require.Len(t, decoded.OplogInfo, 5)
 	for _, key := range []string{
 		"Hostname", "Size", "UsedMB", "TimeDiff", "TimeDiffHours", "Running", "TFirst", "TLast", "Now",
-		"ElectionTime", "ReplicaSet", "State", "MaxSizeMB", "Primary", "ElectionReason", "Error",
+		"ElectionTime", "ReplicaSet", "State", "MaxSize", "MaxSizeMB", "Primary", "ElectionReason", "Error",
 	} {
 		assert.Contains(t, decoded.OplogInfo[0], key)
 	}
+}
+
+func TestUsedPct(t *testing.T) {
+	assert.Equal(t, "94.7%", usedPct(proto.OplogInfo{Size: 1887437, MaxSize: 1992294, MaxSizeMB: 1}))
+	assert.Equal(t, "-", usedPct(proto.OplogInfo{Size: 1}))
 }
 
 func TestReconcileInstances(t *testing.T) {
