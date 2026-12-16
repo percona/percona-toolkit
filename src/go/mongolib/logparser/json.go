@@ -108,12 +108,12 @@ func (p *Parser) parseJSONLine(line []byte) (*slowQuery, error) {
 		return nil, nil
 	}
 
+	entry := &slowQuery{ctx: jl.Ctx}
 	var attr jsonSlowQueryAttr
 	if err := bson.Unmarshal(jl.Attr, &attr); err != nil {
-		return &slowQuery{}, err
+		return entry, err
 	}
 
-	entry := &slowQuery{ctx: jl.Ctx}
 	var command bson.D
 	if attr.Command.Type == bson.TypeEmbeddedDocument {
 		if err := attr.Command.Unmarshal(&command); err != nil {

@@ -43,6 +43,35 @@ func findDoc(customerID int, millis int, ts time.Time, planSummary, appName, cli
 	}
 }
 
+func TestConcurrentSampleSnapshots(t *testing.T) {
+	s := New(fingerprinter.NewFingerprinter(fingerprinter.DefaultKeyFilters()))
+	done := make(chan error, 1)
+	go func() {
+		for i := 1; i <= 1000; i++ {
+			if err := s.Add(findDoc(i, i, time.Now(), "", "app", "", "")); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+
+	for {
+		select {
+		case err := <-done:
+			require.NoError(t, err)
+			require.Equal(t, 1000, s.Queries()[0].Count)
+			return
+		default:
+			for _, q := range s.Queries() {
+				require.Positive(t, q.Count)
+				require.Equal(t, q.QueryTime[q.Count-1], q.SampleQueryTime)
+				require.Equal(t, q.Count, q.AppNames[q.AppName])
+			}
+		}
+	}
+}
+
 func TestWorstSample(t *testing.T) {
 	t0 := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
 	docs := []proto.SystemProfile{

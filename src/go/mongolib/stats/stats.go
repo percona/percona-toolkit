@@ -83,15 +83,16 @@ func (s *Stats) Add(doc proto.SystemProfile) error {
 	if err != nil {
 		return &StatsFingerprintError{err}
 	}
-	var qiac *QueryInfoAndCounters
-	var ok bool
-
 	key := GroupKey{
 		Operation:   fp.Operation,
 		Fingerprint: fp.Fingerprint,
 		Namespace:   fp.Namespace,
 	}
-	if qiac, ok = s.getQueryInfoAndCounters(key); !ok {
+	s.Lock()
+	defer s.Unlock()
+
+	qiac, ok := s.queryInfoAndCounters[key]
+	if !ok {
 		qiac = &QueryInfoAndCounters{
 			ID:            fmt.Sprintf("%x", md5.Sum([]byte(fmt.Sprintf("%s", key)))),
 			Operation:     fp.Operation,
@@ -103,17 +104,14 @@ func (s *Stats) Add(doc proto.SystemProfile) error {
 			Clients:       map[string]int{},
 			Users:         map[string]int{},
 		}
-		s.setQueryInfoAndCounters(key, qiac)
 	}
 
-	// Like pt-query-digest, keep the worst (slowest) execution as the query sample.
-	// Using >= means that on ties the most recently processed document wins.
+	// Prefer the most recent execution on ties for the slowest sample.
 	if qiac.Count == 0 || float64(doc.Millis) >= qiac.SampleQueryTime {
 		queryBson, err := bson.MarshalExtJSON(proto.NewExampleQuery(doc), true, true)
 		if err != nil {
 			return err
 		}
-		s.Lock()
 		qiac.Query = string(queryBson)
 		qiac.SampleTs = doc.Ts
 		qiac.SampleQueryTime = float64(doc.Millis)
@@ -123,10 +121,11 @@ func (s *Stats) Add(doc proto.SystemProfile) error {
 		qiac.Client = doc.Client
 		qiac.User = strings.Split(doc.User, "@")[0]
 		qiac.Comments = doc.Comments
-		s.Unlock()
+	}
+	if !ok {
+		s.queryInfoAndCounters[key] = qiac
 	}
 
-	s.Lock()
 	qiac.Count++
 	planSummary := strings.Split(doc.PlanSummary, " ")[0]
 	if planSummary == planSummaryCollScan {
@@ -182,8 +181,6 @@ func (s *Stats) Add(doc proto.SystemProfile) error {
 	if doc.Storage.Data.TimeReadingMicros > 0 {
 		qiac.StorageTimeReadingMicros = append(qiac.StorageTimeReadingMicros, float64(doc.Storage.Data.TimeReadingMicros))
 	}
-	s.Unlock()
-
 	return nil
 }
 
@@ -249,21 +246,6 @@ func copyCounts(m map[string]int) map[string]int {
 		c[k] = v
 	}
 	return c
-}
-
-func (s *Stats) getQueryInfoAndCounters(key GroupKey) (*QueryInfoAndCounters, bool) {
-	s.RLock()
-	defer s.RUnlock()
-
-	v, ok := s.queryInfoAndCounters[key]
-	return v, ok
-}
-
-func (s *Stats) setQueryInfoAndCounters(key GroupKey, value *QueryInfoAndCounters) {
-	s.Lock()
-	defer s.Unlock()
-
-	s.queryInfoAndCounters[key] = value
 }
 
 // Queries is a slice of MongoDB statistics

@@ -46,7 +46,7 @@ func parseArgs(t *testing.T, args ...string) (*cliOptions, error) {
 func TestParseArgsLogFiles(t *testing.T) {
 	log42, log60 := sampleLog(t, "4.2"), sampleLog(t, "6.0")
 
-	opts, err := parseArgs(t, log42, "--since=2026-11-04T11:33:00Z", log60, "--until", "2026-11-04 12:00:00",
+	opts, err := parseArgs(t, log42, "--since=2026-11-04T11:33:00Z", log60, "--until", "2026-11-05 12:00:00",
 		"--show-all=client,app-name", "--database=shop")
 	require.NoError(t, err)
 	assert.Equal(t, []string{log42, log60}, opts.LogFiles)
@@ -54,7 +54,7 @@ func TestParseArgsLogFiles(t *testing.T) {
 	assert.Equal(t, "shop", opts.Database)
 	assert.Equal(t, []string{"client", "app-name"}, opts.ShowAll)
 	assert.True(t, opts.Since.Equal(time.Date(2026, 11, 4, 11, 33, 0, 0, time.UTC)))
-	assert.True(t, opts.Until.Equal(time.Date(2026, 11, 4, 12, 0, 0, 0, time.Local)))
+	assert.True(t, opts.Until.Equal(time.Date(2026, 11, 5, 12, 0, 0, 0, time.Local)))
 
 	opts, err = parseArgs(t, "-")
 	require.NoError(t, err)

@@ -270,6 +270,9 @@ func TestWriteBatches(t *testing.T) {
 		stmt("conn8", "14"),
 		`{"t":{"$date":"2026-11-03T10:00:15.000+00:00"},"s":"I","c":"COMMAND","id":51803,"ctx":"conn8","msg":"Slow query","attr":{"type":"command","locks":"x","command":{"find":"flights"}}}`,
 		batch("conn8", "16", "update"),
+		stmt("conn9", "17"),
+		`{"t":{"$date":"2026-11-03T10:00:18.000+00:00"},"id":51803,"ctx":"conn9","msg":"Slow query","attr":{"keysExamined":"invalid"}}`,
+		batch("conn9", "19", "update"),
 	}
 
 	p := New(Options{})
@@ -297,9 +300,11 @@ func TestWriteBatches(t *testing.T) {
 		"13 airline.flights UPDATE flights (batch)",
 		"14 airline.flights UPDATE flights flight_id",
 		"16 airline.flights UPDATE flights (batch)",
+		"17 airline.flights UPDATE flights flight_id",
+		"19 airline.flights UPDATE flights (batch)",
 	}, got)
 	assert.Equal(t, 3, p.Counters().Ignored)
-	assert.Equal(t, 1, p.Counters().Unparsable)
+	assert.Equal(t, 2, p.Counters().Unparsable)
 }
 
 func TestUnparsable(t *testing.T) {
