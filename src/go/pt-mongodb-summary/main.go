@@ -240,7 +240,7 @@ func main() {
 	log.Debugf("ping took %s", time.Since(start))
 
 	start = time.Now()
-	sctx, cancel := b.ctx(ctx, snapshotCallTimeout)
+	sctx, cancel := b.ctx(ctx, b.remaining())
 	snap := takeSnapshot(sctx, client)
 	cancel()
 	log.Debugf("snapshot took %s", time.Since(start))

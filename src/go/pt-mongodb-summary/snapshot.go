@@ -52,7 +52,10 @@ func takeSnapshot(ctx context.Context, client *mongo.Client) *snapshot {
 }
 
 func snapshotCall(ctx context.Context, client *mongo.Client, cmd string) (bson.Raw, error) {
-	raw, err := runRaw(ctx, client, "admin", bson.D{{Key: cmd, Value: 1}})
+	cctx, cancel := context.WithTimeout(ctx, snapshotCallTimeout)
+	defer cancel()
+
+	raw, err := runRaw(cctx, client, "admin", bson.D{{Key: cmd, Value: 1}})
 	if err != nil {
 		log.Debugf("run('%s') error: %s", cmd, err)
 	}
