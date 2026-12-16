@@ -71,7 +71,7 @@ func TestParseArgsLogFiles(t *testing.T) {
 	assert.Equal(t, []string{"/does/not/exist/mongod.log"}, opts.LogFiles)
 
 	_, err = parseArgs(t, "localhost:27018", log42)
-	assert.Error(t, err)
+	assert.ErrorContains(t, err, "cannot combine")
 
 	_, err = parseArgs(t, log42, "--show-all=foo")
 	assert.Error(t, err)
@@ -81,6 +81,17 @@ func TestParseArgsLogFiles(t *testing.T) {
 
 	_, err = parseArgs(t, log42, "--since=2026-11-04", "--until=2026-11-03")
 	assert.Error(t, err)
+}
+
+func TestHostNamedLikeLocalFile(t *testing.T) {
+	t.Chdir(t.TempDir())
+	require.NoError(t, os.WriteFile("db01", nil, 0600))
+	opts, err := parseArgs(t, "db01")
+	require.NoError(t, err)
+	assert.Equal(t, "mongodb://db01", opts.Host)
+	opts, err = parseArgs(t, "./db01")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"./db01"}, opts.LogFiles)
 }
 
 func TestParseTimeOption(t *testing.T) {

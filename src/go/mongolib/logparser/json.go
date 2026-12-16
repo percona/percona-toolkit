@@ -34,6 +34,7 @@ const (
 // The id field is near the start of the line, so it can be extracted without decoding
 // the whole line. Lines with ids we don't care about are discarded quickly.
 var reJSONID = regexp.MustCompile(`"id":\s*(\d+)`)
+var reJSONCtx = regexp.MustCompile(`"ctx"\s*:\s*"([^"]+)"`)
 
 type jsonLine struct {
 	T    time.Time `bson:"t"`
@@ -98,7 +99,10 @@ func (p *Parser) parseJSONLine(line []byte) (*slowQuery, error) {
 	var jl jsonLine
 	if err := bson.UnmarshalExtJSON(line, false, &jl); err != nil {
 		if id == idSlowQuery {
-			return &slowQuery{}, err
+			if m := reJSONCtx.FindSubmatch(head); m != nil {
+				jl.Ctx = string(m[1])
+			}
+			return &slowQuery{ctx: jl.Ctx}, err
 		}
 		return nil, nil
 	}

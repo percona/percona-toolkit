@@ -49,6 +49,11 @@ you can point the tool to the ``mongod`` (or ``mongos``) log files:
    pt-mongodb-query-digest --database=shop --since=2h mongod.log.1 mongod.log
    zcat mongod.log.2.gz | pt-mongodb-query-digest -
 
+Use an absolute path or start the path with ``./`` or ``../`` for files
+with a nonstandard name. For example, ``db01`` is a host even if a file
+with that name exists. Use ``./db01`` to read the file. Names ending in
+``.log`` or a rotation suffix like ``.log.1`` are treated as log files.
+
 MongoDB writes to the log every operation slower than ``slowms``
 (100 milliseconds by default), even when the profiler is disabled
 (profiling level 0). For example, to log every operation slower than
@@ -65,7 +70,9 @@ Things to keep in mind:
 
 * Both the structured JSON log format (MongoDB 4.4 and newer) and the
   plain text format of MongoDB 4.2 and earlier are supported. The format
-  is detected line by line.
+  is detected line by line. Use ISO 8601 timestamps for plain text logs.
+  The ``ctime`` format omits the year and time zone, so slow queries with
+  those timestamps are counted as unparsable.
 
 * Multiple files are combined in a single report. Pass rotated files in
   chronological order: the client address and the authenticated user are
@@ -79,16 +86,25 @@ Things to keep in mind:
 
 * MongoDB logs each slow statement of an ``update`` or ``delete`` command
   in its own entry, and the whole command (the batch) in another one.
-  The batch entry has no query shape, so it is ignored when its statements
-  were logged, to avoid counting the same time twice. A batch can be slow
+  To avoid counting the same time twice, the report counts only the logged
+  statements when it can match them to a batch. This excludes time spent
+  waiting for write concern and statements below ``slowms``. For example,
+  if a 5 second batch has one logged statement that took 150 ms, the report
+  includes only those 150 ms. A batch can be slow
   even if none of its statements is, for example while waiting for the
   write concern. Those batches are reported as ``UPDATE <collection> (batch)``
   and ``DELETE <collection> (batch)``.
 
+* MongoDB 8.0 and newer can log individual ``bulkWrite`` statements in
+  different databases. The report groups them with the corresponding
+  insert, update or remove operations. If no statements were logged,
+  use ``--database=admin`` to see ``BULKWRITE (batch)`` entries, since
+  MongoDB runs the command on ``admin``.
+
 * Internal operations (like index builds, which are also logged as a
   ``createIndexes`` command) are ignored.
 
-* Slow query entries that cannot be parsed are skipped. The number of
+* Lines larger than 64 MiB and slow queries that cannot be parsed are skipped. The number of
   skipped entries is reported as a warning. Use ``--log-level=debug`` to
   see where they are. For example, MongoDB 4.2 and earlier keep only the
   beginning and the end of lines longer than ``maxLogSizeKB``, so the

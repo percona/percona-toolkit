@@ -101,6 +101,19 @@ func (f *Fingerprinter) Fingerprint(doc proto.SystemProfile) (Fingerprint, error
 	}
 
 	switch doc.Op {
+	case "msg":
+		op = doc.Op
+		if len(query) > 0 {
+			switch query[0].Key {
+			case "update":
+				op = "update"
+			case "delete":
+				op = "remove"
+			case "insert":
+				op = "insert"
+				retKeys = nil
+			}
+		}
 	case "remove", "update":
 		op = doc.Op
 	case "insert":
@@ -174,6 +187,9 @@ func (f *Fingerprinter) Fingerprint(doc proto.SystemProfile) (Fingerprint, error
 			retKeys = []string{}
 		case "createIndexes":
 			retKeys = []string{}
+		case "bulkWrite":
+			batch = true
+			retKeys = nil
 		case "update", "delete":
 			// Command level entry of a write batch (MongoDB logs it apart from its statements).
 			// With OP_MSG the statements are a separate document sequence and are not included.

@@ -32,7 +32,7 @@ import (
 //	command shop.orders appName: "app" command: find { find: "orders", ... } planSummary: COLLSCAN keysExamined:0 ... 103ms
 //	update shop.orders appName: "app" command: { q: { ... }, u: { ... } } planSummary: IXSCAN { a: 1 } ... 15ms
 var (
-	reLegacyLine      = regexp.MustCompile(`^(\S+)\s+\S+\s+\S+\s+\[([^\]]+)\]\s(.*)$`)
+	reLegacyLine      = regexp.MustCompile(`^(\S+|[A-Z][a-z]{2} [A-Z][a-z]{2} +\d{1,2} \d\d:\d\d:\d\d\.\d+)\s+\S+\s+\S+\s+\[([^\]]+)\]\s(.*)$`)
 	reLegacySlowQuery = regexp.MustCompile(`^(command|query|update|remove|insert|getmore|killcursors)\s+(\S+)\s(.*?)\s*(\d+)ms$`)
 	reLegacyAccepted  = regexp.MustCompile(`^connection accepted from (\S+) #(\d+)`)
 	reLegacyEnded     = regexp.MustCompile(`^end connection `)
@@ -167,6 +167,9 @@ func (p *Parser) legacyConnectionEvent(ctx, msg string) {
 }
 
 func parseLegacyTime(s string) (time.Time, error) {
+	if strings.Contains(s, " ") {
+		return time.Time{}, fmt.Errorf("ctime timestamp %q has no year or time zone", s)
+	}
 	var err error
 	for _, layout := range legacyTimeLayouts {
 		var ts time.Time

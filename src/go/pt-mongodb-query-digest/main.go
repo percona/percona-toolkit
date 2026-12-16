@@ -322,7 +322,7 @@ func queriesFromLogs(opts *cliOptions) (stats.Queries, error) {
 		"%d ignored (no query shape), %d could not be parsed", c.Lines, c.SlowQueries, c.Parsed,
 		c.OutOfRange, c.Ignored, c.Unparsable+statsErrors)
 	if skipped := c.Unparsable + statsErrors; skipped > 0 {
-		log.Warnf("%d slow query entries could not be parsed and were skipped. "+
+		log.Warnf("%d log entries could not be parsed and were skipped. "+
 			"Use --log-level=debug for details", skipped)
 	}
 
@@ -627,15 +627,14 @@ func getClientOptions(opts *cliOptions) (*options.ClientOptions, error) {
 }
 
 // classifyArgs decides whether the positional arguments are log files or a host.
-// They are log files if they exist (or are "-" for stdin) or look like log files.
-// Only one host can be specified.
+// A bare hostname must work even when a file with that name exists.
 func classifyArgs(args []string) (logFiles []string, host string, err error) {
 	if len(args) == 1 && !isLogFileArg(args[0]) {
 		return nil, args[0], nil
 	}
 	for _, arg := range args {
 		if !isLogFileArg(arg) {
-			return nil, "", fmt.Errorf("log file %q does not exist. Only one host can be specified", arg)
+			return nil, "", fmt.Errorf("cannot combine host %q with other arguments; use ./ for a local log file", arg)
 		}
 		logFiles = append(logFiles, arg)
 	}
@@ -645,14 +644,11 @@ func classifyArgs(args []string) (logFiles []string, host string, err error) {
 var reLogFileName = regexp.MustCompile(`\.log(\.[0-9T:\-]+)?$`)
 
 func isLogFileArg(arg string) bool {
-	if arg == "-" {
-		return true
+	if strings.Contains(arg, "://") {
+		return false
 	}
-	if fi, err := os.Stat(arg); err == nil && !fi.IsDir() {
-		return true
-	}
-	// Report missing files instead of trying to connect to a host named like a file
-	return reLogFileName.MatchString(arg)
+	return arg == "-" || strings.HasPrefix(arg, "./") || strings.HasPrefix(arg, "../") ||
+		strings.HasPrefix(arg, "/") || reLogFileName.MatchString(arg)
 }
 
 var reRelativeTime = regexp.MustCompile(`^(\d+)([smhd])$`)

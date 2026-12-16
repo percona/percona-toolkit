@@ -256,10 +256,10 @@ func TestWriteBatches(t *testing.T) {
 	}
 
 	lines := []string{
-		stmt("conn1", "01"), batch("conn1", "02", "update"), // statement logged: batch ignored
+		stmt("conn1", "01"), batch("conn1", "01", "update"), // statement logged: batch ignored
 		batch("conn2", "03", "update"),                      // no statement: reported
 		stmt("conn3", "04"), batch("conn4", "05", "delete"), // statement on another connection: reported
-		batch("conn3", "06", "update"),                                           // conn3 statement: ignored
+		strings.Replace(batch("conn3", "06", "update"), `"durationMillis":260`, `"durationMillis":2500`, 1),
 		stmt("conn5", "07"), find("conn5", "08"), batch("conn5", "09", "update"), // the find resets conn5: reported
 		`2026-11-03T10:00:10.000+0000 I  COMMAND  [conn6] command airline.$cmd command: delete { delete: "flights", deletes: [ { q: { flight_id: 5, status: "x" }, limit: 1 } ], ordered: true, $db: "airline" } numYields:0 reslen:60 locks:{} protocol:op_query 300ms`,
 		// an ignored entry (no query shape) resets conn7: reported
@@ -273,6 +273,10 @@ func TestWriteBatches(t *testing.T) {
 		stmt("conn9", "17"),
 		`{"t":{"$date":"2026-11-03T10:00:18.000+00:00"},"id":51803,"ctx":"conn9","msg":"Slow query","attr":{"keysExamined":"invalid"}}`,
 		batch("conn9", "19", "update"),
+		stmt("conn10", "20"), batch("conn10", "25", "update"),
+		stmt("conn11", "26"), batch("conn11", "26", "delete"),
+		stmt("conn12", "27"), strings.ReplaceAll(batch("conn12", "27", "update"), "flights", "pilots"),
+		stmt("conn13", "28"), `{"id":51803,"ctx":"conn13","attr":`, batch("conn13", "28", "update"),
 	}
 
 	p := New(Options{})
@@ -302,9 +306,80 @@ func TestWriteBatches(t *testing.T) {
 		"16 airline.flights UPDATE flights (batch)",
 		"17 airline.flights UPDATE flights flight_id",
 		"19 airline.flights UPDATE flights (batch)",
+		"20 airline.flights UPDATE flights flight_id",
+		"25 airline.flights UPDATE flights (batch)",
+		"26 airline.flights UPDATE flights flight_id",
+		"26 airline.flights DELETE flights (batch)",
+		"27 airline.flights UPDATE flights flight_id",
+		"27 airline.pilots UPDATE pilots (batch)",
+		"28 airline.flights UPDATE flights flight_id",
+		"28 airline.flights UPDATE flights (batch)",
 	}, got)
 	assert.Equal(t, 3, p.Counters().Ignored)
-	assert.Equal(t, 2, p.Counters().Unparsable)
+	assert.Equal(t, 3, p.Counters().Unparsable)
+}
+
+func TestBulkWrite(t *testing.T) {
+	p := New(Options{})
+	fp := fingerprinter.NewFingerprinter(fingerprinter.DefaultKeyFilters())
+	prefix := `{"t":{"$date":"2026-12-16T16:18:02.589Z"},"id":51803,"ctx":"conn2","attr":`
+	for _, tc := range []struct{ command, want string }{
+		{`{"update":0,"filter":{"a":1},"updateMods":{"$set":{"b":2}}}`, "UPDATE c a"},
+		{`{"delete":0,"filter":{"b":2}}`, "REMOVE c b"},
+		{`{"insert":0,"documents":[{"a":3}]}`, "INSERT c"},
+	} {
+		doc, ok := p.ParseLine([]byte(prefix + `{"type":"msg","ns":"test.c","command":` + tc.command + `}}`))
+		require.True(t, ok)
+		f, err := fp.Fingerprint(doc)
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, f.Fingerprint)
+	}
+	batch := []byte(prefix + `{"type":"command","ns":"admin.$cmd","command":{"bulkWrite":1,"nsInfo":[{"ns":"test.c"}]}}}`)
+	other := strings.Replace(string(batch), "test.c", "test.other", 1)
+	t.Run("sampled out command", func(t *testing.T) {
+		q := New(Options{})
+		q.ParseLine([]byte(prefix + `{"type":"msg","ns":"test.c","command":{"insert":0,"documents":[{"a":3}]}}}`))
+		_, ok := q.ParseLine([]byte(other))
+		assert.True(t, ok)
+	})
+	_, ok := p.ParseLine(batch)
+	assert.False(t, ok)
+	doc, ok := p.ParseLine(batch)
+	require.True(t, ok)
+	f, err := fp.Fingerprint(doc)
+	require.NoError(t, err)
+	assert.Equal(t, "BULKWRITE (batch)", f.Fingerprint)
+}
+
+func TestOversizedBatch(t *testing.T) {
+	old := MaxLineSize
+	MaxLineSize = 256
+	t.Cleanup(func() { MaxLineSize = old })
+	p := New(Options{})
+	prefix := `{"id":51803,"ctx":"conn1","attr":`
+	stmt := prefix + `{"type":"update","ns":"shop.orders","command":{"q":{"a":1}}}}`
+	batch := prefix + `{"type":"command","ns":"shop.$cmd","command":{"update":"orders"}}}`
+	large := strings.Replace(batch, `"orders"`, `"orders","comment":"`+strings.Repeat("x", 300)+`"`, 1)
+	err := p.Parse(strings.NewReader(strings.Join([]string{stmt, large, batch}, "\n")), func(proto.SystemProfile) error { return nil })
+	require.NoError(t, err)
+	assert.Equal(t, 2, p.Counters().Parsed)
+}
+
+func TestSkipBadLines(t *testing.T) {
+	old := MaxLineSize
+	MaxLineSize = 256
+	t.Cleanup(func() { MaxLineSize = old })
+	var bad []int
+	p := New(Options{OnError: func(n int, err error) { bad = append(bad, n) }})
+	query := ` I  COMMAND  [conn2] command test.c command: find { find: "c" } 100ms`
+	good := "2026-12-16T16:18:07.478+0000" + query
+	lines := []string{good, strings.Repeat("x", 2<<20), "Wed Dec 16 16:18:07.478" + query, good, strings.Repeat("x", 257)}
+	err := p.Parse(strings.NewReader(strings.Join(lines, "\n")), func(proto.SystemProfile) error { return nil })
+	require.NoError(t, err)
+	assert.Equal(t, []int{2, 3, 5}, bad)
+	assert.Equal(t, 5, p.Counters().Lines)
+	assert.Equal(t, 2, p.Counters().Parsed)
+	assert.Equal(t, 3, p.Counters().Unparsable)
 }
 
 func TestUnparsable(t *testing.T) {
