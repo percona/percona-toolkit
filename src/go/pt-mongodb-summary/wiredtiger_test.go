@@ -234,6 +234,7 @@ func TestBuildWiredTigerNoRates(t *testing.T) {
 
 func TestBuildWiredTigerEvictionKeys(t *testing.T) {
 	const attempts = "page evict attempts by application threads"
+	const failures = "page evict failures by application threads"
 
 	start := withKeyRenamed(wtStart.doc(), "pages evicted by application threads", attempts)
 	end := withKeyRenamed(wtEnd.doc(), "pages evicted by application threads", attempts)
@@ -248,7 +249,14 @@ func TestBuildWiredTigerEvictionKeys(t *testing.T) {
 	snap, set = wtRatesSet(t, newWTStatus(10000, both, 0), newWTStatus(12000, bothEnd, 0))
 	wt = buildWiredTiger(snap, set, &gaps{})
 	require.NotNil(t, wt)
-	assert.Equal(t, wtCounter{Total: 102, PerSec: 27}, wt.AppThreadEvictions)
+	assert.Equal(t, wtCounter{Total: 2, PerSec: 12}, wt.AppThreadEvictions)
+
+	failed := append(start, bson.E{Key: failures, Value: int64(0)})
+	failedEnd := append(end, bson.E{Key: failures, Value: int64(4)})
+	snap, set = wtRatesSet(t, newWTStatus(10000, failed, 0), newWTStatus(12000, failedEnd, 0))
+	wt = buildWiredTiger(snap, set, &gaps{})
+	require.NotNil(t, wt)
+	assert.Equal(t, wtCounter{Total: 2, PerSec: 10}, wt.AppThreadEvictions)
 }
 
 func TestBuildWiredTigerDoubles(t *testing.T) {

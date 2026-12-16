@@ -168,10 +168,20 @@ func wtCounterValues(stats bson.Raw) [wtCounterCount]int64 {
 		value(cache, "bytes written from cache"),
 		value(cache, "unmodified pages evicted"),
 		value(cache, "modified pages evicted"),
-		value(cache, "pages evicted by application threads") +
-			value(cache, "page evict attempts by application threads"),
+		appThreadEvictions(cache),
 		value(yield, "application thread time waiting for cache (usecs)"),
 	}
+}
+
+func appThreadEvictions(cache bson.Raw) int64 {
+	if v, ok := rawInt64(cache, "pages evicted by application threads"); ok {
+		return v
+	}
+
+	attempts, _ := rawInt64(cache, "page evict attempts by application threads")
+	failures, _ := rawInt64(cache, "page evict failures by application threads")
+
+	return attempts - failures
 }
 
 func (w *wiredTigerInfo) counters() [wtCounterCount]*wtCounter {
