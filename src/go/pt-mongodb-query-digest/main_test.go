@@ -22,6 +22,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"runtime"
@@ -63,6 +64,11 @@ func TestMain(m *testing.M) {
 	if vars.RootPath, err = tutil.RootPath(); err != nil {
 		log.Printf("cannot get root path: %s", err.Error())
 		os.Exit(1)
+	}
+
+	// Unit tests (e.g. log files parsing) don't need a MongoDB instance
+	if os.Getenv("PT_TEST_MONGODB_DSN") == "" {
+		os.Exit(m.Run())
 	}
 
 	client, err = mongo.Connect(context.TODO(), options.Client().ApplyURI(os.Getenv("PT_TEST_MONGODB_DSN")))
@@ -165,6 +171,9 @@ func TestParseArgs(t *testing.T) {
 }
 
 func TestPTMongoDBQueryDigest(t *testing.T) {
+	if os.Getenv("PT_TEST_MONGODB_DSN") == "" {
+		t.Skip("Skipping TestPTMongoDBQueryDigest. It runs only in integration tests")
+	}
 	var err error
 	//
 	binDir, err := ioutil.TempDir("/tmp", "pt-test-bindir")
@@ -264,9 +273,17 @@ const semVerRE = `(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)` +
 	`(?:\+(?:[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?`
 
 func TestVersionOption(t *testing.T) {
-	out, err := exec.Command(TOOL_PATH, "--version").Output()
+	bin := TOOL_PATH
+	if _, err := os.Stat(bin); os.IsNotExist(err) {
+		bin = filepath.Join(t.TempDir(), toolname)
+		cmd := exec.Command("go", "build", "-ldflags", "-X main.Version=1.2.3", "-o", bin, ".")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("building %s: %v\n%s", toolname, err, out)
+		}
+	}
+	out, err := exec.Command(bin, "--version").Output()
 	if err != nil {
-		t.Errorf("error executing %s --version: %s", toolname, err.Error())
+		t.Fatalf("error executing %s --version: %s", toolname, err.Error())
 	}
 	// We are using MustCompile here, because hard-coded RE should not fail
 	re := regexp.MustCompile(toolname + `\n.*Version v?` + semVerRE + `\n`)
@@ -482,8 +499,23 @@ Using those documents for the stats
 	}
 	expected += "\n" // Looks like we expect additional line
 	//
-	assertRegexpLines(t, expected, string(output))
+	assertRegexpLines(t, expected, removeOptionalLines(string(output)))
 }
+
+// removeOptionalLines removes the lines of the "# String:" section that are only printed
+// when there is a value for them
+func removeOptionalLines(s string) string {
+	lines := []string{}
+	for _, line := range strings.Split(s, "\n") {
+		if reOptionalLine.MatchString(line) {
+			continue
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
+}
+
+var reOptionalLine = regexp.MustCompile(`^# (Plan Summary|App Name|Client|User|Sample time) `)
 
 // assertRegexpLines matches regexp line by line to corresponding line of text
 func assertRegexpLines(t *testing.T, rx string, str string, msgAndArgs ...interface{}) bool {

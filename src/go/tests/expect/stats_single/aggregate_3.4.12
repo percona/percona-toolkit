@@ -3,7 +3,7 @@
     "ID": "30dbfbc89efd8cfd40774dff0266a28f",
     "Namespace": "test.coll",
     "Operation": "AGGREGATE",
-    "Query": "{\"ns\":\"test.coll\",\"op\":\"command\",\"command\":{\"aggregate\":\"coll\",\"pipeline\":[{\"$match\":{\"a\":{\"$gte\":2}}}],\"cursor\":{}}}\n",
+    "Query": "{\"ns\":\"test.coll\",\"op\":\"command\",\"command\":{\"aggregate\":\"coll\",\"pipeline\":[{\"$match\":{\"a\":{\"$gte\":{\"$numberInt\":\"2\"}}}}],\"cursor\":{}}}",
     "Fingerprint": "AGGREGATE coll a",
     "FirstSeen": "2020-01-01T00:00:00Z",
     "LastSeen": "2020-01-01T00:00:00Z",
@@ -14,14 +14,45 @@
     "NReturned": [
       8
     ],
-    "NScanned": [
-      8
-    ],
     "QueryTime": [
       42
     ],
     "ResponseLength": [
       370
-    ]
+    ],
+    "PlanSummary": "",
+    "CollScanCount": 0,
+    "DocsExamined": [
+      8
+    ],
+    "KeysExamined": [
+      8
+    ],
+    "QueryHash": "",
+    "AppName": "",
+    "Client": "127.0.0.1",
+    "User": "",
+    "Comments": "",
+    "SampleTs": "2020-01-01T00:00:00Z",
+    "SampleQueryTime": 42,
+    "PlanSummaries": {},
+    "AppNames": {},
+    "Clients": {
+      "127.0.0.1": 1
+    },
+    "Users": {},
+    "LocksGlobalAcquireCountReadSharedCount": 1,
+    "LocksGlobalAcquireCountReadShared": 8,
+    "LocksGlobalAcquireCountWriteSharedCount": 0,
+    "LocksGlobalAcquireCountWriteShared": 0,
+    "LocksDatabaseAcquireCountReadSharedCount": 1,
+    "LocksDatabaseAcquireCountReadShared": 4,
+    "LocksDatabaseAcquireWaitCountReadSharedCount": 0,
+    "LocksDatabaseAcquireWaitCountReadShared": 0,
+    "LocksDatabaseTimeAcquiringMicrosReadShared": null,
+    "LocksCollectionAcquireCountReadSharedCount": 0,
+    "LocksCollectionAcquireCountReadShared": 0,
+    "StorageBytesRead": null,
+    "StorageTimeReadingMicros": null
   }
 ]

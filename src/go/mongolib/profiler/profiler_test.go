@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/mongo"
 
 	tu "github.com/percona/percona-toolkit/src/go/internal/testutils"
 	"github.com/percona/percona-toolkit/src/go/lib/tutil"
@@ -54,6 +55,27 @@ func TestMain(m *testing.M) {
 	}
 	code := m.Run()
 	os.Exit(code)
+}
+
+func TestMissingProfileFields(t *testing.T) {
+	cursor, err := mongo.NewCursorFromDocuments([]interface{}{
+		primitive.M{"ns": "shop.orders", "op": "query", "command": primitive.M{"find": "orders"}, "planSummary": "COLLSCAN", "appName": "api"},
+		primitive.M{"ns": "shop.orders", "op": "insert", "command": primitive.M{"insert": "orders"}},
+	}, nil, nil)
+	require.NoError(t, err)
+	s := stats.New(fingerprinter.NewFingerprinter(fingerprinter.DefaultKeyFilters()))
+	p := NewProfiler(cursor, nil, nil, s)
+	p.Start(context.Background())
+	queries := <-p.QueriesChan()
+	require.Len(t, queries, 2)
+	for _, q := range queries {
+		if q.Operation == "INSERT" {
+			assert.Empty(t, q.AppNames)
+			assert.Zero(t, q.CollScanCount)
+			return
+		}
+	}
+	t.Fatal("missing insert")
 }
 
 func TestRegularIterator(t *testing.T) {

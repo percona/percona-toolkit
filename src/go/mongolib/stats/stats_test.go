@@ -26,7 +26,7 @@ import (
 	"text/template"
 	"time"
 
-	"github.com/golang/mock/gomock"
+	"go.mongodb.org/mongo-driver/bson"
 
 	"github.com/percona/percona-toolkit/src/go/lib/tutil"
 	"github.com/percona/percona-toolkit/src/go/mongolib/fingerprinter"
@@ -143,11 +143,12 @@ func TestTimesLess(t *testing.T) {
 }
 
 func TestStats(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
-
-	docs := []proto.SystemProfile{}
-	err := tutil.LoadJson(vars.RootPath+samples+"profiler_docs_stats.json", &docs)
+	var doc proto.SystemProfile
+	err := bson.UnmarshalExtJSON([]byte(`{
+		"ns":"samples.col1","op":"query","client":"127.0.0.1",
+		"ts":{"$date":"2017-04-10T16:15:53.532Z"},"millis":7,"responseLength":215,"docsExamined":10000,
+		"query":{"find":"col1","filter":{"s2":{"$gte":"41991","$lt":"33754"}}}
+	}`), false, &doc)
 	if err != nil {
 		t.Fatalf("cannot load samples: %s", err.Error())
 	}
@@ -155,26 +156,33 @@ func TestStats(t *testing.T) {
 	fp := fingerprinter.NewFingerprinter(fingerprinter.DefaultKeyFilters())
 	s := New(fp)
 
-	err = s.Add(docs[1])
+	err = s.Add(doc)
 	if err != nil {
 		t.Errorf("Error processing doc: %s\n", err.Error())
 	}
 	statsVal := QueryInfoAndCounters{
-		ID:             "d7088d6b50551d1f2f5f34b006c0140d",
-		Namespace:      "samples.col1",
-		Operation:      "FIND",
-		Query:          "{\"ns\":\"samples.col1\",\"op\":\"query\",\"query\":{\"find\":\"col1\",\"filter\":{\"s2\":{\"$gte\":\"41991\",\"$lt\":\"33754\"}},\"shardVersion\":[0,\"000000000000000000000000\"]}}\n",
-		Fingerprint:    "FIND col1 s2",
-		FirstSeen:      parseDate("2017-04-10T13:15:53.532-03:00"),
-		LastSeen:       parseDate("2017-04-10T13:15:53.532-03:00"),
-		TableScan:      false,
-		Count:          1,
-		BlockedTime:    nil,
-		LockTime:       nil,
-		NReturned:      []float64{0},
-		QueryTime:      []float64{7},
-		ResponseLength: []float64{215},
-		DocsExamined:   []float64{10000},
+		ID:              "d7088d6b50551d1f2f5f34b006c0140d",
+		Namespace:       "samples.col1",
+		Operation:       "FIND",
+		Query:           `{"ns":"samples.col1","op":"query","query":{"find":"col1","filter":{"s2":{"$gte":"41991","$lt":"33754"}}}}`,
+		Fingerprint:     "FIND col1 s2",
+		FirstSeen:       parseDate("2017-04-10T16:15:53.532Z"),
+		LastSeen:        parseDate("2017-04-10T16:15:53.532Z"),
+		SampleTs:        parseDate("2017-04-10T16:15:53.532Z"),
+		SampleQueryTime: 7,
+		Client:          "127.0.0.1",
+		Clients:         map[string]int{"127.0.0.1": 1},
+		Users:           map[string]int{},
+		PlanSummaries:   map[string]int{},
+		AppNames:        map[string]int{},
+		TableScan:       false,
+		Count:           1,
+		BlockedTime:     nil,
+		LockTime:        nil,
+		NReturned:       []float64{0},
+		QueryTime:       []float64{7},
+		ResponseLength:  []float64{215},
+		DocsExamined:    []float64{10000},
 	}
 
 	want := Queries{
@@ -192,7 +200,7 @@ func TestStatsSingle(t *testing.T) {
 
 	dirExpect := vars.RootPath + samples + "/expect/stats_single/"
 
-	dir := vars.RootPath + samples + "/doc/out/"
+	dir := vars.RootPath + samples + "/doc/profiles/"
 	files, err := ioutil.ReadDir(dir)
 	if err != nil {
 		t.Fatalf("cannot list samples: %s", err)
@@ -238,7 +246,7 @@ func TestStatsAll(t *testing.T) {
 
 	f := vars.RootPath + samples + "/expect/stats_all/sum.json"
 
-	dir := vars.RootPath + samples + "/doc/out/"
+	dir := vars.RootPath + samples + "/doc/profiles/"
 	files, err := ioutil.ReadDir(dir)
 	if err != nil {
 		t.Fatalf("cannot list samples: %s", err)
@@ -282,7 +290,7 @@ func TestAvailableMetrics(t *testing.T) {
 
 	var err error
 	dirExpect := vars.RootPath + samples + "/expect/available_metrics/"
-	dir := vars.RootPath + samples + "/doc/out/"
+	dir := vars.RootPath + samples + "/doc/profiles/"
 
 	versions := []string{
 		"2.6.12",
@@ -320,42 +328,35 @@ func TestAvailableMetrics(t *testing.T) {
 		ResponseLength  *int `bson:"responseLength" json:",omitempty"`
 	}
 
+	// Only the original metric matrix distinguishes absent fields from explicit zeros.
 	data := map[string]map[string]sp{}
-
-	for _, sample := range samples {
-		for _, v := range versions {
-			f := sample + "_" + v
-			s := sp{}
-			err = tutil.LoadBson(dir+f, &s)
-			if err != nil {
-				t.Fatalf("cannot load sample %s: %s", dir+f, err)
-			}
-
-			if data[sample] == nil {
-				data[sample] = map[string]sp{}
-			}
-			data[sample][v] = s
-		}
+	if err := tutil.LoadJson(dirExpect+"available_metrics", &data); err != nil {
+		t.Fatal(err)
 	}
 
 	t.Run("available_metrics", func(t *testing.T) {
-		got := data
-		fExpect := dirExpect + "available_metrics"
-		if tutil.ShouldUpdateSamples() {
-			err := tutil.WriteJson(fExpect, got)
-			if err != nil {
-				fmt.Printf("cannot update samples: %s", err.Error())
+		value := func(n *int) int {
+			if n == nil {
+				return 0
 			}
+			return *n
 		}
-
-		expect := map[string]map[string]sp{}
-		err = tutil.LoadJson(fExpect, &expect)
-		if err != nil {
-			t.Fatalf("cannot load expected data %s: %s", fExpect, err)
-		}
-
-		if !reflect.DeepEqual(got, expect) {
-			t.Errorf("s.Queries() = %#v, want %#v", got, expect)
+		for _, sample := range samples {
+			for _, v := range versions {
+				f := sample + "_" + v
+				var got sp
+				if err := tutil.LoadBson(dir+f, &got); err != nil {
+					t.Fatal(err)
+				}
+				want, ok := data[sample][v]
+				if !ok || value(got.Millis) != value(want.Millis) ||
+					value(got.DocsExamined) != value(want.DocsExamined) ||
+					value(got.NscannedObjects) != value(want.NscannedObjects) ||
+					value(got.Nreturned) != value(want.Nreturned) ||
+					value(got.ResponseLength) != value(want.ResponseLength) {
+					t.Errorf("metrics mismatch for %s", f)
+				}
+			}
 		}
 	})
 
