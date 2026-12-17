@@ -9204,7 +9204,7 @@ sub main {
       # the source should not abort the whole run -- just skip the check,
       # like we already do for the tunnel/port-redirection case below.
       if ( !$o->get('force')
-         && lc($o->get('recursion-method') || '') ne 'none' ) {
+         && !grep { lc($_) eq 'none' } @{ $o->get('recursion-method') || [] } ) {
          my $source = $ms->get_source_dsn($cxn->dbh(), $dsn, $dp);
          if ( $source ) {
             my $source_cxn = eval {
@@ -9221,31 +9221,32 @@ sub main {
                   . "or --recursion-method=none.\n";
                $EVAL_ERROR = '';
             }
+            else {
+               # Check source
+               my $is_source_of = eval {
+                  $ms->is_source_of($source_cxn->{dbh}, $cxn->{dbh});
+               };
 
-            # Check source
-            my $is_source_of = $source_cxn && eval {
-               $ms->is_source_of($source_cxn->{dbh}, $cxn->{dbh});
-            };
-
-            # We should not die if replica connected via tunnel or port redirection
-            if ( $EVAL_ERROR ) {
-               $EVAL_ERROR =~ m/The replica is connected to (\d+) but the source's port is \d+/;
-               if ( !$1 || $1 != $source->{P} ) {
-                  $is_source_of = 0;
+               # We should not die if replica connected via tunnel or port redirection
+               if ( $EVAL_ERROR ) {
+                  $EVAL_ERROR =~ m/The replica is connected to (\d+) but the source's port is \d+/;
+                  if ( !$1 || $1 != $source->{P} ) {
+                     $is_source_of = 0;
+                  }
                }
-            }
 
-            if ( $is_source_of) {
-               my $source_binlog_format = $source_cxn->dbh()->selectrow_arrayref("SHOW GLOBAL VARIABLES LIKE 'binlog_format'");
-               if ( uc @$source_binlog_format[1] ne 'STATEMENT' ) {
-                  _die("Server " . $dp->as_string($cxn->dsn())
-                  . " is a replica of " . $dp->as_string($source_cxn->dsn())
-                  . " running with binary log format "
-                  . "@${source_binlog_format[1]}, therefore we cannot guarantee "
-                  . "that all replication updates will be applied to the new table.\n"
-                  . "Exiting.\n"
-                  . "If you want to bypass this check, specify option --force.",
-                  NO_MINIMUM_REQUIREMENTS);
+               if ( $is_source_of) {
+                  my $source_binlog_format = $source_cxn->dbh()->selectrow_arrayref("SHOW GLOBAL VARIABLES LIKE 'binlog_format'");
+                  if ( uc @$source_binlog_format[1] ne 'STATEMENT' ) {
+                     _die("Server " . $dp->as_string($cxn->dsn())
+                     . " is a replica of " . $dp->as_string($source_cxn->dsn())
+                     . " running with binary log format "
+                     . "@${source_binlog_format[1]}, therefore we cannot guarantee "
+                     . "that all replication updates will be applied to the new table.\n"
+                     . "Exiting.\n"
+                     . "If you want to bypass this check, specify option --force.",
+                     NO_MINIMUM_REQUIREMENTS);
+                  }
                }
             }
          }
@@ -9307,7 +9308,7 @@ sub main {
             print $cxn->description()."\n";
          }
       }
-      elsif ( ($o->get('recursion-method') || '') ne 'none') {
+      elsif ( !grep { lc($_) eq 'none' } @{ $o->get('recursion-method') || [] } ) {
          print "No ${replica_name}s found.  See --recursion-method if host "
                . $cxn->name() . " has ${replica_name}s.\n";
       }
@@ -12776,6 +12777,20 @@ L<"--[no]check-replication-filters"> for details.
 
 =item *
 
+If the server is itself a replica, the tool refuses to operate when its
+source uses binary log format C<ROW> or C<MIXED>, because it cannot guarantee
+that all replication updates will be applied to the new table. To check
+this, the tool opens a second connection to the source reported by
+C<SHOW REPLICA STATUS> (C<SHOW SLAVE STATUS> before MySQL 8.1), using the same
+credentials and connection options as for the server being altered. If that
+connection fails, for example because the source does not accept those
+credentials (as with the C<unix_socket> or C<auth_socket> authentication
+plugins, or with an account that exists only on the replica), the tool prints
+a warning, skips the check and continues. The check is not performed when
+L<"--recursion-method"> is C<none> or L<"--force"> is specified.
+
+=item *
+
 The tool pauses the data copy operation if it observes any replicas that are
 delayed in replication. See L<"--max-lag"> for details.
 
@@ -13402,6 +13417,8 @@ This option bypasses confirmation in case of using alter-foreign-keys-method = n
 This option also allows to use option --where without options --no-drop-new-table and --no-swap-tables.
 
 This option also allows to bypass the safety check that prevents the tool from running on replica that is replicating from a source with binary log format ROW or MIXED.
+With this option the tool does not connect to the source for this check, and
+does not print a warning if the source cannot be reached.
 
 =item --help
 
@@ -13672,6 +13689,16 @@ first.
 
 The hosts method requires replicas to be configured with report_host,
 report_port, etc.
+
+The none method also stops the tool from connecting to the source of the
+server being altered: if that server is a replica, the safety check of the
+source's binary log format is skipped, and the tool connects only to the
+server given on the command line. Use it when the tool cannot or must not
+connect to any other server, for example when you connect through a local
+socket with the C<unix_socket> or C<auth_socket> authentication plugin.
+With this method the tool prints
+C<Ignoring all replicas because --recursion-method=none was specified>
+instead of a C<No replicas found> message.
 
 The dsn method is special: it specifies a table from which other DSN strings
 are read.  The specified DSN must specify a D and t, or a database-qualified
