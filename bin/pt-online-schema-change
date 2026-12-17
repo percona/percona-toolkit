@@ -9314,7 +9314,7 @@ sub main {
       }
       else {
          print "Ignoring all ${replica_name}s because --recursion-method=none "
-            . "was specified\n";
+            . "was specified.\n";
       }
 
       if ( my $dsn = $o->get('check-replica-lag') ) {
