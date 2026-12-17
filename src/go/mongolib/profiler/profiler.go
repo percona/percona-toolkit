@@ -140,9 +140,8 @@ func (p *Profile) getDocs(ctx context.Context) {
 	defer p.Stop()
 	defer p.FlushQueries()
 
-	var doc proto.SystemProfile
-
 	for p.cursor.Next(ctx) {
+		var doc proto.SystemProfile
 		if err := p.cursor.Decode(&doc); err != nil {
 			p.lastError = err
 			return

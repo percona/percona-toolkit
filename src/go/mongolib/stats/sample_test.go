@@ -78,7 +78,6 @@ func TestWorstSample(t *testing.T) {
 		findDoc(1, 10, t0, "COLLSCAN", "orders-api", "10.0.0.1", "app@admin"),
 		findDoc(2, 50, t0.Add(time.Second), "IXSCAN { customerId: 1 }", "reporting", "10.0.0.2", "report@admin"),
 		findDoc(3, 20, t0.Add(2*time.Second), "COLLSCAN", "orders-api", "10.0.0.1", "app@admin"),
-		// same execution time as the slowest one: the last one processed wins, like pt-query-digest
 		findDoc(4, 50, t0.Add(3*time.Second), "COLLSCAN", "orders-api", "10.0.0.3", "app@admin"),
 		findDoc(5, 5, t0.Add(4*time.Second), "COLLSCAN", "", "", ""),
 	}
@@ -93,13 +92,13 @@ func TestWorstSample(t *testing.T) {
 	q := queries[0]
 
 	assert.Equal(t, 5, q.Count)
-	assert.Equal(t, `{"ns":"shop.orders","op":"query","command":{"find":"orders","filter":{"customerId":{"$numberInt":"4"}}}}`, q.Query)
-	assert.Equal(t, t0.Add(3*time.Second), q.SampleTs)
+	assert.Equal(t, `{"ns":"shop.orders","op":"query","command":{"find":"orders","filter":{"customerId":{"$numberInt":"2"}}}}`, q.Query)
+	assert.Equal(t, t0.Add(time.Second), q.SampleTs)
 	assert.Equal(t, 50.0, q.SampleQueryTime)
-	assert.Equal(t, "COLLSCAN", q.PlanSummary)
-	assert.Equal(t, "orders-api", q.AppName)
-	assert.Equal(t, "10.0.0.3", q.Client)
-	assert.Equal(t, "app", q.User)
+	assert.Equal(t, "IXSCAN", q.PlanSummary)
+	assert.Equal(t, "reporting", q.AppName)
+	assert.Equal(t, "10.0.0.2", q.Client)
+	assert.Equal(t, "report", q.User)
 	assert.Equal(t, t0, q.FirstSeen)
 	assert.Equal(t, t0.Add(4*time.Second), q.LastSeen)
 
@@ -113,7 +112,7 @@ func TestWorstSample(t *testing.T) {
 	require.Len(t, qs, 1)
 	assert.Equal(t, []ValueCount{{"COLLSCAN", 4}, {"IXSCAN { customerId: 1 }", 1}}, qs[0].PlanSummaries)
 	assert.Equal(t, []ValueCount{{"10.0.0.1", 2}, {"10.0.0.2", 1}, {"10.0.0.3", 1}}, qs[0].Clients)
-	assert.Equal(t, t0.Add(3*time.Second), qs[0].SampleTs)
+	assert.Equal(t, t0.Add(time.Second), qs[0].SampleTs)
 	assert.Equal(t, 50.0, qs[0].SampleQueryTime)
 }
 

@@ -14,7 +14,9 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -142,7 +144,6 @@ func main() {
 			os.Exit(3)
 		}
 		if len(queries) == 0 {
-			log.Errorf("No slow queries found in the log files %v", opts.LogFiles)
 			return
 		}
 	} else {
@@ -282,7 +283,7 @@ func timeRangeFilter(opts *cliOptions) primitive.M {
 
 // queriesFromLogs reads the slow queries from MongoDB log files
 func queriesFromLogs(opts *cliOptions) (stats.Queries, error) {
-	filters := logFilters(opts)
+	includeCollection := filter.NewFilterByCollection(opts.SkipCollections)
 	fp := fingerprinter.NewFingerprinter(fingerprinter.DefaultKeyFilters())
 	s := stats.New(fp)
 	currentFile := ""
@@ -295,12 +296,16 @@ func queriesFromLogs(opts *cliOptions) (stats.Queries, error) {
 	})
 
 	statsErrors := 0
+	skippedInternal := 0
 
 	add := func(doc proto.SystemProfile) error {
-		for _, f := range filters {
-			if !f(doc) {
-				return nil
-			}
+		db, _, _ := strings.Cut(doc.Ns, ".")
+		if opts.Database == "" && internalDatabases[db] {
+			skippedInternal++
+			return nil
+		}
+		if (opts.Database != "" && db != opts.Database) || !includeCollection(doc) {
+			return nil
 		}
 		if err := s.Add(doc); err != nil {
 			statsErrors++
@@ -326,7 +331,15 @@ func queriesFromLogs(opts *cliOptions) (stats.Queries, error) {
 			"Use --log-level=debug for details", skipped)
 	}
 
-	return s.Queries(), nil
+	queries := s.Queries()
+	if len(queries) == 0 {
+		if skippedInternal > 0 && skippedInternal == c.Parsed {
+			log.Error("All slow queries were skipped because they ran on admin, local or config. Use --database to select one of these databases.")
+		} else {
+			log.Errorf("No slow queries found in the log files %v", opts.LogFiles)
+		}
+	}
+	return queries, nil
 }
 
 func parseLogFile(parser *logparser.Parser, file string, fn func(proto.SystemProfile) error) error {
@@ -341,6 +354,16 @@ func parseLogFile(parser *logparser.Parser, file string, fn func(proto.SystemPro
 		defer f.Close()
 		r = f
 	}
+	reader := bufio.NewReader(r)
+	r = reader
+	if magic, _ := reader.Peek(2); bytes.Equal(magic, []byte{0x1f, 0x8b}) {
+		gz, err := gzip.NewReader(reader)
+		if err != nil {
+			return fmt.Errorf("cannot read log file %s: %w", file, err)
+		}
+		defer gz.Close()
+		r = gz
+	}
 	if err := parser.Parse(r, fn); err != nil {
 		return fmt.Errorf("cannot read log file %s: %s", file, err)
 	}
@@ -349,22 +372,6 @@ func parseLogFile(parser *logparser.Parser, file string, fn func(proto.SystemPro
 
 // Databases skipped in log mode unless they are explicitly selected with --database
 var internalDatabases = map[string]bool{"admin": true, "local": true, "config": true}
-
-func logFilters(opts *cliOptions) []filter.Filter {
-	filters := []filter.Filter{
-		func(doc proto.SystemProfile) bool {
-			db := strings.SplitN(doc.Ns, ".", 2)[0]
-			if opts.Database != "" {
-				return db == opts.Database
-			}
-			return !internalDatabases[db]
-		},
-	}
-	if len(opts.SkipCollections) > 0 {
-		filters = append(filters, filter.NewFilterByCollection(opts.SkipCollections))
-	}
-	return filters
-}
 
 func formatResults(rep report, outputFormat string, showAll []string) ([]byte, error) {
 	var buf *bytes.Buffer
@@ -641,7 +648,7 @@ func classifyArgs(args []string) (logFiles []string, host string, err error) {
 	return logFiles, "", nil
 }
 
-var reLogFileName = regexp.MustCompile(`\.log(\.[0-9T:\-]+)?$`)
+var reLogFileName = regexp.MustCompile(`\.log(\.[0-9T:\-]+)?(\.gz)?$`)
 
 func isLogFileArg(arg string) bool {
 	if strings.Contains(arg, "://") {

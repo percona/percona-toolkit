@@ -165,15 +165,14 @@ func (p *Parser) ParseLine(line []byte) (proto.SystemProfile, bool) {
 		p.unparsable(err)
 		return proto.SystemProfile{}, false
 	}
-	// isLoggedWriteBatch must run for every entry (ignored ones included) so the pending
-	// statements of a connection are cleared by the next operation.
-	if loggedBatch := p.isLoggedWriteBatch(entry); entry.ignore || loggedBatch {
-		p.counters.Ignored++
-		return proto.SystemProfile{}, false
-	}
 	if (!p.opts.Since.IsZero() && entry.doc.Ts.Before(p.opts.Since)) ||
 		(!p.opts.Until.IsZero() && entry.doc.Ts.After(p.opts.Until)) {
+		delete(p.statements, entry.ctx)
 		p.counters.OutOfRange++
+		return proto.SystemProfile{}, false
+	}
+	if loggedBatch := p.isLoggedWriteBatch(entry); entry.ignore || loggedBatch {
+		p.counters.Ignored++
 		return proto.SystemProfile{}, false
 	}
 

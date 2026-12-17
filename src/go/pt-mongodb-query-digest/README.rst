@@ -47,12 +47,15 @@ you can point the tool to the ``mongod`` (or ``mongos``) log files:
 
    pt-mongodb-query-digest /var/log/mongodb/mongod.log
    pt-mongodb-query-digest --database=shop --since=2h mongod.log.1 mongod.log
-   zcat mongod.log.2.gz | pt-mongodb-query-digest -
+   pt-mongodb-query-digest mongod.log.2.gz mongod.log.1.gz mongod.log
+   pt-mongodb-query-digest - < mongod.log.gz
 
 Use an absolute path or start the path with ``./`` or ``../`` for files
 with a nonstandard name. For example, ``db01`` is a host even if a file
-with that name exists. Use ``./db01`` to read the file. Names ending in
-``.log`` or a rotation suffix like ``.log.1`` are treated as log files.
+with that name exists. Use ``./db01`` to read the file. The tool recognizes
+log file names like ``mongod.log`` and ``mongod.log.1`` with or without a
+``.gz`` suffix.
+The tool detects gzip compression automatically in files and standard input.
 
 MongoDB writes to the log every operation slower than ``slowms``
 (100 milliseconds by default), even when the profiler is disabled
@@ -87,8 +90,11 @@ Things to keep in mind:
 * MongoDB logs each slow statement of an ``update`` or ``delete`` command
   in its own entry, and the whole command (the batch) in another one.
   To avoid counting the same time twice, the report counts only the logged
-  statements when it can match them to a batch. This excludes time spent
-  waiting for write concern and statements below ``slowms``. For example,
+  statements when it can match them to a batch within the selected time range.
+  If all statements precede ``--since`` and the batch ends in range, the
+  report includes the batch. When the report counts individual statements,
+  it excludes time spent waiting for write concern and statements below
+  ``slowms``. For example,
   if a 5 second batch has one logged statement that took 150 ms, the report
   includes only those 150 ms. A batch can be slow
   even if none of its statements is, for example while waiting for the
@@ -240,8 +246,8 @@ Unlike ``pt-query-digest``, long values are never cut, since a partial
 plan summary (like an incomplete index key pattern) is not useful.
 Attributes without any value are not shown.
 
-Like ``pt-query-digest``, the query shown is a sample: the slowest execution
-of all the queries with the same fingerprint (if there is a tie, the last one).
+The sample is the slowest execution for that fingerprint. If several
+executions took the same time, the first one processed wins the tie.
 ``Sample time`` shows when it ran and how long it took, so you can find it
 in the log file or in the ``system.profile`` collection.
 

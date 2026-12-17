@@ -14,6 +14,8 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -24,6 +26,7 @@ import (
 	"time"
 
 	"github.com/pborman/getopt"
+	log "github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -55,6 +58,10 @@ func TestParseArgsLogFiles(t *testing.T) {
 	assert.Equal(t, []string{"client", "app-name"}, opts.ShowAll)
 	assert.True(t, opts.Since.Equal(time.Date(2026, 11, 4, 11, 33, 0, 0, time.UTC)))
 	assert.True(t, opts.Until.Equal(time.Date(2026, 11, 5, 12, 0, 0, 0, time.Local)))
+
+	opts, err = parseArgs(t, "mongod.log.2.gz")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"mongod.log.2.gz"}, opts.LogFiles)
 
 	opts, err = parseArgs(t, "-")
 	require.NoError(t, err)
@@ -168,6 +175,37 @@ func defaultLogOptions(files ...string) *cliOptions {
 		OrderBy:         strings.Split(DEFAULT_ORDERBY, ","),
 		SkipCollections: sanitizeSkipCollections(strings.Split(DEFAULT_SKIPCOLLECTIONS, ",")),
 	}
+}
+
+func TestGzipLog(t *testing.T) {
+	data, err := os.ReadFile(sampleLog(t, "6.0"))
+	require.NoError(t, err)
+	var buf bytes.Buffer
+	w := gzip.NewWriter(&buf)
+	_, err = w.Write(data)
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+	file := filepath.Join(t.TempDir(), "renamed.log")
+	require.NoError(t, os.WriteFile(file, buf.Bytes(), 0600))
+	queries, err := queriesFromLogs(defaultLogOptions(file))
+	require.NoError(t, err)
+	require.NotEmpty(t, queries)
+	require.NoError(t, os.Truncate(file, int64(buf.Len()-1)))
+	_, err = queriesFromLogs(defaultLogOptions(file))
+	require.ErrorContains(t, err, file)
+}
+
+func TestOnlyInternalDatabases(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "mongod.log")
+	line := `{"t":{"$date":"2026-11-03T10:00:01Z"},"msg":"Slow query","id":51803,"attr":{"type":"command","ns":"admin.orders","command":{"find":"orders","filter":{}},"durationMillis":100}}`
+	require.NoError(t, os.WriteFile(file, []byte(line), 0600))
+	var buf bytes.Buffer
+	defer log.SetOutput(log.StandardLogger().Out)
+	log.SetOutput(&buf)
+	queries, err := queriesFromLogs(defaultLogOptions(file))
+	require.NoError(t, err)
+	assert.Empty(t, queries)
+	assert.Contains(t, buf.String(), "--database")
 }
 
 func TestLogReport(t *testing.T) {

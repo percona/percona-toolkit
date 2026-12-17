@@ -106,8 +106,8 @@ func (s *Stats) Add(doc proto.SystemProfile) error {
 		}
 	}
 
-	// Prefer the most recent execution on ties for the slowest sample.
-	if qiac.Count == 0 || float64(doc.Millis) >= qiac.SampleQueryTime {
+	// Keep the first slowest sample to avoid re-encoding ties, especially 0 ms queries.
+	if qiac.Count == 0 || float64(doc.Millis) > qiac.SampleQueryTime {
 		queryBson, err := bson.MarshalExtJSON(proto.NewExampleQuery(doc), true, true)
 		if err != nil {
 			return err

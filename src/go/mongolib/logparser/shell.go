@@ -247,15 +247,19 @@ func (p *shellParser) parseRegex() (interface{}, error) {
 		}
 		p.pos++
 		if c == '/' {
-			break
+			// Legacy logs can contain unescaped slashes inside the pattern.
+			end := p.pos
+			for end < len(p.s) && strings.ContainsRune("ilmsux", rune(p.s[end])) {
+				end++
+			}
+			if end == len(p.s) || isDelimiter(p.s[end]) {
+				options := p.s[p.pos:end]
+				p.pos = end
+				return primitive.Regex{Pattern: sb.String(), Options: options}, nil
+			}
 		}
 		sb.WriteByte(c)
 	}
-	start := p.pos
-	for !p.eof() && isIdentChar(p.s[p.pos]) {
-		p.pos++
-	}
-	return primitive.Regex{Pattern: sb.String(), Options: p.s[start:p.pos]}, nil
 }
 
 func (p *shellParser) readToken() string {

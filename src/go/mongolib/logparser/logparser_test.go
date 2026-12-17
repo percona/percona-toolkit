@@ -170,7 +170,7 @@ func TestParseJSONLine(t *testing.T) {
 func TestParseLegacyLine(t *testing.T) {
 	line := `2019-05-14T10:22:31.123-0300 I  COMMAND  [conn12] command shop.orders appName: "orders api" ` +
 		`command: find { find: "orders", filter: { _id: ObjectId('5cd8a1f2e4b0c1a2b3c4d5e6'), ts: { $gte: new Date(1557829351123) }, ` +
-		`name: /^abc/i, code: { $in: [ 1, -2.5, "x" ] }, ok: true, nothing: null, u: UUID("4fcbce49-7cd0-4601-9de1-0029474c9d28") }, ` +
+		`name: /^/api/v1/i, code: { $in: [ 1, -2.5, "x" ] }, ok: true, nothing: null, u: UUID("4fcbce49-7cd0-4601-9de1-0029474c9d28") }, ` +
 		`sort: { total: -1 }, $db: "shop" } planSummary: IXSCAN { _id: 1 }, IXSCAN { ts: 1 } keysExamined:120 docsExamined:100 ` +
 		`fromMultiPlanner:1 cursorExhausted:1 numYields:3 nreturned:10 queryHash:2BDC1CB3 planCacheKey:2BDC1CB3 reslen:2340 ` +
 		`locks:{ Global: { acquireCount: { r: 12 } }, Database: { acquireCount: { r: 11 } }, Collection: { acquireCount: { r: 10 } } } ` +
@@ -201,7 +201,7 @@ func TestParseLegacyLine(t *testing.T) {
 	oid, _ := primitive.ObjectIDFromHex("5cd8a1f2e4b0c1a2b3c4d5e6")
 	assert.Equal(t, oid, filter["_id"])
 	assert.Equal(t, bson.D{{Key: "$gte", Value: primitive.DateTime(1557829351123)}}, filter["ts"])
-	assert.Equal(t, primitive.Regex{Pattern: "^abc", Options: "i"}, filter["name"])
+	assert.Equal(t, primitive.Regex{Pattern: "^/api/v1", Options: "i"}, filter["name"])
 	assert.Equal(t, bson.D{{Key: "$in", Value: bson.A{int32(1), -2.5, "x"}}}, filter["code"])
 	assert.Equal(t, true, filter["ok"])
 	assert.Nil(t, filter["nothing"])
@@ -250,6 +250,13 @@ func TestWriteBatches(t *testing.T) {
 			`"attr":{"type":"command","ns":"airline.$cmd","command":{"` + cmd + `":"flights","ordered":true,"lsid":{"id":{"$uuid":"4fcbce49-7cd0-4601-9de1-0029474c9d28"}},"txnNumber":3,"$db":"airline"},` +
 			`"waitForWriteConcernDurationMillis":240,"reslen":60,"durationMillis":260}}`
 	}
+	t.Run("statement before since", func(t *testing.T) {
+		p := New(Options{Since: time.Date(2026, 11, 3, 10, 0, 1, 5000000, time.UTC)})
+		_, ok := p.ParseLine([]byte(stmt("conn1", "01")))
+		require.False(t, ok)
+		_, ok = p.ParseLine([]byte(strings.Replace(batch("conn1", "01", "update"), ".000+", ".010+", 1)))
+		require.True(t, ok)
+	})
 	find := func(ctx, ts string) string {
 		return `{"t":{"$date":"2026-11-03T10:00:` + ts + `.000+00:00"},"s":"I","c":"COMMAND","id":51803,"ctx":"` + ctx + `","msg":"Slow query",` +
 			`"attr":{"type":"command","ns":"airline.flights","command":{"find":"flights","filter":{"a":1}},"durationMillis":300}}`
