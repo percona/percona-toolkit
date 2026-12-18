@@ -31,7 +31,6 @@ require (
 	golang.org/x/sync v0.25.0
 	golang.org/x/term v0.49.0
 	gopkg.in/ini.v1 v1.68.0
-	gopkg.in/mgo.v2 v2.0.0-20190816093944-a6b53ec6cb22
 	gopkg.in/yaml.v2 v2.4.0
 	k8s.io/api v0.37.4
 	k8s.io/apimachinery v0.37.4

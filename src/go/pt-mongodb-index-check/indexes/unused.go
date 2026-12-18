@@ -19,7 +19,6 @@ import (
 	"github.com/pkg/errors"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
-	"gopkg.in/mgo.v2/bson"
 )
 
 var systemDBs = []string{"admin", "config", "local", "system.profile"} //nolint:gochecknoglobals
@@ -54,7 +53,7 @@ func FindUnused(ctx context.Context, client *mongo.Client, database, collection 
 	aggregation := mongo.Pipeline{
 		{{Key: "$indexStats", Value: primitive.M{}}},
 		{{Key: "$match", Value: primitive.M{"accesses.ops": 0}}},
-		{{Key: "$match", Value: primitive.M{"name": bson.M{"$ne": "_id_"}}}},
+		{{Key: "$match", Value: primitive.M{"name": primitive.M{"$ne": "_id_"}}}},
 	}
 
 	if in(database, systemDBs) {

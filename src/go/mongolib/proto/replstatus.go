@@ -15,7 +15,6 @@ package proto
 
 import (
 	"go.mongodb.org/mongo-driver/bson/primitive"
-	"gopkg.in/mgo.v2/bson"
 )
 
 const (
@@ -70,15 +69,15 @@ type ReplicaSetStatus struct {
 }
 
 type Member struct {
-	Host         string  `bson:"host"`
-	Votes        int32   `bson:"votes"`
-	ID           int32   `bson:"_id"`
-	SlaveDelay   int64   `bson:"slaveDelay"`
-	Priority     float64 `bson:"priority"`
-	BuildIndexes bool    `bson:"buildIndexes"`
-	ArbiterOnly  bool    `bson:"arbiterOnly"`
-	Hidden       bool    `bson:"hidden"`
-	Tags         bson.M  `bson:"tags"`
+	Host         string      `bson:"host"`
+	Votes        int32       `bson:"votes"`
+	ID           int32       `bson:"_id"`
+	SlaveDelay   int64       `bson:"slaveDelay"`
+	Priority     float64     `bson:"priority"`
+	BuildIndexes bool        `bson:"buildIndexes"`
+	ArbiterOnly  bool        `bson:"arbiterOnly"`
+	Hidden       bool        `bson:"hidden"`
+	Tags         primitive.M `bson:"tags"`
 }
 
 type RSConfig struct {
@@ -100,7 +99,7 @@ type RSSettings struct {
 	HeartbeatTimeoutSecs       int32              `bson:"heartbeatTimeoutSecs"`
 	ElectionTimeoutMillis      int32              `bson:"electionTimeoutMillis"`
 	CatchUpTimeoutMillis       int32              `bson:"catchUpTimeoutMillis"`
-	GetLastErrorModes          bson.M             `bson:"getLastErrorModes"`
+	GetLastErrorModes          primitive.M        `bson:"getLastErrorModes"`
 	ChainingAllowed            bool               `bson:"chainingAllowed"`
 	HeartbeatIntervalMillis    int32              `bson:"heartbeatIntervalMillis"`
 	CatchUpTakeoverDelayMillis int32              `bson:"catchUpTakeoverDelayMillis"`

@@ -24,7 +24,6 @@ import (
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
-	"gopkg.in/mgo.v2/bson"
 
 	tu "github.com/percona/percona-toolkit/src/go/internal/testutils"
 )
@@ -45,7 +44,7 @@ func TestDuplicateIndexes(t *testing.T) {
 	database.Drop(ctx)       //nolint:errcheck
 	defer database.Drop(ctx) //nolint:errcheck
 
-	_, err = database.Collection(collname).InsertOne(ctx, bson.M{"f1": 1, "f2": "2", "f3": "a", "f4": "c"})
+	_, err = database.Collection(collname).InsertOne(ctx, primitive.M{"f1": 1, "f2": "2", "f3": "a", "f4": "c"})
 	assert.NoError(t, err)
 
 	testCases := []primitive.D{

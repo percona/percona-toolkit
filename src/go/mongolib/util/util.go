@@ -28,7 +28,6 @@ import (
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 	"go.mongodb.org/mongo-driver/x/mongo/driver/topology"
-	"gopkg.in/mgo.v2/bson"
 )
 
 const (
@@ -473,13 +472,13 @@ func GetHostInfo(ctx context.Context, client *mongo.Client) (*proto.GetHostInfo,
 
 func ClusterID(ctx context.Context, client *mongo.Client) (string, error) {
 	var cv proto.ConfigVersion
-	if err := client.Database("config").Collection("version").FindOne(ctx, bson.M{}).Decode(&cv); err == nil {
+	if err := client.Database("config").Collection("version").FindOne(ctx, primitive.M{}).Decode(&cv); err == nil {
 		return cv.ClusterID.Hex(), nil
 	}
 
 	var si proto.ShardIdentity
 
-	filter := bson.M{"_id": "shardIdentity"}
+	filter := primitive.M{"_id": "shardIdentity"}
 
 	if err := client.Database("admin").Collection("system.version").FindOne(ctx, filter).Decode(&si); err == nil {
 		return si.ClusterID.Hex(), nil
@@ -507,7 +506,7 @@ func IsReplicationNotEnabledError(err mongo.CommandError) bool {
 func MyState(ctx context.Context, client *mongo.Client) (int, error) {
 	var ms proto.MyState
 
-	err := client.Database("admin").RunCommand(ctx, bson.M{"getDiagnosticData": 1}).Decode(&ms)
+	err := client.Database("admin").RunCommand(ctx, primitive.M{"getDiagnosticData": 1}).Decode(&ms)
 	if err != nil {
 		return 0, err
 	}
@@ -517,7 +516,7 @@ func MyState(ctx context.Context, client *mongo.Client) (int, error) {
 
 func ReplicasetConfig(ctx context.Context, client *mongo.Client) (*proto.ReplicasetConfig, error) {
 	var rs proto.ReplicasetConfig
-	if err := client.Database("admin").RunCommand(ctx, bson.M{"replSetGetConfig": 1}).Decode(&rs); err != nil {
+	if err := client.Database("admin").RunCommand(ctx, primitive.M{"replSetGetConfig": 1}).Decode(&rs); err != nil {
 		return nil, err
 	}
 

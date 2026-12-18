@@ -26,7 +26,6 @@ import (
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
-	"gopkg.in/mgo.v2/bson"
 
 	tu "github.com/percona/percona-toolkit/src/go/internal/testutils"
 )
@@ -69,7 +68,7 @@ func TestUnusedIndexes(t *testing.T) {
 
 	for i := 0; i < 100; i++ {
 		_, err = database.Collection(collname).InsertOne(ctx,
-			bson.M{"f1": rand.Int63n(1000), "f2": rand.Int63n(1000), "f3": rand.Int63n(1000), "f4": rand.Int63n(1000)})
+			primitive.M{"f1": rand.Int63n(1000), "f2": rand.Int63n(1000), "f3": rand.Int63n(1000), "f4": rand.Int63n(1000)})
 		assert.NoError(t, err)
 	}
 
