@@ -24,8 +24,10 @@ import (
 	"testing"
 	"text/template"
 
+	"github.com/alecthomas/kong"
 	"github.com/sirupsen/logrus"
 
+	"github.com/percona/percona-toolkit/src/go/lib/config"
 	"github.com/percona/percona-toolkit/src/go/lib/pginfo"
 	"github.com/percona/percona-toolkit/src/go/pt-pg-summary/internal/tu"
 	"github.com/percona/percona-toolkit/src/go/pt-pg-summary/templates"
@@ -352,6 +354,20 @@ func TestReportShowsPortAndDataDirectory(t *testing.T) {
 		if !regexp.MustCompile(row).Match(out.Bytes()) {
 			t.Errorf("no row matching %q in:\n%s", row, out.String())
 		}
+	}
+}
+
+func TestParseFlags(t *testing.T) {
+	oldArgs := os.Args
+	t.Cleanup(func() { os.Args = oldArgs })
+	os.Args = []string{toolname, "--no-version-check", "-h", "db.example.com", "-U", "bob", "--no-disable-ssl"}
+
+	var opts cliOptions
+	if _, _, err := config.Setup(toolname, &opts, kong.PostBuild(noShortHelp)); err != nil {
+		t.Fatal(err)
+	}
+	if opts.Host != "db.example.com" || opts.User != "bob" || opts.DisableSSL {
+		t.Errorf("got host %q user %q disable-ssl %v", opts.Host, opts.User, opts.DisableSSL)
 	}
 }
 

@@ -10,6 +10,8 @@ use strict;
 use warnings FATAL => 'all';
 use English qw(-no_match_vars);
 use Test::More;
+use JSON::PP qw(decode_json);
+use utf8;
 
 use PerconaTest;
 use Sandbox;
@@ -161,16 +163,18 @@ is($table, 'query_history', '--create-history-table creates both percona_schema 
 # #############################################################################
 $dbh->do('truncate table test.query_review_history');
 
-run_with("slow002.txt",
+run_with("slow062.txt",
          '--history', "$dsn,D=test,t=query_review_history",
          '--no-report', '--filter', '$event->{arg} =~ m/foo\.bar/');
 
 $res = $dbh->selectall_arrayref( 'SELECT * FROM test.query_review_history',
    { Slice => {} } );
+$_->{usernames} = decode_json($_->{usernames}) for @$res;
 
 $expected = [
   {
     checksum => '32F63B9B2CE5A9B1B211BA2B8D6D065C',
+    usernames => [qw(SQL_SLAVE SQL_SLAVE1)],
     filesort_cnt => '2',
     filesort_on_disk_cnt => '2',
     filesort_on_disk_sum => '0',
@@ -303,6 +307,61 @@ unlike(
    qr/error/,
    "No error using minimum 2-column query review history table (issue 1265)",
 );
+
+# #############################################################################
+# Review history with 3 main columns working 
+# #############################################################################
+$dbh->do('use test');
+$dbh->do('drop table test.query_review_history');
+
+# mqd says "The table must have at least the following columns:"
+my $usernames_tbl = "CREATE TABLE test.query_review_history (
+  checksum     CHAR(32) NOT NULL PRIMARY KEY,
+  sample       TEXT NOT NULL,
+  usernames    JSON
+)";
+$dbh->do($usernames_tbl);
+
+run_with("slow062.txt",
+         '--history', "$dsn,D=test,t=query_review_history",
+         '--no-report', '--filter', '$event->{arg} =~ m/foo\.bar/');
+
+$res = $dbh->selectall_arrayref( 'SELECT * FROM test.query_review_history',
+   { Slice => {} } );
+$_->{usernames} = decode_json($_->{usernames}) for @$res;
+
+$expected = [
+  {
+    checksum => '32F63B9B2CE5A9B1B211BA2B8D6D065C',
+    usernames => [qw(SQL_SLAVE SQL_SLAVE1)],
+    sample => 'UPDATE foo.bar
+SET    biz = \'91848182522\'',
+  }
+];
+
+normalize_numbers($res);
+normalize_numbers($expected);
+
+# 4
+is_deeply(
+   $res,
+   $expected,
+   "Review history with 3 main columns working",
+);
+
+for my $charset (qw(utf8mb4 latin1)) {
+   $dbh->do('truncate table test.query_review_history');
+   run_with('history-user-host.txt', '--history',
+            "$dsn,D=test,t=query_review_history,A=$charset", '--no-report');
+   my $accounts = $dbh->selectcol_arrayref(
+      'SELECT CAST(usernames AS BINARY) FROM test.query_review_history');
+   is_deeply(
+      [map { decode_json($_) } @$accounts],
+      [[q{root@localhost}, q{sv"eta@db-1.example}, q{sveta@foo.bar},
+        q{sveta@localhost}, q{св'ета@москва.рф}]],
+      "History preserves distinct user\@host pairs including quotes and Unicode with A=$charset",
+   );
+}
 
 # #############################################################################
 # Done.
