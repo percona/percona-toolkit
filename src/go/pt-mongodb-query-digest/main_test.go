@@ -448,7 +448,7 @@ func testAllOperationsTemplate(t *testing.T, data Data) {
 Using those documents for the stats
 
 # Totals
-# Ratio    [0-9\.]+  \(docs scanned/returned\)
+# Ratio\s+[0-9\.]+  \(docs scanned/returned\)
 # Attribute            pct     total        min         max        avg         95%        stddev      median
 # ==================   ===   ========    ========    ========    ========    ========     =======    ========
 # Count \(docs\)             (\s*[0-9]+)\s
@@ -461,7 +461,7 @@ Using those documents for the stats
 	//
 	queryTpl := `
 # Query [0-9]+:  [0-9\.]+ QPS, ID {{.ID}}
-# Ratio    [0-9\.]+  \(docs scanned/returned\)
+# Ratio\s+[0-9\.]+  \(docs scanned/returned\)
 # Time range: .* to .*
 # Attribute            pct     total        min         max        avg         95%        stddev      median
 # ==================   ===   ========    ========    ========    ========    ========     =======    ========

@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	tu "github.com/percona/percona-toolkit/src/go/internal/testutils"
 	"github.com/percona/percona-toolkit/src/go/lib/tutil"
@@ -70,6 +71,8 @@ func TestRegularIterator(t *testing.T) {
 	}
 	err = client.Database(database).Drop(ctx)
 	assert.NoError(t, err)
+	err = client.Database(database).CreateCollection(ctx, "system.profile", options.CreateCollection().SetCapped(true).SetSizeInBytes(4*1024*1024))
+	require.NoError(t, err)
 
 	// re-enable the profiler
 	res = client.Database("test").RunCommand(ctx, bson.D{{"profile", 2}, {"slowms", 0}})
