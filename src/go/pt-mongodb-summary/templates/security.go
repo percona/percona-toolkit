@@ -14,18 +14,24 @@
 package templates
 
 const Security = `
-# Security ###############################################################################################
+{{ header "Security" }}
 {{- if not .IsArbiter }}
-Users  : {{.Users}}
-Roles  : {{.Roles}}
+{{- if .CountsReadable }}
+Users  : {{ .Users }}
+Roles  : {{ .Roles }}
+{{- else if .CountsDenied }}
+Users  : not readable with this login (needs find on admin.system.users)
+Roles  : not readable with this login (needs find on admin.system.roles)
+{{- else }}
+Users  : not collected{{ with .CountsReason }} ({{ . }}){{ end }}
+Roles  : not collected{{ with .CountsReason }} ({{ . }}){{ end }}
 {{- end }}
-Auth   : {{.Auth}}
-SSL    : {{.SSL}}
-Port   : {{.Port}}
-Bind IP: {{.BindIP}}
-{{- if .WarningMsgs -}}
+{{- end }}
+Auth   : {{ .Auth }}
+SSL    : {{ .SSL }}
+Port   : {{ .Port }}
+Bind IP: {{ .BindIP }}
 {{- range .WarningMsgs }}
 {{ . }}
-{{end}}
-{{end }}
-  `
+{{- end }}
+`
