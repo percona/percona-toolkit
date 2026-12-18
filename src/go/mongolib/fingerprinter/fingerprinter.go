@@ -75,14 +75,14 @@ func (f *Fingerprinter) Fingerprint(doc proto.SystemProfile) (Fingerprint, error
 
 	// if there is a sort clause in the query, we have to add all fields in the sort
 	// fields list that are not in the query keys list (retKeys)
-	if sortKeys, ok := query.Map()["sort"]; ok {
+	if sortKeys, ok := proto.ShallowMap(query)["sort"]; ok {
 		sortKeys := keys(sortKeys, f.keyFilters)
 		retKeys = append(retKeys, sortKeys...)
 	}
 
 	// if there is a orderby clause in the query, we have to add all fields in the sort
 	// fields list that are not in the query keys list (retKeys)
-	if sortKeys, ok := query.Map()["orderby"]; ok {
+	if sortKeys, ok := proto.ShallowMap(query)["orderby"]; ok {
 		sortKeys := keys(sortKeys, f.keyFilters)
 		retKeys = append(retKeys, sortKeys...)
 	}
@@ -113,7 +113,7 @@ func (f *Fingerprinter) Fingerprint(doc proto.SystemProfile) (Fingerprint, error
 		//   },
 		//	 "$explain" : true
 		// },
-		if _, ok := doc.Query.Map()["$explain"]; ok {
+		if _, ok := proto.ShallowMap(doc.Query)["$explain"]; ok {
 			op = "explain"
 			database = ""
 			collection = ""
@@ -130,7 +130,7 @@ func (f *Fingerprinter) Fingerprint(doc proto.SystemProfile) (Fingerprint, error
 		switch op {
 		case "group":
 			retKeys = []string{}
-			if g, ok := query.Map()["group"]; ok {
+			if g, ok := proto.ShallowMap(query)["group"]; ok {
 				m, err := asMap(g)
 				if err != nil {
 					return Fingerprint{}, err
@@ -149,14 +149,14 @@ func (f *Fingerprinter) Fingerprint(doc proto.SystemProfile) (Fingerprint, error
 				}
 			}
 		case "distinct":
-			if key, ok := query.Map()["key"]; ok {
+			if key, ok := proto.ShallowMap(query)["key"]; ok {
 				if k, ok := key.(string); ok {
 					retKeys = append(retKeys, k)
 				}
 			}
 		case "aggregate":
 			retKeys = []string{}
-			if v, ok := query.Map()["pipeline"]; ok {
+			if v, ok := proto.ShallowMap(query)["pipeline"]; ok {
 				retKeys = append(retKeys, keys(v, []string{})...)
 			}
 		case "geoNear":
@@ -296,7 +296,7 @@ func GetQueryFieldD(doc proto.SystemProfile) (primitive.M, error) {
 	if len(doc.Command) > 0 {
 		query = doc.Command
 		if doc.Op == "update" || doc.Op == "remove" {
-			return asMap(query.Map()["q"])
+			return asMap(proto.ShallowMap(query)["q"])
 		}
 	}
 
@@ -326,12 +326,12 @@ func GetQueryFieldD(doc proto.SystemProfile) (primitive.M, error) {
 	// 		...
 	// }
 	//
-	if squery, ok := query.Map()["query"]; ok {
+	if squery, ok := proto.ShallowMap(query)["query"]; ok {
 		return asMap(squery)
 	}
 
 	// "query" in MongoDB 3.2+ is better structured and always has a "filter" subkey:
-	if squery, ok := query.Map()["filter"]; ok {
+	if squery, ok := proto.ShallowMap(query)["filter"]; ok {
 		return asMap(squery)
 	}
 
@@ -340,7 +340,7 @@ func GetQueryFieldD(doc proto.SystemProfile) (primitive.M, error) {
 		return primitive.M{}, nil
 	}
 
-	return query.Map(), nil
+	return proto.ShallowMap(query), nil
 }
 
 func asMap(field interface{}) (primitive.M, error) {
@@ -348,7 +348,7 @@ func asMap(field interface{}) (primitive.M, error) {
 	case primitive.M:
 		return v, nil
 	case primitive.D:
-		return v.Map(), nil
+		return proto.ShallowMap(v), nil
 	default:
 		return nil, fmt.Errorf("don't know how to handle %T", v)
 	}

@@ -25,6 +25,14 @@ import (
 
 type BsonD bson.D
 
+func ShallowMap(d bson.D) bson.M {
+	m := make(bson.M, len(d))
+	for _, e := range d {
+		m[e.Key] = e.Value
+	}
+	return m
+}
+
 func (d *BsonD) UnmarshalJSON(data []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 

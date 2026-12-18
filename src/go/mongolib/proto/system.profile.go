@@ -168,7 +168,7 @@ func (self ExampleQuery) ExplainCmd() bson.D {
 		//   },
 		//	 "$explain" : true
 		// },
-		if _, ok := cmd.Map()["$explain"]; ok {
+		if _, ok := ShallowMap(cmd)["$explain"]; ok {
 			cmd = bson.D{
 				{"explain", ""},
 			}

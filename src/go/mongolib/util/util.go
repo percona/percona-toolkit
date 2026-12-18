@@ -342,7 +342,7 @@ func GetQueryField(doc proto.SystemProfile) (primitive.M, error) {
 		query = doc.Command
 
 		if doc.Op == "update" || doc.Op == "remove" {
-			if squery, ok := query.Map()["q"]; ok {
+			if squery, ok := proto.ShallowMap(query)["q"]; ok {
 				// just an extra check to ensure this type assertion won't fail
 				if ssquery, ok := squery.(primitive.M); ok {
 					return ssquery, nil
@@ -379,7 +379,7 @@ func GetQueryField(doc proto.SystemProfile) (primitive.M, error) {
 	// 		...
 	// }
 	//
-	if squery, ok := query.Map()["query"]; ok {
+	if squery, ok := proto.ShallowMap(query)["query"]; ok {
 		// just an extra check to ensure this type assertion won't fail
 		if ssquery, ok := squery.(primitive.M); ok {
 			return ssquery, nil
@@ -389,7 +389,7 @@ func GetQueryField(doc proto.SystemProfile) (primitive.M, error) {
 	}
 
 	// "query" in MongoDB 3.2+ is better structured and always has a "filter" subkey:
-	if squery, ok := query.Map()["filter"]; ok {
+	if squery, ok := proto.ShallowMap(query)["filter"]; ok {
 		if ssquery, ok := squery.(primitive.M); ok {
 			return ssquery, nil
 		}
@@ -402,7 +402,7 @@ func GetQueryField(doc proto.SystemProfile) (primitive.M, error) {
 		return primitive.M{}, nil
 	}
 
-	return query.Map(), nil
+	return proto.ShallowMap(query), nil
 }
 
 // GetClientForHost returns a new *mongo.Client using a copy of the original connection options where
