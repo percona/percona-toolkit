@@ -64,7 +64,7 @@ Options
   Specifies the log level:
   ``panic``, ``fatal``, ``error``, ``warn``, ``info``, ``debug``
 
-  Default: ``info``.
+  Default: ``warn``.
 
 ``--verbose``
   Show verbose log.
@@ -101,6 +101,7 @@ Output example
     |         Name         |                      Setting                       |
     +----------------------+----------------------------------------------------+
     | data_directory       | /var/lib/postgresql/data                           |
+    | port                 | 5432                                               |
     +----------------------+----------------------------------------------------+
 
     ##### --- List of Tablespaces ---- ######

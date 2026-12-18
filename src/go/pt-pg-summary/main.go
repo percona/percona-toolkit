@@ -62,7 +62,7 @@ type cliOptions struct {
 	Seconds             int      `name:"sleep" help:"Seconds to sleep when gathering status counters" default:"10"`
 	DefaultsFile        string   `name:"defaults-file" hidden:"" help:"Only read PostgreSQL options from the given file"`
 	ListEncryptedTables bool     `name:"list-encrypted-tables" hidden:"" help:"Include a list of the encrypted tables in all databases"`
-	LogLevel            string   `name:"log-level" short:"l" help:"Log level: ${enum}" enum:"panic,fatal,error,warn,info,debug" default:"info"`
+	LogLevel            string   `name:"log-level" short:"l" help:"Log level: ${enum}" enum:"panic,fatal,error,warn,info,debug" default:"warn"`
 	Verbose             bool     `name:"verbose" help:"Show verbose log"`
 	Debug               bool     `name:"debug" help:"Show debug information in the logs"`
 	config.VersionFlag
@@ -89,7 +89,7 @@ func (c *cliOptions) AfterApply() error {
 		if err != nil {
 			log.Errorf("cannot check version updates: %s", err.Error())
 		} else if advice != "" {
-			log.Infof("%s", advice)
+			log.Warn(advice)
 		}
 	}
 
@@ -105,7 +105,7 @@ func (c *cliOptions) logLevel() log.Level {
 	}
 	level, err := log.ParseLevel(c.LogLevel)
 	if err != nil {
-		return log.InfoLevel
+		return log.WarnLevel
 	}
 	return level
 }
