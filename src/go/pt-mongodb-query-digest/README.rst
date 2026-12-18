@@ -7,6 +7,8 @@
 ``pt-mongodb-query-digest`` reports query usage statistics
 by aggregating queries from MongoDB query profiler.
 
+.. note:: Requires MongoDB 4.4 or later.
+
 Usage
 =====
 
