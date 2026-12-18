@@ -6,6 +6,8 @@
 
 Performs checks on MongoDB indexes.
 
+.. note:: Requires MongoDB 4.4 or later.
+
 Checks available
 ================
 

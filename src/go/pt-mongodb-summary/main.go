@@ -36,10 +36,9 @@ import (
 	"github.com/pkg/errors"
 	"github.com/shirou/gopsutil/process"
 	log "github.com/sirupsen/logrus"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"golang.org/x/term"
 
 	"github.com/percona/percona-toolkit/src/go/lib/config"
@@ -265,15 +264,10 @@ func main() {
 		os.Exit(cannotGetClientOptions)
 	}
 
-	client, err := mongo.NewClient(clientOptions)
+	client, err := mongo.Connect(clientOptions)
 	if err != nil {
 		log.Errorf("Cannot get a MongoDB client: %s", err)
 
-		os.Exit(cannotConnectToMongoDB)
-	}
-
-	if err := client.Connect(ctx); err != nil {
-		log.Errorf("Cannot connect to MongoDB: %s", err)
 		os.Exit(cannotConnectToMongoDB)
 	}
 
@@ -451,7 +445,7 @@ func getHostInfo(ctx context.Context, client *mongo.Client) (*hostInfo, error) {
 	var i *hostInfo
 
 	hi := proto.HostInfo{}
-	if err := client.Database("admin").RunCommand(ctx, primitive.M{"hostInfo": 1}).Decode(&hi); err != nil {
+	if err := client.Database("admin").RunCommand(ctx, bson.M{"hostInfo": 1}).Decode(&hi); err != nil {
 		log.Debugf("run('hostInfo') error: %s", err)
 
 		md, mdErr := util.GetMasterDoc(ctx, client)
@@ -481,7 +475,7 @@ func getHostInfo(ctx context.Context, client *mongo.Client) (*hostInfo, error) {
 	}
 
 	var cmdOpts proto.CommandLineOptions
-	query := primitive.D{{Key: "getCmdLineOpts", Value: 1}}
+	query := bson.D{{Key: "getCmdLineOpts", Value: 1}}
 	err := client.Database("admin").RunCommand(ctx, query).Decode(&cmdOpts)
 	if err == nil {
 		if len(cmdOpts.Argv) > 0 {
@@ -493,7 +487,7 @@ func getHostInfo(ctx context.Context, client *mongo.Client) (*hostInfo, error) {
 	}
 
 	var ss proto.ServerStatus
-	query = primitive.D{{Key: "serverStatus", Value: 1}}
+	query = bson.D{{Key: "serverStatus", Value: 1}}
 	err = client.Database("admin").RunCommand(ctx, query).Decode(&ss)
 	if err == nil {
 		i.ProcessName = ss.Process
@@ -562,7 +556,7 @@ func getMongosInfo(ctx context.Context, client *mongo.Client) (*mongosInfo, erro
 func getClusterwideInfo(ctx context.Context, client *mongo.Client) (*clusterwideInfo, error) {
 	var databases databases
 
-	err := client.Database("admin").RunCommand(ctx, primitive.M{"listDatabases": 1}).Decode(&databases)
+	err := client.Database("admin").RunCommand(ctx, bson.M{"listDatabases": 1}).Decode(&databases)
 	if err != nil {
 		return nil, errors.Wrap(err, "getClusterwideInfo.listDatabases ")
 	}
@@ -572,7 +566,7 @@ func getClusterwideInfo(ctx context.Context, client *mongo.Client) (*clusterwide
 	}
 
 	for _, db := range databases.Databases {
-		cursor, err := client.Database(db.Name).ListCollections(ctx, primitive.M{})
+		cursor, err := client.Database(db.Name).ListCollections(ctx, bson.M{})
 		if err != nil {
 			continue
 		}
@@ -584,7 +578,7 @@ func getClusterwideInfo(ctx context.Context, client *mongo.Client) (*clusterwide
 			}
 
 			var collStats proto.CollStats
-			err := client.Database(db.Name).RunCommand(ctx, primitive.M{"collStats": c.Name}).Decode(&collStats)
+			err := client.Database(db.Name).RunCommand(ctx, bson.M{"collStats": c.Name}).Decode(&collStats)
 			if err != nil {
 				return nil, errors.Wrapf(err, "cannot get info for collection %s.%s", db.Name, c.Name)
 			}
@@ -644,7 +638,7 @@ func getSecuritySettings(ctx context.Context, client *mongo.Client, ver string, 
 	}
 
 	cmdOpts := proto.CommandLineOptions{}
-	err = client.Database("admin").RunCommand(ctx, primitive.D{
+	err = client.Database("admin").RunCommand(ctx, bson.D{
 		{Key: "getCmdLineOpts", Value: 1},
 	}).Decode(&cmdOpts)
 	if err != nil {
@@ -709,12 +703,12 @@ func getSecuritySettings(ctx context.Context, client *mongo.Client, ver string, 
 }
 
 func getUserRolesCount(ctx context.Context, client *mongo.Client) (int64, int64, error) {
-	users, err := client.Database("admin").Collection("system.users").CountDocuments(ctx, primitive.M{})
+	users, err := client.Database("admin").Collection("system.users").CountDocuments(ctx, bson.M{})
 	if err != nil {
 		return 0, 0, errors.Wrap(err, "cannot get users count")
 	}
 
-	roles, err := client.Database("admin").Collection("system.roles").CountDocuments(ctx, primitive.M{})
+	roles, err := client.Database("admin").Collection("system.roles").CountDocuments(ctx, bson.M{})
 	if err != nil {
 		return 0, 0, errors.Wrap(err, "cannot get roles count")
 	}
@@ -723,7 +717,7 @@ func getUserRolesCount(ctx context.Context, client *mongo.Client) (int64, int64,
 
 func getNodeType(ctx context.Context, client *mongo.Client) (string, error) {
 	md := proto.MasterDoc{}
-	if err := client.Database("admin").RunCommand(ctx, primitive.M{"isMaster": 1}).Decode(&md); err != nil {
+	if err := client.Database("admin").RunCommand(ctx, bson.M{"isMaster": 1}).Decode(&md); err != nil {
 		return "", err
 	}
 
@@ -752,7 +746,7 @@ func getOpCountersStats(ctx context.Context, client *mongo.Client, count int,
 	for i := 0; i < count+1; i++ {
 		<-ticker.C
 
-		err := client.Database("admin").RunCommand(ctx, primitive.D{
+		err := client.Database("admin").RunCommand(ctx, bson.D{
 			{Key: "serverStatus", Value: 1},
 		}).Decode(&ss)
 		if err != nil {
@@ -939,10 +933,10 @@ func GetBalancerStats(ctx context.Context, client *mongo.Client) (*proto.Balance
 func GetShardingChangelogStatus(ctx context.Context, client *mongo.Client) (*proto.ShardingChangelogStats, error) {
 	qresults := []proto.ShardingChangelogSummary{}
 	coll := client.Database("config").Collection("changelog")
-	match := primitive.M{"time": primitive.M{"$gt": time.Now().Add(-240 * time.Hour)}}
-	group := primitive.M{"_id": primitive.M{"event": "$what", "note": "$details.note"}, "count": primitive.M{"$sum": 1}}
+	match := bson.M{"time": bson.M{"$gt": time.Now().Add(-240 * time.Hour)}}
+	group := bson.M{"_id": bson.M{"event": "$what", "note": "$details.note"}, "count": bson.M{"$sum": 1}}
 
-	cursor, err := coll.Aggregate(ctx, []primitive.M{{"$match": match}, {"$group": group}})
+	cursor, err := coll.Aggregate(ctx, []bson.M{{"$match": match}, {"$group": group}})
 	if err != nil {
 		return nil, errors.Wrap(err, "GetShardingChangelogStatus.changelog.find")
 	}
@@ -1114,10 +1108,10 @@ func getChunksCount(ctx context.Context, client *mongo.Client) ([]proto.ChunksBy
 	var result []proto.ChunksByCollection
 
 	c := client.Database("config").Collection("chunks")
-	query := primitive.M{"$group": primitive.M{"_id": "$ns", "count": primitive.M{"$sum": 1}}}
+	query := bson.M{"$group": bson.M{"_id": "$ns", "count": bson.M{"$sum": 1}}}
 
 	// db.getSiblingDB('config').chunks.aggregate({$group:{_id:"$ns",count:{$sum:1}}})
-	cursor, err := c.Aggregate(ctx, []primitive.M{query})
+	cursor, err := c.Aggregate(ctx, []bson.M{query})
 	if err != nil {
 		return nil, err
 	}

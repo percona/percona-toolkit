@@ -20,6 +20,8 @@ it will try to connect to ``localhost`` on port ``27017``.
 The program collects information about MongoDB instances
 by running administration commands and formatting the output.
 
+.. note:: Requires MongoDB 4.4 or later.
+
 .. note:: ``pt-mongodb-summary`` requires to be run by user
    with the ``clusterAdmin`` or ``root`` built-in roles.
 

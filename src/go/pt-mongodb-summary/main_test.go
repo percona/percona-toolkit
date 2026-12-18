@@ -24,7 +24,7 @@ import (
 	"reflect"
 
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/pborman/getopt"
 	"github.com/stretchr/testify/require"

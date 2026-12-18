@@ -21,12 +21,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AlekSi/pointer"
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
-	"gopkg.in/mgo.v2/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	tu "github.com/percona/percona-toolkit/src/go/internal/testutils"
 )
@@ -47,7 +45,7 @@ func TestUnusedIndexes(t *testing.T) {
 	database.Drop(ctx)       //nolint:errcheck
 	defer database.Drop(ctx) //nolint:errcheck
 
-	testCases := []primitive.D{
+	testCases := []bson.D{
 		{{"f1", 1}, {"f2", -1}, {"f3", 1}, {"f4", 1}},
 		{{"f3", -1}},
 		{{"f4", -1}},
@@ -56,10 +54,8 @@ func TestUnusedIndexes(t *testing.T) {
 	errCount := 0
 	for i, tc := range testCases {
 		mod := mongo.IndexModel{
-			Keys: tc,
-			Options: &options.IndexOptions{
-				Name: pointer.ToString(fmt.Sprintf("idx_%02d", i)),
-			},
+			Keys:    tc,
+			Options: options.Index().SetName(fmt.Sprintf("idx_%02d", i)),
 		}
 		_, err := database.Collection(collname).Indexes().CreateOne(ctx, mod)
 		if err != nil {
@@ -75,7 +71,7 @@ func TestUnusedIndexes(t *testing.T) {
 
 	// Make use of idx_02: {"f4": -1} to exclude it from the results so we ensure only unused indexes
 	// are being listed.
-	_, err = database.Collection(collname).Find(ctx, primitive.M{"f4": primitive.M{"$gt": 500}})
+	_, err = database.Collection(collname).Find(ctx, bson.M{"f4": bson.M{"$gt": 500}})
 	assert.NoError(t, err)
 
 	want := []string{"idx_00", "idx_01"}

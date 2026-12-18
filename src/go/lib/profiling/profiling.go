@@ -33,19 +33,19 @@ package profiling
 import (
 	"context"
 
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 // Enable enabled the mongo profiler
 func Enable(ctx context.Context, client *mongo.Client, database string) error {
-	res := client.Database(database).RunCommand(ctx, primitive.M{"profile": 2})
+	res := client.Database(database).RunCommand(ctx, bson.M{"profile": 2})
 	return res.Err()
 }
 
 // Disable disables the mongo profiler
 func Disable(ctx context.Context, client *mongo.Client, database string) error {
-	res := client.Database(database).RunCommand(ctx, primitive.M{"profile": 0})
+	res := client.Database(database).RunCommand(ctx, bson.M{"profile": 0})
 	return res.Err()
 }
 

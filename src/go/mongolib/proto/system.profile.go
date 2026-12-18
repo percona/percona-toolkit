@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 // docsExamined is renamed from nscannedObjects in 3.2.0
@@ -168,7 +168,7 @@ func (self ExampleQuery) ExplainCmd() bson.D {
 		//   },
 		//	 "$explain" : true
 		// },
-		if _, ok := cmd.Map()["$explain"]; ok {
+		if _, ok := ShallowMap(cmd)["$explain"]; ok {
 			cmd = bson.D{
 				{"explain", ""},
 			}
