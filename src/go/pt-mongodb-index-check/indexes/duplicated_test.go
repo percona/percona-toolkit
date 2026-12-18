@@ -19,11 +19,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AlekSi/pointer"
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	tu "github.com/percona/percona-toolkit/src/go/internal/testutils"
 )
@@ -44,10 +43,10 @@ func TestDuplicateIndexes(t *testing.T) {
 	database.Drop(ctx)       //nolint:errcheck
 	defer database.Drop(ctx) //nolint:errcheck
 
-	_, err = database.Collection(collname).InsertOne(ctx, primitive.M{"f1": 1, "f2": "2", "f3": "a", "f4": "c"})
+	_, err = database.Collection(collname).InsertOne(ctx, bson.M{"f1": 1, "f2": "2", "f3": "a", "f4": "c"})
 	assert.NoError(t, err)
 
-	testCases := []primitive.D{
+	testCases := []bson.D{
 		{{"f1", 1}, {"f2", -1}, {"f3", 1}, {"f4", 1}},
 		{{"f1", 1}, {"f2", -1}, {"f3", 1}, {"f4", 1}}, // this will throw a duplicate index error
 		{{"f1", 1}, {"f2", -1}, {"f3", 1}},
@@ -58,10 +57,8 @@ func TestDuplicateIndexes(t *testing.T) {
 	errCount := 0
 	for i, tc := range testCases {
 		mod := mongo.IndexModel{
-			Keys: tc,
-			Options: &options.IndexOptions{
-				Name: pointer.ToString(fmt.Sprintf("idx_%02d", i)),
-			},
+			Keys:    tc,
+			Options: options.Index().SetName(fmt.Sprintf("idx_%02d", i)),
 		}
 		_, err := database.Collection(collname).Indexes().CreateOne(ctx, mod)
 		if err != nil {

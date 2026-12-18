@@ -22,7 +22,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	tu "github.com/percona/percona-toolkit/src/go/internal/testutils"
 	"github.com/percona/percona-toolkit/src/go/lib/tutil"
@@ -64,7 +64,7 @@ func TestRegularIterator(t *testing.T) {
 	database := "test"
 	// Disable the profiler and drop the db. This should also remove the system.profile collection
 	// so the stats should be re-initialized
-	res := client.Database("admin").RunCommand(ctx, primitive.M{"profile": 0})
+	res := client.Database("admin").RunCommand(ctx, bson.M{"profile": 0})
 	if res.Err() != nil {
 		t.Fatalf("Cannot enable profiler: %s", res.Err())
 	}
@@ -72,7 +72,7 @@ func TestRegularIterator(t *testing.T) {
 	assert.NoError(t, err)
 
 	// re-enable the profiler
-	res = client.Database("test").RunCommand(ctx, primitive.D{{"profile", 2}, {"slowms", 0}})
+	res = client.Database("test").RunCommand(ctx, bson.D{{"profile", 2}, {"slowms", 0}})
 	if res.Err() != nil {
 		t.Fatalf("Cannot enable profiler: %s", res.Err())
 	}
@@ -80,12 +80,12 @@ func TestRegularIterator(t *testing.T) {
 	// run some queries to have something to profile
 	count := 1000
 	for j := 0; j < count; j++ {
-		_, err := client.Database("test").Collection("testc").InsertOne(ctx, primitive.M{"number": j})
+		_, err := client.Database("test").Collection("testc").InsertOne(ctx, bson.M{"number": j})
 		assert.NoError(t, err)
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	cursor, err := client.Database(database).Collection("system.profile").Find(ctx, primitive.M{})
+	cursor, err := client.Database(database).Collection("system.profile").Find(ctx, bson.M{})
 	if err != nil {
 		panic(err)
 	}

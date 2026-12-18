@@ -32,8 +32,8 @@ import (
 	"time"
 
 	"github.com/alecthomas/kong"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/percona/percona-toolkit/src/go/lib/config"
 	"github.com/percona/percona-toolkit/src/go/lib/profiling"
@@ -71,7 +71,7 @@ func TestMain(m *testing.M) {
 		os.Exit(m.Run())
 	}
 
-	client, err = mongo.Connect(context.TODO(), options.Client().ApplyURI(mongoDSN))
+	client, err = mongo.Connect(options.Client().ApplyURI(mongoDSN))
 	if err != nil {
 		log.Printf("Cannot connect: %s", err.Error())
 		os.Exit(1)

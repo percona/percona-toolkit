@@ -26,9 +26,9 @@ import (
 	"github.com/alecthomas/kong"
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/percona/percona-toolkit/src/go/lib/config"
 	"github.com/percona/percona-toolkit/src/go/lib/versioncheck"
@@ -109,13 +109,13 @@ func main() {
 		args.URI = "mongodb://" + args.URI
 	}
 
-	client, err := mongo.Connect(ctx, options.Client().ApplyURI(args.URI))
+	client, err := mongo.Connect(options.Client().ApplyURI(args.URI))
 	if err != nil {
 		log.Fatalf("Cannot connect to the database: %q", err)
 	}
 
 	if args.AllDatabases {
-		args.Databases, err = client.ListDatabaseNames(context.TODO(), primitive.D{})
+		args.Databases, err = client.ListDatabaseNames(context.TODO(), bson.D{})
 		if err != nil {
 			log.Fatalf("cannot list all databases: %s", err)
 		}
@@ -175,7 +175,7 @@ func findUnused(ctx context.Context, client *mongo.Client, databases []string, c
 
 	for _, database := range databases {
 		if len(collections) == 0 {
-			colls, err = client.Database(database).ListCollectionNames(ctx, primitive.D{})
+			colls, err = client.Database(database).ListCollectionNames(ctx, bson.D{})
 			if err != nil {
 				log.Errorf("cannot get the list of collections for the database %s", database)
 				continue
@@ -205,7 +205,7 @@ func findDuplicated(ctx context.Context, client *mongo.Client, databases []strin
 
 	for _, database := range databases {
 		if len(collections) == 0 {
-			colls, err = client.Database(database).ListCollectionNames(ctx, primitive.D{})
+			colls, err = client.Database(database).ListCollectionNames(ctx, bson.D{})
 			if err != nil {
 				log.Errorf("cannot get the list of collections for the database %s", database)
 				continue

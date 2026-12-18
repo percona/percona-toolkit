@@ -20,8 +20,7 @@ import (
 	"strings"
 
 	"github.com/percona/percona-toolkit/src/go/mongolib/proto"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 const (
@@ -221,21 +220,21 @@ func getKeys(query interface{}, keyFilters []string, level int) []string {
 	ks := []string{}
 	var q []bson.M
 	switch v := query.(type) {
-	case primitive.M:
+	case bson.M:
 		q = append(q, v)
-	case primitive.D:
+	case bson.D:
 		for _, intval := range v {
 			ks = append(ks, getKeys(intval, keyFilters, level+1)...)
 		}
 		return ks
 	case []bson.M:
 		q = v
-	case primitive.A:
+	case bson.A:
 		for _, intval := range v {
 			ks = append(ks, getKeys(intval, keyFilters, level+1)...)
 		}
 		return ks
-	case primitive.E:
+	case bson.E:
 		if matched, _ := regexp.MatchString("^\\$", v.Key); !matched {
 			ks = append(ks, v.Key)
 		}
@@ -287,7 +286,7 @@ func deduplicate(s []string) (r []string) {
 }
 
 // GetQueryFieldD returns the correct field to build the fingerprint, based on the operation.
-func GetQueryFieldD(doc proto.SystemProfile) (primitive.M, error) {
+func GetQueryFieldD(doc proto.SystemProfile) (bson.M, error) {
 	// Proper way to detect if protocol used is "op_msg" or "op_command"
 	// would be to look at "doc.Protocol" field,
 	// however MongoDB 3.0 doesn't have that field
@@ -337,17 +336,17 @@ func GetQueryFieldD(doc proto.SystemProfile) (primitive.M, error) {
 
 	// {"ns":"test.system.js","op":"query","query":{"find":"system.js"}}
 	if len(query) == 1 && query[0].Key == "find" {
-		return primitive.M{}, nil
+		return bson.M{}, nil
 	}
 
 	return proto.ShallowMap(query), nil
 }
 
-func asMap(field interface{}) (primitive.M, error) {
+func asMap(field interface{}) (bson.M, error) {
 	switch v := field.(type) {
-	case primitive.M:
+	case bson.M:
 		return v, nil
-	case primitive.D:
+	case bson.D:
 		return proto.ShallowMap(v), nil
 	default:
 		return nil, fmt.Errorf("don't know how to handle %T", v)

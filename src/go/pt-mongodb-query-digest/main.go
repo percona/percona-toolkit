@@ -27,9 +27,9 @@ import (
 
 	"github.com/alecthomas/kong"
 	log "github.com/sirupsen/logrus"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"golang.org/x/term"
 
 	"github.com/percona/percona-toolkit/src/go/lib/config"
@@ -171,13 +171,9 @@ func main() {
 
 	log.Debugf("Dial Info: %+v\n", clientOptions)
 
-	client, err := mongo.NewClient(clientOptions)
+	client, err := mongo.Connect(clientOptions)
 	if err != nil {
 		log.Fatalf("Cannot create a new MongoDB client: %s", err)
-	}
-
-	if err := client.Connect(ctx); err != nil {
-		log.Fatalf("Cannot connect to MongoDB: %s", err)
 	}
 
 	isProfilerEnabled, err := isProfilerEnabled(ctx, clientOptions, opts.Database)
@@ -204,7 +200,7 @@ func main() {
 		filters = append(filters, filter.NewFilterByCollection(opts.SkipCollections))
 	}
 
-	cursor, err := client.Database(opts.Database).Collection("system.profile").Find(ctx, primitive.M{})
+	cursor, err := client.Database(opts.Database).Collection("system.profile").Find(ctx, bson.M{})
 	if err != nil {
 		panic(err)
 	}
@@ -298,7 +294,7 @@ func format(val float64, size float64) string {
 }
 
 func uptime(ctx context.Context, client *mongo.Client) int64 {
-	res := client.Database("admin").RunCommand(ctx, primitive.D{{"serverStatus", 1}, {"recordStats", 1}})
+	res := client.Database("admin").RunCommand(ctx, bson.D{{"serverStatus", 1}, {"recordStats", 1}})
 	if res.Err() != nil {
 		return 0
 	}
@@ -497,15 +493,12 @@ func isProfilerEnabled(ctx context.Context, clientOptions *options.ClientOptions
 	}
 
 	if len(replicaMembers) == 0 {
-		client, err := mongo.NewClient(clientOptions)
+		client, err := mongo.Connect(clientOptions)
 		if err != nil {
 			return false, err
 		}
-		if err = client.Connect(ctx); err != nil {
-			return false, err
-		}
 
-		client.Database(dbname).RunCommand(ctx, primitive.M{"profile": -1}).Decode(&ps)
+		client.Database(dbname).RunCommand(ctx, bson.M{"profile": -1}).Decode(&ps)
 
 		if ps.Was == 0 {
 			return false, nil
@@ -517,9 +510,6 @@ func isProfilerEnabled(ctx context.Context, clientOptions *options.ClientOptions
 		if err != nil {
 			continue
 		}
-		if err := client.Connect(ctx); err != nil {
-			log.Fatalf("Cannot connect to MongoDB: %s", err)
-		}
 
 		isReplicaEnabled := isReplicasetEnabled(ctx, client)
 
@@ -530,7 +520,7 @@ func isProfilerEnabled(ctx context.Context, clientOptions *options.ClientOptions
 		if isReplicaEnabled && member.State != proto.REPLICA_SET_MEMBER_PRIMARY {
 			continue
 		}
-		if err := client.Database(dbname).RunCommand(ctx, primitive.M{"profile": -1}).Decode(&ps); err != nil {
+		if err := client.Database(dbname).RunCommand(ctx, bson.M{"profile": -1}).Decode(&ps); err != nil {
 			continue
 		}
 
@@ -542,12 +532,12 @@ func isProfilerEnabled(ctx context.Context, clientOptions *options.ClientOptions
 }
 
 func systemProfileDocsCount(ctx context.Context, client *mongo.Client, dbname string) (int64, error) {
-	return client.Database(dbname).Collection("system.profile").CountDocuments(ctx, primitive.M{})
+	return client.Database(dbname).Collection("system.profile").CountDocuments(ctx, bson.M{})
 }
 
 func isReplicasetEnabled(ctx context.Context, client *mongo.Client) bool {
 	rss := proto.ReplicaSetStatus{}
-	if err := client.Database("admin").RunCommand(ctx, primitive.M{"replSetGetStatus": 1}).Decode(&rss); err != nil {
+	if err := client.Database("admin").RunCommand(ctx, bson.M{"replSetGetStatus": 1}).Decode(&rss); err != nil {
 		return false
 	}
 	return true

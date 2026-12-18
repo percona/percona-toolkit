@@ -19,8 +19,7 @@ import (
 	"fmt"
 	"math"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 type BsonD bson.D
@@ -59,7 +58,7 @@ func (d *BsonD) UnmarshalJSON(data []byte) error {
 			return fmt.Errorf("expected key to be a string but got %s", t)
 		}
 
-		de := primitive.E{}
+		de := bson.E{}
 		de.Key = key
 
 		if !dec.More() {
