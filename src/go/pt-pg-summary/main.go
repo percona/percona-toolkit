@@ -17,6 +17,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"text/template"
 
@@ -45,11 +46,15 @@ var (
 )
 
 type connOpts struct {
-	Host       string                    `name:"host" short:"h" help:"Host to connect to"`
-	Port       int                       `name:"port" short:"p" help:"Port number to use for connection"`
-	User       string                    `name:"username" short:"U" help:"User for login if not current user"`
-	Password   config.StdinRequestString `name:"password" placeholder:"PASSWORD" short:"W" help:"Password to use when connecting. Omit the value to be prompted"`
-	DisableSSL bool                      `name:"disable-ssl" help:"Disable SSL for the connection" default:"true" negatable:""`
+	Host        string                    `name:"host" short:"h" help:"Host to connect to"`
+	Port        int                       `name:"port" short:"p" help:"Port number to use for connection"`
+	User        string                    `name:"username" short:"U" help:"User for login if not current user"`
+	Password    config.StdinRequestString `name:"password" placeholder:"PASSWORD" short:"W" help:"Password to use when connecting. Omit the value to be prompted"`
+	DisableSSL  bool                      `name:"disable-ssl" help:"Disable SSL for the connection. Ignored with --sslmode, --sslrootcert, --sslcert or --sslkey" default:"true" negatable:""`
+	SSLMode     string                    `name:"sslmode" placeholder:"MODE" enum:",disable,allow,prefer,require,verify-ca,verify-full" default:"" help:"SSL mode: disable, allow, prefer, require, verify-ca or verify-full. Overrides --disable-ssl"`
+	SSLRootCert string                    `name:"sslrootcert" help:"File with the certificate authorities that verify the server certificate"`
+	SSLCert     string                    `name:"sslcert" help:"Client certificate file"`
+	SSLKey      string                    `name:"sslkey" help:"Client private key file"`
 }
 
 type cliOptions struct {
@@ -62,7 +67,7 @@ type cliOptions struct {
 	Seconds             int      `name:"sleep" help:"Seconds to sleep when gathering status counters" default:"10"`
 	DefaultsFile        string   `name:"defaults-file" hidden:"" help:"Only read PostgreSQL options from the given file"`
 	ListEncryptedTables bool     `name:"list-encrypted-tables" hidden:"" help:"Include a list of the encrypted tables in all databases"`
-	LogLevel            string   `name:"log-level" short:"l" help:"Log level: ${enum}" enum:"panic,fatal,error,warn,info,debug" default:"info"`
+	LogLevel            string   `name:"log-level" short:"l" help:"Log level: ${enum}" enum:"panic,fatal,error,warn,info,debug" default:"warn"`
 	Verbose             bool     `name:"verbose" help:"Show verbose log"`
 	Debug               bool     `name:"debug" help:"Show debug information in the logs"`
 	config.VersionFlag
@@ -89,7 +94,7 @@ func (c *cliOptions) AfterApply() error {
 		if err != nil {
 			log.Errorf("cannot check version updates: %s", err.Error())
 		} else if advice != "" {
-			log.Infof("%s", advice)
+			log.Warn(advice)
 		}
 	}
 
@@ -105,7 +110,7 @@ func (c *cliOptions) logLevel() log.Level {
 	}
 	level, err := log.ParseLevel(c.LogLevel)
 	if err != nil {
-		return log.InfoLevel
+		return log.WarnLevel
 	}
 	return level
 }
@@ -232,53 +237,56 @@ func funcsMap() template.FuncMap {
 }
 
 func buildConnString(opts connOpts, dbName string) string {
-	parts := []string{}
-	if opts.Host != "" {
-		parts = append(parts, fmt.Sprintf("host=%s", opts.Host))
-	}
-	if opts.Port != 0 {
-		parts = append(parts, fmt.Sprintf("port=%d", opts.Port))
-	}
-	if opts.User != "" {
-		parts = append(parts, fmt.Sprintf("user=%s", opts.User))
-	}
+	return connString(opts, dbName, string(opts.Password))
+}
+
+func safeConnString(opts connOpts, dbName string) string {
+	password := ""
 	if opts.Password != "" {
-		parts = append(parts, fmt.Sprintf("password=%s", opts.Password))
+		password = "******"
 	}
-	if opts.DisableSSL {
-		parts = append(parts, "sslmode=disable")
-	}
+	return connString(opts, dbName, password)
+}
+
+func connString(opts connOpts, dbName, password string) string {
 	if dbName == "" {
 		dbName = "postgres"
 	}
-	parts = append(parts, fmt.Sprintf("dbname=%s", dbName))
-
+	port := ""
+	if opts.Port != 0 {
+		port = strconv.Itoa(opts.Port)
+	}
+	sslMode := opts.SSLMode
+	if sslMode == "" {
+		switch {
+		case opts.SSLRootCert != "" || opts.SSLCert != "" || opts.SSLKey != "":
+			sslMode = "require"
+		case opts.DisableSSL:
+			sslMode = "disable"
+		}
+	}
+	parts := []string{}
+	for _, kv := range [][2]string{
+		{"host", opts.Host},
+		{"port", port},
+		{"user", opts.User},
+		{"password", password},
+		{"sslmode", sslMode},
+		{"sslrootcert", opts.SSLRootCert},
+		{"sslcert", opts.SSLCert},
+		{"sslkey", opts.SSLKey},
+		{"dbname", dbName},
+	} {
+		if kv[1] != "" {
+			parts = append(parts, kv[0]+"="+quoteConnValue(kv[1]))
+		}
+	}
 	return strings.Join(parts, " ")
 }
 
-// build the same connection string as buildConnString but the password is hidden so
-// we can display this in the logs
-func safeConnString(opts connOpts, dbName string) string {
-	parts := []string{}
-	if opts.Host != "" {
-		parts = append(parts, fmt.Sprintf("host=%s", opts.Host))
+func quoteConnValue(value string) string {
+	if !strings.ContainsAny(value, " \t\n\r'\\") {
+		return value
 	}
-	if opts.Port != 0 {
-		parts = append(parts, fmt.Sprintf("port=%d", opts.Port))
-	}
-	if opts.User != "" {
-		parts = append(parts, fmt.Sprintf("user=%s", opts.User))
-	}
-	if opts.Password != "" {
-		parts = append(parts, "password=******")
-	}
-	if opts.DisableSSL {
-		parts = append(parts, "sslmode=disable")
-	}
-	if dbName == "" {
-		dbName = "postgres"
-	}
-	parts = append(parts, fmt.Sprintf("dbname=%s", dbName))
-
-	return strings.Join(parts, " ")
+	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(value) + "'"
 }

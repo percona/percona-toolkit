@@ -60,11 +60,28 @@ Options
 
   Enabled by default.
 
+``--sslmode``
+  SSL mode for the connection, as in libpq: ``disable``, ``allow``, ``prefer``,
+  ``require``, ``verify-ca`` or ``verify-full``. Overrides ``--disable-ssl``.
+
+  Without ``--sslmode``, giving ``--sslrootcert``, ``--sslcert`` or ``--sslkey``
+  turns SSL on with ``require``; with ``--sslrootcert`` the server certificate is
+  then checked against the certificate authorities, as with ``verify-ca``.
+
+``--sslrootcert``
+  File with the certificate authorities that verify the server certificate.
+
+``--sslcert``
+  Client certificate file.
+
+``--sslkey``
+  Client private key file.
+
 ``-l``, ``--log-level``
   Specifies the log level:
   ``panic``, ``fatal``, ``error``, ``warn``, ``info``, ``debug``
 
-  Default: ``info``.
+  Default: ``warn``.
 
 ``--verbose``
   Show verbose log.
@@ -101,6 +118,7 @@ Output example
     |         Name         |                      Setting                       |
     +----------------------+----------------------------------------------------+
     | data_directory       | /var/lib/postgresql/data                           |
+    | port                 | 5432                                               |
     +----------------------+----------------------------------------------------+
 
     ##### --- List of Tablespaces ---- ######
