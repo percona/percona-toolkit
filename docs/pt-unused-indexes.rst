@@ -1,0 +1,1 @@
+../src/go/pt-unused-indexes/README.rst
