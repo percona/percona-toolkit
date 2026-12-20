@@ -4825,12 +4825,10 @@ sub get_cxn_from_dsn_table {
                $my_dsn->{p} = $o->get('replica-password');
             }
 
+            my @skip = !defined $my_dsn->{p} && $o->has('ask-pass')
+                    && $o->get('ask-pass') ? ('p') : ();
             foreach my $known_replica ( @{$args{replicas}} ) {
-               if ( $known_replica->{dsn}->{h} eq $my_dsn->{h}
-                     and $known_replica->{dsn}->{P} eq $my_dsn->{P}
-                     and $known_replica->{dsn}->{u} eq $my_dsn->{u}
-                     and $known_replica->{dsn}->{p} eq $my_dsn->{p}
-               ) {
+               if ( _same_dsn($known_replica->{dsn}, $my_dsn, @skip) ) {
                   push @cxn, $known_replica;
                   next DSN_STRING;
                }
@@ -4856,17 +4854,24 @@ sub get_cxn_from_dsn_table {
    REPLICAS:
    foreach my $known_replica ( @{$args{replicas}} ) {
       foreach my $new_replica ( @cxn ) {
-         if ( $known_replica->{dsn}->{h} eq $new_replica->{dsn}->{h}
-               and $known_replica->{dsn}->{P} eq $new_replica->{dsn}->{P}
-               and $known_replica->{dsn}->{u} eq $new_replica->{dsn}->{u}
-               and $known_replica->{dsn}->{p} eq $new_replica->{dsn}->{p}
-         ) {
+         if ( _same_dsn($known_replica->{dsn}, $new_replica->{dsn}) ) {
             next REPLICAS;
          }
       }
       $known_replica->{dbh}->disconnect if $known_replica->{dbh};
    }
    return \@cxn;
+}
+
+sub _same_dsn {
+   my ( $dsn1, $dsn2, @skip ) = @_;
+   my %skip = map { $_ => 1 } @skip;
+   foreach my $part ( grep { !$skip{$_} } qw(h P S F u p) ) {
+      my ( $v1, $v2 ) = ( $dsn1->{$part}, $dsn2->{$part} );
+      next if !defined $v1 && !defined $v2;
+      return 0 if !defined $v1 || !defined $v2 || $v1 ne $v2;
+   }
+   return 1;
 }
 
 sub get_source_name {
