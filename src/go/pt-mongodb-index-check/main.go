@@ -32,16 +32,17 @@ import (
 	"go.mongodb.org/mongo-driver/mongo/options"
 	"go.mongodb.org/mongo-driver/mongo/readpref"
 
+	"github.com/percona/percona-toolkit/src/go/lib/config"
+	"github.com/percona/percona-toolkit/src/go/lib/versioncheck"
 	"github.com/percona/percona-toolkit/src/go/pt-mongodb-index-check/indexes"
 	"github.com/percona/percona-toolkit/src/go/pt-mongodb-index-check/templates"
 )
 
 type cmdlineArgs struct {
+	config.ConfigFlag
 	CheckUnused     struct{} `cmd:"" name:"check-unused" help:"Check for unused indexes."`
 	CheckDuplicated struct{} `cmd:"" name:"check-duplicates" help:"Check for duplicated indexes."`
 	CheckAll        struct{} `cmd:"" name:"check-all" help:"Check for unused and duplicated indexes."`
-	ShowHelp        struct{} `cmd:"" default:"1"`
-	Version         kong.VersionFlag
 
 	AllDatabases bool     `name:"all-databases" xor:"db" help:"Check in all databases excluding system dbs"`
 	Databases    []string `name:"databases" xor:"db" help:"Comma separated list of databases to check"`
@@ -58,6 +59,22 @@ type cmdlineArgs struct {
 	LargeIndexSize           int64   `name:"large-index-size" default:"10485760" help:"Index size threshold in bytes for 'large' classification (default 10MB)"`
 	IncludeLowUsage          bool    `name:"include-low-usage" default:"false" help:"Also report indexes with low but non-zero usage"`
 	CrossReferenceDuplicates bool    `name:"cross-reference-duplicates" default:"true" help:"Combine unused + duplicate analysis for better recommendations"`
+
+	config.VersionFlag
+	config.VersionCheckFlag
+}
+
+func (c *cmdlineArgs) AfterApply() error {
+	if c.VersionCheck {
+		advice, err := versioncheck.CheckUpdates(toolname, Version)
+		if err != nil {
+			log.Errorf("cannot check version updates: %s", err.Error())
+		} else if advice != "" {
+			log.Infof("%s", advice)
+		}
+	}
+
+	return nil
 }
 
 type response struct {
@@ -249,9 +266,21 @@ var (
 
 func main() {
 	var args cmdlineArgs
-	kongctx := kong.Parse(&args, kong.UsageOnError(),
-		kong.Vars{"version": fmt.Sprintf("%s\nVersion %s\nBuild: %s using %s\nCommit: %s",
-			toolname, Version, Build, GoVersion, Commit)})
+	kongctx, _, err := config.Setup(
+		toolname,
+		&args,
+		kong.UsageOnError(),
+		kong.Vars{
+			"version": fmt.Sprintf(
+				"%s\nVersion %s\nBuild: %s using %s\nCommit: %s",
+				toolname, Version, Build, GoVersion, Commit,
+			),
+		},
+	)
+	if err != nil {
+		log.Errorf("cannot get parameters: %s", err.Error())
+		os.Exit(1)
+	}
 
 	initLoggingForPTDEBUG()
 

@@ -205,6 +205,13 @@ Available flags
 | --cross-reference-duplicates     | Combine unused + duplicate analysis for  |
 |                                  | better recommendations (default: true).  |
 +----------------------------------+------------------------------------------+
+| --config FILE[,FILE,...]         | Percona Toolkit configuration files.     |
+|                                  | Must be the first flag.                  |
++----------------------------------+------------------------------------------+
+| --version-check                  | Check for updates (enabled by default).  |
++----------------------------------+------------------------------------------+
+| --no-version-check               | Disable update checks.                   |
++----------------------------------+------------------------------------------+
 | --version                        | Show version information.                |
 +----------------------------------+------------------------------------------+
 
