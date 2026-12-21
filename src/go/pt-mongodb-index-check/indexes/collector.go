@@ -33,8 +33,12 @@ type indexMetadata struct {
 	Unique                  bool        `bson:"unique,omitempty"`
 	Sparse                  bool        `bson:"sparse,omitempty"`
 	PartialFilterExpression primitive.M `bson:"partialFilterExpression,omitempty"`
-	ExpireAfterSeconds      *int32      `bson:"expireAfterSeconds,omitempty"`
 	Hidden                  bool        `bson:"hidden,omitempty"`
+
+	// interface{} rather than an integer type: expireAfterSeconds can be a
+	// double, NaN or out of int32 range, which would fail to decode and lose
+	// the whole collection. Only its presence matters.
+	ExpireAfterSeconds interface{} `bson:"expireAfterSeconds,omitempty"`
 }
 
 type collectionStats struct {
