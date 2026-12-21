@@ -30,6 +30,7 @@ var sections = []func(*Context) string{
 	replicaHosts,
 	connectedClients,
 	waitEvents,
+	countersDiff,
 	theEnd,
 }
 

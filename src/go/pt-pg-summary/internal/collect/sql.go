@@ -104,6 +104,31 @@ var Global = []Source{
 
 var PerDatabase []Source
 
+func statDatabase(name string) Source {
+	return Source{
+		Name:       name,
+		MinVersion: 100000,
+		Query: `SELECT datname::text AS datname,
+       numbackends::text AS numbackends,
+       xact_commit::text AS xact_commit,
+       xact_rollback::text AS xact_rollback,
+       blks_read::text AS blks_read,
+       blks_hit::text AS blks_hit,
+       tup_returned::text AS tup_returned,
+       tup_fetched::text AS tup_fetched,
+       tup_inserted::text AS tup_inserted,
+       tup_updated::text AS tup_updated,
+       tup_deleted::text AS tup_deleted,
+       conflicts::text AS conflicts,
+       temp_files::text AS temp_files,
+       temp_bytes::text AS temp_bytes,
+       deadlocks::text AS deadlocks,
+       extract(epoch FROM clock_timestamp())::text AS sampled_at
+  FROM pg_stat_database
+ ORDER BY datname NULLS FIRST`,
+	}
+}
+
 func QueryRows(db *sql.DB, query string) *samples.Rows {
 	rows, err := db.Query(query)
 	if err != nil {

@@ -17,7 +17,9 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	"github.com/alecthomas/kong"
 	_ "github.com/lib/pq"
@@ -166,6 +168,13 @@ func summarize(opts cliOptions) int {
 	}
 	if opts.SaveSamples == "" {
 		defer dir.Remove()
+		stop := make(chan os.Signal, 1)
+		signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
+		go func() {
+			<-stop
+			dir.Remove()
+			os.Exit(1)
+		}()
 	}
 
 	log.Infof("Connecting to the database server using: %s", safeConnString(opts.connOpts, "postgres"))

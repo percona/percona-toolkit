@@ -56,6 +56,12 @@ func Run(db *sql.DB, dir *samples.Dir, opts Options) error {
 	version := serverVersion(db)
 	log.Infof("PostgreSQL server_version_num: %d", version)
 
+	_, err := runSources(db, dir, applicable([]Source{statDatabase("stat-database-1")}, version), "")
+	if err != nil {
+		return err
+	}
+	snapshot := time.Now()
+
 	got, err := runSources(db, dir, applicable(Global, version), "")
 	if err != nil {
 		return err
@@ -73,6 +79,11 @@ func Run(db *sql.DB, dir *samples.Dir, opts Options) error {
 	}
 	databases, err = runPerDatabase(dir, databases, version, opts)
 	if err != nil {
+		return err
+	}
+
+	time.Sleep(time.Until(snapshot.Add(time.Duration(opts.Sleep) * time.Second)))
+	if _, err := runSources(db, dir, applicable([]Source{statDatabase("stat-database-2")}, version), ""); err != nil {
 		return err
 	}
 
