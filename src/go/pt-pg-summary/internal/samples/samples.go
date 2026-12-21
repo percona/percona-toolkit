@@ -1,0 +1,290 @@
+// This program is copyright 2019-2026 Percona LLC and/or its affiliates.
+//
+// THIS PROGRAM IS PROVIDED "AS IS" AND WITHOUT ANY EXPRESS OR IMPLIED
+// WARRANTIES, INCLUDING, WITHOUT LIMITATION, THE IMPLIED WARRANTIES OF
+// MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE.
+//
+// This program is free software; you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, version 2.
+//
+// You should have received a copy of the GNU General Public License, version 2
+// along with this program; if not, see <https://www.gnu.org/licenses/>.
+
+package samples
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+const Internal = "pt-summary-internal"
+
+type Rows struct {
+	Columns []string    `json:"columns,omitempty"`
+	Rows    [][]*string `json:"rows,omitempty"`
+	Error   string      `json:"error,omitempty"`
+}
+
+func (r *Rows) Col(name string) int {
+	if r == nil {
+		return -1
+	}
+	for i, c := range r.Columns {
+		if c == name {
+			return i
+		}
+	}
+	return -1
+}
+
+func (r *Rows) Get(row int, col string) *string {
+	i := r.Col(col)
+	if i < 0 || row < 0 || row >= len(r.Rows) || i >= len(r.Rows[row]) {
+		return nil
+	}
+	return r.Rows[row][i]
+}
+
+type Dir struct {
+	path string
+}
+
+func Create(path string) (*Dir, error) {
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		return nil, fmt.Errorf("cannot create %s: %w", path, err)
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read %s: %w", path, err)
+	}
+	if len(entries) > 0 {
+		return nil, errors.New("--save-samples directory isn't empty, halting")
+	}
+	f, err := os.CreateTemp(path, "test")
+	if err != nil {
+		return nil, fmt.Errorf("cannot write to %s: %w", path, err)
+	}
+	f.Close()
+	if err := os.Remove(f.Name()); err != nil {
+		return nil, fmt.Errorf("cannot remove %s: %w", f.Name(), err)
+	}
+	return &Dir{path: path}, nil
+}
+
+func CreateTemp() (*Dir, error) {
+	path, err := os.MkdirTemp("", "pt-pg-summary-")
+	if err != nil {
+		return nil, fmt.Errorf("cannot create a temporary directory: %w", err)
+	}
+	return &Dir{path: path}, nil
+}
+
+func Open(path string) (*Dir, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.IsDir() {
+		return nil, fmt.Errorf("%s is not a directory", path)
+	}
+	return &Dir{path: path}, nil
+}
+
+func (d *Dir) Remove() error {
+	return os.RemoveAll(d.path)
+}
+
+func (d *Dir) WriteRows(name string, r *Rows) error {
+	b, err := encodeRows(r)
+	if err != nil {
+		return fmt.Errorf("cannot encode sample %s: %w", name, err)
+	}
+	return d.WriteRaw(name, b)
+}
+
+func (d *Dir) ReadRows(name string) (*Rows, error) {
+	b, err := d.ReadRaw(name)
+	if err != nil {
+		return nil, err
+	}
+	r := &Rows{}
+	if err := json.Unmarshal(b, r); err != nil {
+		return nil, fmt.Errorf("cannot decode sample %s: %w", name, err)
+	}
+	return r, nil
+}
+
+func (d *Dir) WriteRaw(name string, b []byte) error {
+	if err := os.WriteFile(filepath.Join(d.path, name), b, 0o600); err != nil {
+		return fmt.Errorf("cannot write sample %s: %w", name, err)
+	}
+	return nil
+}
+
+func (d *Dir) ReadRaw(name string) ([]byte, error) {
+	b, err := os.ReadFile(filepath.Join(d.path, name))
+	if err != nil {
+		return nil, fmt.Errorf("cannot read sample %s: %w", name, err)
+	}
+	return b, nil
+}
+
+func (d *Dir) PerDB(source string) (map[string]*Rows, error) {
+	entries, err := os.ReadDir(d.path)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read %s: %w", d.path, err)
+	}
+	prefix := source + "@"
+	out := map[string]*Rows{}
+	for _, e := range entries {
+		suffix, ok := strings.CutPrefix(e.Name(), prefix)
+		if !ok {
+			continue
+		}
+		db, err := url.PathUnescape(suffix)
+		if err != nil {
+			continue
+		}
+		r, err := d.ReadRows(e.Name())
+		if err != nil {
+			return nil, err
+		}
+		out[db] = r
+	}
+	return out, nil
+}
+
+func (d *Dir) WriteInternal(kv [][2]string) error {
+	var b strings.Builder
+	for _, p := range kv {
+		b.WriteString(p[0] + " " + p[1] + "\n")
+	}
+	return d.WriteRaw(Internal, []byte(b.String()))
+}
+
+func (d *Dir) ReadInternal() (map[string]string, error) {
+	b, err := d.ReadRaw(Internal)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, line := range strings.Split(string(b), "\n") {
+		if line == "" {
+			continue
+		}
+		k, v, _ := strings.Cut(line, " ")
+		out[k] = v
+	}
+	return out, nil
+}
+
+func FileName(source, db string) string {
+	var b strings.Builder
+	b.WriteString(source + "@")
+	for i := 0; i < len(db); i++ {
+		switch c := db[i]; c {
+		case '/', '%', 0:
+			fmt.Fprintf(&b, "%%%02X", c)
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
+var passwordRE = regexp.MustCompile(`(?i)password\s*=\s*`)
+
+func MaskSecrets(s string) string {
+	matches := passwordRE.FindAllStringIndex(s, -1)
+	if matches == nil {
+		return s
+	}
+	var b strings.Builder
+	pos := 0
+	for _, m := range matches {
+		if m[0] < pos {
+			continue
+		}
+		b.WriteString(s[pos:m[1]])
+		b.WriteString("xxx")
+		end, keep := secretEnd(s[m[1]:])
+		b.WriteString(keep)
+		pos = m[1] + end
+	}
+	b.WriteString(s[pos:])
+	return b.String()
+}
+
+func secretEnd(v string) (int, string) {
+	if !strings.HasPrefix(v, "'") {
+		end := strings.IndexFunc(v, isSpace)
+		if end < 0 {
+			end = len(v)
+		}
+		token := strings.TrimRight(v[:end], "'")
+		return end, v[len(token):end]
+	}
+	open := len(v) - len(strings.TrimLeft(v, "'"))
+	for i := 1; i < len(v); i++ {
+		switch {
+		case v[i] == '\\':
+			i++
+		case v[i] == '\'' && (i+1 == len(v) || isSpace(rune(v[i+1]))):
+			closing := i + 1 - len(strings.TrimRight(v[:i+1], "'"))
+			if extra := closing - open; extra > 0 {
+				return i + 1, strings.Repeat("'", extra)
+			}
+			return i + 1, ""
+		}
+	}
+	return len(v), ""
+}
+
+func isSpace(r rune) bool {
+	return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f' || r == '\v'
+}
+
+func encodeRows(r *Rows) ([]byte, error) {
+	if r.Error != "" || len(r.Rows) == 0 {
+		b, err := encodeJSON(r)
+		return append(b, '\n'), err
+	}
+	cols, err := encodeJSON(r.Columns)
+	if err != nil {
+		return nil, err
+	}
+	var b bytes.Buffer
+	b.WriteString(`{"columns":`)
+	b.Write(cols)
+	b.WriteString(",\n\"rows\":[\n")
+	for i, row := range r.Rows {
+		line, err := encodeJSON(row)
+		if err != nil {
+			return nil, err
+		}
+		if i > 0 {
+			b.WriteString(",\n")
+		}
+		b.Write(line)
+	}
+	b.WriteString("\n]}\n")
+	return b.Bytes(), nil
+}
+
+func encodeJSON(v any) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
+}

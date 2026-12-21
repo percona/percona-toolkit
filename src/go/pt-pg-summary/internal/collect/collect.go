@@ -1,0 +1,182 @@
+// This program is copyright 2019-2026 Percona LLC and/or its affiliates.
+//
+// THIS PROGRAM IS PROVIDED "AS IS" AND WITHOUT ANY EXPRESS OR IMPLIED
+// WARRANTIES, INCLUDING, WITHOUT LIMITATION, THE IMPLIED WARRANTIES OF
+// MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE.
+//
+// This program is free software; you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, version 2.
+//
+// You should have received a copy of the GNU General Public License, version 2
+// along with this program; if not, see <https://www.gnu.org/licenses/>.
+
+package collect
+
+import (
+	"database/sql"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	log "github.com/sirupsen/logrus"
+
+	"github.com/percona/percona-toolkit/src/go/pt-pg-summary/internal/samples"
+)
+
+type Source struct {
+	Name       string
+	Query      string
+	MinVersion int
+	PerDB      bool
+}
+
+type Options struct {
+	Databases   []string
+	Sleep       int
+	ViaSocket   bool
+	Host        string
+	Port        int
+	ToolVersion string
+	Connect     func(dbname string) (*sql.DB, error)
+}
+
+func Run(db *sql.DB, dir *samples.Dir, opts Options) error {
+	start := time.Now()
+
+	version := serverVersion(db)
+	log.Infof("PostgreSQL server_version_num: %d", version)
+
+	got, err := runSources(db, dir, applicable(Global, version), "")
+	if err != nil {
+		return err
+	}
+
+	if srv := got["server"]; srv != nil && srv.Error == "" && len(srv.Rows) > 0 {
+		opts.ViaSocket = srv.Get(0, "server_addr") == nil
+	}
+
+	databases := opts.Databases
+	if len(databases) == 0 {
+		databases = listDatabases(db)
+	}
+	databases, err = runPerDatabase(dir, databases, version, opts)
+	if err != nil {
+		return err
+	}
+
+	hostname, err := os.Hostname()
+	if err != nil {
+		log.Infof("Cannot get the hostname: %s", err)
+	}
+
+	return dir.WriteInternal([][2]string{
+		{"system_time", start.UTC().Format(time.RFC3339)},
+		{"local_tz", start.Format("MST -0700")},
+		{"hostname", hostname},
+		{"tool_version", opts.ToolVersion},
+		{"sleep", strconv.Itoa(opts.Sleep)},
+		{"port", reportedPort(got, opts)},
+		{"via_socket", strconv.FormatBool(opts.ViaSocket)},
+		{"locality", "unknown"},
+		{"databases", strings.Join(databases, ",")},
+	})
+}
+
+func serverVersion(db *sql.DB) int {
+	var version int
+	if err := db.QueryRow("SELECT current_setting('server_version_num')::int").Scan(&version); err != nil {
+		log.Warnf("Cannot get the server version: %s", err)
+	}
+	return version
+}
+
+func applicable(sources []Source, version int) []Source {
+	var out []Source
+	for _, s := range sources {
+		if s.MinVersion <= version {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func runSources(db *sql.DB, dir *samples.Dir, sources []Source, dbname string) (map[string]*samples.Rows, error) {
+	got := map[string]*samples.Rows{}
+	for _, s := range sources {
+		name := s.Name
+		if s.PerDB {
+			name = samples.FileName(s.Name, dbname)
+		}
+		log.Debugf("Collecting %s", name)
+		r := QueryRows(db, s.Query)
+		if r.Error != "" {
+			log.Infof("Cannot collect %s: %s", name, r.Error)
+		}
+		if err := dir.WriteRows(name, r); err != nil {
+			return nil, err
+		}
+		got[s.Name] = r
+	}
+	return got, nil
+}
+
+func listDatabases(db *sql.DB) []string {
+	r := QueryRows(db, "SELECT datname::text AS datname FROM pg_database WHERE NOT datistemplate ORDER BY datname")
+	if r.Error != "" {
+		log.Warnf("Cannot get the list of databases: %s", r.Error)
+		return nil
+	}
+	var out []string
+	for i := range r.Rows {
+		if v := r.Get(i, "datname"); v != nil {
+			out = append(out, *v)
+		}
+	}
+	return out
+}
+
+func runPerDatabase(dir *samples.Dir, databases []string, version int, opts Options) ([]string, error) {
+	sources := applicable(PerDatabase, version)
+	if len(sources) == 0 {
+		return databases, nil
+	}
+	var done []string
+	for _, name := range databases {
+		conn, err := opts.Connect(name)
+		if err != nil {
+			log.Warnf("Cannot connect to the %s database: %s", name, err)
+			if err := dir.WriteRows(samples.FileName("connect", name), &samples.Rows{Error: err.Error()}); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		_, err = runSources(conn, dir, sources, name)
+		conn.Close()
+		if err != nil {
+			return nil, err
+		}
+		done = append(done, name)
+	}
+	return done, nil
+}
+
+func reportedPort(got map[string]*samples.Rows, opts Options) string {
+	if s := got["settings"]; s != nil {
+		for i := range s.Rows {
+			if v := s.Get(i, "name"); v != nil && *v == "port" {
+				if p := s.Get(i, "value"); p != nil {
+					return *p
+				}
+			}
+		}
+	}
+	if p := got["server"].Get(0, "server_port"); p != nil {
+		return *p
+	}
+	if opts.Port != 0 {
+		return strconv.Itoa(opts.Port)
+	}
+	return ""
+}

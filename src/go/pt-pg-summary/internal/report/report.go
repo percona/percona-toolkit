@@ -1,0 +1,126 @@
+// This program is copyright 2019-2026 Percona LLC and/or its affiliates.
+//
+// THIS PROGRAM IS PROVIDED "AS IS" AND WITHOUT ANY EXPRESS OR IMPLIED
+// WARRANTIES, INCLUDING, WITHOUT LIMITATION, THE IMPLIED WARRANTIES OF
+// MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE.
+//
+// This program is free software; you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, version 2.
+//
+// You should have received a copy of the GNU General Public License, version 2
+// along with this program; if not, see <https://www.gnu.org/licenses/>.
+
+package report
+
+import (
+	"errors"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/percona/percona-toolkit/src/go/pt-pg-summary/internal/samples"
+)
+
+var sections = []func(*Context) string{
+	title,
+	theEnd,
+}
+
+func Render(w io.Writer, dir *samples.Dir) error {
+	c := &Context{dir: dir, rows: map[string]loaded{}}
+	var b strings.Builder
+	for _, section := range sections {
+		b.WriteString(section(c))
+	}
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+type loaded struct {
+	rows   *samples.Rows
+	absent bool
+}
+
+type Context struct {
+	dir      *samples.Dir
+	rows     map[string]loaded
+	settings map[string]string
+	internal map[string]string
+}
+
+func (c *Context) load(source string) loaded {
+	if l, ok := c.rows[source]; ok {
+		return l
+	}
+	r, err := c.dir.ReadRows(source)
+	l := loaded{rows: r}
+	if err != nil {
+		l = loaded{rows: &samples.Rows{}, absent: errors.Is(err, os.ErrNotExist)}
+		if !l.absent {
+			l.rows.Error = err.Error()
+		}
+	}
+	c.rows[source] = l
+	return l
+}
+
+func (c *Context) Rows(source string) *samples.Rows {
+	return c.load(source).rows
+}
+
+func (c *Context) PerDB(source string) map[string]*samples.Rows {
+	m, err := c.dir.PerDB(source)
+	if err != nil {
+		return map[string]*samples.Rows{}
+	}
+	return m
+}
+
+func (c *Context) Setting(name string) (string, bool) {
+	if c.settings == nil {
+		c.settings = map[string]string{}
+		r := c.Rows("settings")
+		for i := range r.Rows {
+			n, v := r.Get(i, "name"), r.Get(i, "value")
+			if n != nil && v != nil {
+				c.settings[*n] = *v
+			}
+		}
+	}
+	v, ok := c.settings[name]
+	return v, ok
+}
+
+func (c *Context) Internal(key string) string {
+	if c.internal == nil {
+		m, err := c.dir.ReadInternal()
+		if err != nil {
+			m = map[string]string{}
+		}
+		c.internal = m
+	}
+	return c.internal[key]
+}
+
+func (c *Context) Missing(source string) string {
+	l := c.load(source)
+	switch {
+	case l.absent:
+		return "not collected"
+	case l.rows.Error != "":
+		return "not readable: " + shortReason(l.rows.Error)
+	}
+	return ""
+}
+
+func shortReason(msg string) string {
+	if strings.Contains(strings.ToLower(msg), "permission denied") {
+		return "needs pg_monitor or superuser"
+	}
+	msg = strings.TrimPrefix(msg, "pq: ")
+	if i := strings.IndexByte(msg, '\n'); i >= 0 {
+		msg = msg[:i]
+	}
+	return msg
+}
