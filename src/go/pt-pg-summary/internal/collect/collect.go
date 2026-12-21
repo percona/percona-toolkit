@@ -65,7 +65,7 @@ func Run(db *sql.DB, dir *samples.Dir, opts Options) error {
 		opts.ViaSocket = srv.Get(0, "server_addr") == nil
 	}
 	port := reportedPort(got, opts)
-	locality := collectHost(dir, serverInfo(got, port), opts)
+	locality, postmasterPID := collectHost(dir, serverInfo(got, port), opts)
 
 	databases := opts.Databases
 	if len(databases) == 0 {
@@ -80,6 +80,10 @@ func Run(db *sql.DB, dir *samples.Dir, opts Options) error {
 	if err != nil {
 		log.Infof("Cannot get the hostname: %s", err)
 	}
+	pid := ""
+	if postmasterPID != 0 {
+		pid = strconv.Itoa(postmasterPID)
+	}
 
 	return dir.WriteInternal([][2]string{
 		{"system_time", start.UTC().Format(time.RFC3339)},
@@ -89,9 +93,21 @@ func Run(db *sql.DB, dir *samples.Dir, opts Options) error {
 		{"sleep", strconv.Itoa(opts.Sleep)},
 		{"port", port},
 		{"via_socket", strconv.FormatBool(opts.ViaSocket)},
+		{"connect_host", connectHost(opts)},
 		{"locality", locality},
+		{"postmaster_pid", pid},
 		{"databases", strings.Join(databases, ",")},
 	})
+}
+
+func connectHost(opts Options) string {
+	if opts.Host != "" {
+		return opts.Host
+	}
+	if h := os.Getenv("PGHOST"); h != "" {
+		return h
+	}
+	return "localhost"
 }
 
 func serverVersion(db *sql.DB) int {

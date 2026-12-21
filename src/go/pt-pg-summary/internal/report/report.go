@@ -26,6 +26,8 @@ var sections = []func(*Context) string{
 	title,
 	instances,
 	postgresExecutable,
+	reportOnPort,
+	replicaHosts,
 	theEnd,
 }
 

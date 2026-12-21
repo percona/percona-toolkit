@@ -64,12 +64,12 @@ type postmaster struct {
 	pf      *samples.PidFile
 }
 
-func collectHost(dir *samples.Dir, srv ServerInfo, opts Options) string {
+func collectHost(dir *samples.Dir, srv ServerInfo, opts Options) (string, int) {
 	procs, pms, listed := listProcesses()
 	locality, reason := decideLocality(srv, opts, pms, listed)
 	log.Infof("Server locality: %s (%s)", locality, reason)
 	if locality != "local" {
-		return locality
+		return locality, 0
 	}
 
 	if err := dir.WriteRows("processes", procs); err != nil {
@@ -92,10 +92,14 @@ func collectHost(dir *samples.Dir, srv ServerInfo, opts Options) string {
 		write(name, content)
 	}
 
+	pid := 0
 	if pm := reportedPostmaster(srv, pms); pm == nil {
 		log.Infof("Cannot tell which postmaster serves port %d", srv.Port)
-	} else if b, ok := executable(pm); ok {
-		write("executable", b)
+	} else {
+		pid = int(pm.proc.Pid)
+		if b, ok := executable(pm); ok {
+			write("executable", b)
+		}
 	}
 
 	if b, err := os.ReadFile(thpPath); err != nil {
@@ -103,7 +107,7 @@ func collectHost(dir *samples.Dir, srv ServerInfo, opts Options) string {
 	} else {
 		write("thp", b)
 	}
-	return locality
+	return locality, pid
 }
 
 func listProcesses() (*samples.Rows, []*postmaster, bool) {

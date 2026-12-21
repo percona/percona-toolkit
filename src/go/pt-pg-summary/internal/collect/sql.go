@@ -28,7 +28,8 @@ var Global = []Source{
        now()::text AS now,
        pg_is_in_recovery()::text AS is_in_recovery,
        host(inet_server_addr())::text AS server_addr,
-       inet_server_port()::text AS server_port`,
+       inet_server_port()::text AS server_port,
+       current_user::text AS current_user`,
 	},
 	{
 		Name: "settings",
@@ -40,6 +41,64 @@ var Global = []Source{
        current_setting(name)::text AS value
   FROM pg_settings
  ORDER BY name`,
+	},
+	{
+		Name:       "databases",
+		MinVersion: 100000,
+		Query: `SELECT d.datname::text AS datname,
+       d.datistemplate::text AS datistemplate,
+       d.datallowconn::text AS datallowconn,
+       CASE WHEN has_database_privilege(d.oid, 'CONNECT') OR pg_has_role(current_user, 'pg_read_all_stats', 'USAGE')
+            THEN pg_database_size(d.oid) END::text AS size_bytes,
+       age(d.datfrozenxid)::text AS age,
+       pg_encoding_to_char(d.encoding)::text AS encoding,
+       d.datcollate::text AS datcollate,
+       s.numbackends::text AS connections
+  FROM pg_database d
+  LEFT JOIN pg_stat_database s ON s.datid = d.oid
+ ORDER BY d.datname`,
+	},
+	{
+		Name:       "activity",
+		MinVersion: 100000,
+		Query: `SELECT pid::text AS pid,
+       usename::text AS usename,
+       datname::text AS datname,
+       host(client_addr)::text AS client_addr,
+       application_name::text AS application_name,
+       state::text AS state,
+       wait_event_type::text AS wait_event_type,
+       wait_event::text AS wait_event,
+       backend_type::text AS backend_type
+  FROM pg_stat_activity
+ WHERE pid <> pg_backend_pid()
+ ORDER BY pid`,
+	},
+	{
+		Name:       "replication",
+		MinVersion: 100000,
+		Query: `SELECT r.application_name::text AS application_name,
+       host(r.client_addr)::text AS client_addr,
+       r.state::text AS state,
+       r.sync_state::text AS sync_state,
+       pg_wal_lsn_diff(w.lsn, r.sent_lsn)::text AS sent_lag_bytes,
+       pg_wal_lsn_diff(w.lsn, r.write_lsn)::text AS write_lag_bytes,
+       pg_wal_lsn_diff(w.lsn, r.flush_lsn)::text AS flush_lag_bytes,
+       pg_wal_lsn_diff(w.lsn, r.replay_lsn)::text AS replay_lag_bytes,
+       r.write_lag::text AS write_lag,
+       r.flush_lag::text AS flush_lag,
+       r.replay_lag::text AS replay_lag
+  FROM pg_stat_replication r,
+       (SELECT CASE WHEN pg_is_in_recovery() THEN pg_last_wal_receive_lsn() ELSE pg_current_wal_lsn() END AS lsn) w
+ ORDER BY r.application_name, r.client_addr, r.pid`,
+	},
+	{
+		Name:       "wal-receiver",
+		MinVersion: 110000,
+		Query: `SELECT status::text AS status,
+       sender_host::text AS sender_host,
+       sender_port::text AS sender_port
+  FROM pg_stat_wal_receiver`,
 	},
 }
 

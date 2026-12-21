@@ -80,10 +80,6 @@ func instances(c *Context) string {
 		return out + "(not collected)\n"
 	}
 
-	port, _ := strconv.Atoi(c.Internal("port"))
-	dataDir, _ := c.Setting("data_directory")
-	reported := reportedInstance(rows, port, dataDir)
-
 	t := Table{
 		Header: []string{"Port", "Data Directory", "Socket Dir", "PID"},
 		Right:  []bool{true},
@@ -94,45 +90,21 @@ func instances(c *Context) string {
 		}
 		return v
 	}
-	for i, in := range rows {
+	reported := c.Internal("postmaster_pid")
+	for _, in := range rows {
 		p, pid := "-", "-"
 		if in.port != 0 {
 			p = strconv.Itoa(in.port)
 		}
 		if in.pid != 0 {
 			pid = strconv.Itoa(in.pid)
-		}
-		if i == reported {
-			pid += " *"
+			if pid == reported {
+				pid += " *"
+			}
 		}
 		t.Rows = append(t.Rows, []string{p, orDash(in.dataDir), orDash(in.socketDir), pid})
 	}
 	return out + t.String()
-}
-
-func reportedInstance(rows []instance, port int, dataDir string) int {
-	found, n := -1, 0
-	for i, in := range rows {
-		dirKnown := dataDir != "" && in.dataDir != ""
-		dirMatch := dirKnown && sameDir(in.dataDir, dataDir)
-		portKnown := port != 0 && in.port != 0
-		portMatch := portKnown && in.port == port
-		switch {
-		case dirKnown && !dirMatch, portKnown && !portMatch, !dirMatch && !portMatch:
-			continue
-		case dirMatch && portMatch && in.pidFile:
-			return i
-		}
-		found, n = i, n+1
-	}
-	if n != 1 {
-		return -1
-	}
-	return found
-}
-
-func sameDir(a, b string) bool {
-	return filepath.Clean(a) == filepath.Clean(b)
 }
 
 var versionRE = regexp.MustCompile(`\(PostgreSQL\)\s+(\d[\w.]*)`)
