@@ -167,53 +167,53 @@ check-all         Run all checks.
 Available flags
 ~~~~~~~~~~~~~~~
 
-+----------------------------------+------------------------------------------+
-| Flag                             | Description                              |
-+==================================+==========================================+
-| --all-databases                  | Check in all databases excluding         |
-|                                  | system dbs.                              |
-+----------------------------------+------------------------------------------+
-| --databases=DATABASES,...        | Comma separated list of databases to     |
-|                                  | check.                                   |
-+----------------------------------+------------------------------------------+
-| --all-collections                | Check in all collections in the          |
-|                                  | selected databases.                      |
-+----------------------------------+------------------------------------------+
-| --collections=COLLECTIONS,...    | Comma separated list of collections to   |
-|                                  | check.                                   |
-+----------------------------------+------------------------------------------+
-| --mongodb.uri=                   | Connection URI.                          |
-+----------------------------------+------------------------------------------+
-| --json                           | Show output as JSON.                     |
-+----------------------------------+------------------------------------------+
-| --timeout=60s                    | Time limit for the whole run, e.g. 90s   |
-|                                  | or 5m. The tool exits with an error      |
-|                                  | when the limit is reached.               |
-+----------------------------------+------------------------------------------+
-| --warmup-days=7                  | Minimum observation window (days)        |
-|                                  | before flagging unused indexes.          |
-+----------------------------------+------------------------------------------+
-| --low-usage-threshold=1.0        | Ops/day below which an index is          |
-|                                  | considered low-usage.                    |
-+----------------------------------+------------------------------------------+
-| --large-index-size=10485760      | Index size threshold in bytes for        |
-|                                  | "large" classification (default 10 MB).  |
-+----------------------------------+------------------------------------------+
-| --include-low-usage              | Also report indexes with low but         |
-|                                  | non-zero usage.                          |
-+----------------------------------+------------------------------------------+
-| --cross-reference-duplicates     | Combine unused + duplicate analysis for  |
-|                                  | better recommendations (default: true).  |
-+----------------------------------+------------------------------------------+
-| --config FILE[,FILE,...]         | Percona Toolkit configuration files.     |
-|                                  | Must be the first flag.                  |
-+----------------------------------+------------------------------------------+
-| --version-check                  | Check for updates (enabled by default).  |
-+----------------------------------+------------------------------------------+
-| --no-version-check               | Disable update checks.                   |
-+----------------------------------+------------------------------------------+
-| --version                        | Show version information.                |
-+----------------------------------+------------------------------------------+
++------------------------------------+------------------------------------------+
+| Flag                               | Description                              |
++====================================+==========================================+
+| ``--all-databases``                | Check in all databases excluding         |
+|                                    | system dbs.                              |
++------------------------------------+------------------------------------------+
+| ``--databases=DATABASES,...``      | Comma separated list of databases to     |
+|                                    | check.                                   |
++------------------------------------+------------------------------------------+
+| ``--all-collections``              | Check in all collections in the          |
+|                                    | selected databases.                      |
++------------------------------------+------------------------------------------+
+| ``--collections=COLLECTIONS,...``  | Comma separated list of collections to   |
+|                                    | check.                                   |
++------------------------------------+------------------------------------------+
+| ``--mongodb.uri=``                 | Connection URI.                          |
++------------------------------------+------------------------------------------+
+| ``--json``                         | Show output as JSON.                     |
++------------------------------------+------------------------------------------+
+| ``--timeout=60s``                  | Time limit for the whole run, e.g. 90s   |
+|                                    | or 5m. The tool exits with an error      |
+|                                    | when the limit is reached.               |
++------------------------------------+------------------------------------------+
+| ``--warmup-days=7``                | Minimum observation window (days)        |
+|                                    | before flagging unused indexes.          |
++------------------------------------+------------------------------------------+
+| ``--low-usage-threshold=1.0``      | Ops/day below which an index is          |
+|                                    | considered low-usage.                    |
++------------------------------------+------------------------------------------+
+| ``--large-index-size=10485760``    | Index size threshold in bytes for        |
+|                                    | "large" classification (default 10 MB).  |
++------------------------------------+------------------------------------------+
+| ``--include-low-usage``            | Also report indexes with low but         |
+|                                    | non-zero usage.                          |
++------------------------------------+------------------------------------------+
+| ``--cross-reference-duplicates``   | Combine unused + duplicate analysis for  |
+|                                    | better recommendations (default: true).  |
++------------------------------------+------------------------------------------+
+| ``--config FILE[,FILE,...]``       | Percona Toolkit configuration files.     |
+|                                    | Must be the first flag.                  |
++------------------------------------+------------------------------------------+
+| ``--version-check``                | Check for updates (enabled by default).  |
++------------------------------------+------------------------------------------+
+| ``--no-version-check``             | Disable update checks.                   |
++------------------------------------+------------------------------------------+
+| ``--version``                      | Show version information.                |
++------------------------------------+------------------------------------------+
 
 Required privileges
 ~~~~~~~~~~~~~~~~~~~
@@ -425,7 +425,7 @@ most cases.
 Authors
 =======
 
-Carlos Salguero
+Carlos Salguero, Jean da Silva
 
 ABOUT PERCONA TOOLKIT
 =====================
