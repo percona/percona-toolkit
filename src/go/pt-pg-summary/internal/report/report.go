@@ -28,6 +28,8 @@ var sections = []func(*Context) string{
 	postgresExecutable,
 	reportOnPort,
 	replicaHosts,
+	connectedClients,
+	waitEvents,
 	theEnd,
 }
 
