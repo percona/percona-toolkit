@@ -143,6 +143,29 @@ var Global = []Source{
        (SELECT ` + referenceLSN + ` AS lsn) w
  ORDER BY s.slot_name`,
 	},
+	{
+		Name:       "roles",
+		MinVersion: 100000,
+		Query: `SELECT (SELECT count(*) FROM pg_roles WHERE rolcanlogin)::text AS login_roles,
+       (SELECT count(*) FROM pg_roles WHERE rolsuper)::text AS superusers`,
+	},
+	{
+		Name:       "role-passwords",
+		MinVersion: 100000,
+		Query: `SELECT count(*) FILTER (WHERE rolpassword IS NULL)::text AS no_password,
+       count(*) FILTER (WHERE rolpassword LIKE 'md5%')::text AS md5_password,
+       count(*) FILTER (WHERE rolpassword LIKE 'SCRAM-SHA-256$%')::text AS scram_password
+  FROM pg_authid
+ WHERE rolcanlogin`,
+	},
+	{
+		Name:       "hba",
+		MinVersion: 100000,
+		Query: `SELECT count(*) FILTER (WHERE error IS NULL)::text AS rules,
+       coalesce(string_agg(DISTINCT auth_method, ', ' ORDER BY auth_method) FILTER (WHERE error IS NULL), '')::text AS methods,
+       count(*) FILTER (WHERE error IS NOT NULL)::text AS errors
+  FROM pg_hba_file_rules`,
+	},
 }
 
 var PerDatabase = []Source{
@@ -165,6 +188,15 @@ var PerDatabase = []Source{
        (SELECT count(*) FROM pg_class WHERE relkind = 'p')::text AS partitioned_tables,
        (SELECT count(*) FROM pg_class WHERE relkind = 'f')::text AS foreign_tables,
        (SELECT count(*) FROM pg_publication)::text AS publications`,
+	},
+	{
+		Name:       "tde",
+		MinVersion: 100000,
+		PerDB:      true,
+		Query: `SELECT count(*)::text AS encrypted_relations
+  FROM pg_class c
+  JOIN pg_am a ON a.oid = c.relam
+ WHERE a.amname IN ('tde_heap', 'tde_heap_basic')`,
 	},
 }
 
