@@ -19,6 +19,8 @@ import (
 	"github.com/percona/percona-toolkit/src/go/pt-pg-summary/internal/samples"
 )
 
+const referenceLSN = `CASE WHEN pg_is_in_recovery() THEN pg_last_wal_receive_lsn() ELSE pg_current_wal_lsn() END`
+
 var Global = []Source{
 	{
 		Name: "server",
@@ -102,7 +104,7 @@ var Global = []Source{
        r.flush_lag::text AS flush_lag,
        r.replay_lag::text AS replay_lag
   FROM pg_stat_replication r,
-       (SELECT CASE WHEN pg_is_in_recovery() THEN pg_last_wal_receive_lsn() ELSE pg_current_wal_lsn() END AS lsn) w
+       (SELECT ` + referenceLSN + ` AS lsn) w
  ORDER BY r.application_name, r.client_addr, r.pid`,
 	},
 	{
@@ -112,6 +114,34 @@ var Global = []Source{
        sender_host::text AS sender_host,
        sender_port::text AS sender_port
   FROM pg_stat_wal_receiver`,
+	},
+	{
+		Name:       "features",
+		MinVersion: 100000,
+		Query: `SELECT (SELECT count(*) FROM pg_prepared_xacts)::text AS prepared_xacts,
+       (SELECT count(*) FROM pg_subscription)::text AS subscriptions`,
+	},
+	{
+		Name:       "notify",
+		MinVersion: 100000,
+		Query: `SELECT pg_notification_queue_usage()::text AS queue_usage,
+       (SELECT count(*) FROM pg_stat_activity
+         WHERE pid <> pg_backend_pid() AND query ~* '^\s*listen\s')::text AS listeners,
+       pg_has_role(current_user, 'pg_read_all_stats', 'USAGE')::text AS can_see_queries`,
+	},
+	{
+		Name:       "slots",
+		MinVersion: 130000,
+		Query: `SELECT s.slot_name::text AS slot_name,
+       s.plugin::text AS plugin,
+       s.slot_type::text AS slot_type,
+       s.database::text AS database,
+       s.active::text AS active,
+       s.wal_status::text AS wal_status,
+       pg_wal_lsn_diff(w.lsn, s.restart_lsn)::text AS retained_bytes
+  FROM pg_replication_slots s,
+       (SELECT ` + referenceLSN + ` AS lsn) w
+ ORDER BY s.slot_name`,
 	},
 }
 
@@ -126,6 +156,15 @@ var PerDatabase = []Source{
   FROM pg_extension e
   LEFT JOIN pg_available_extensions a ON a.name = e.extname
  ORDER BY e.extname`,
+	},
+	{
+		Name:       "features",
+		MinVersion: 100000,
+		PerDB:      true,
+		Query: `SELECT (SELECT count(*) FROM pg_class WHERE relpersistence = 't' AND relkind IN ('r', 'p') AND relnamespace <> pg_my_temp_schema())::text AS temp_tables,
+       (SELECT count(*) FROM pg_class WHERE relkind = 'p')::text AS partitioned_tables,
+       (SELECT count(*) FROM pg_class WHERE relkind = 'f')::text AS foreign_tables,
+       (SELECT count(*) FROM pg_publication)::text AS publications`,
 	},
 }
 

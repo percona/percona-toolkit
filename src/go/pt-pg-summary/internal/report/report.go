@@ -35,6 +35,8 @@ var sections = []func(*Context) string{
 	databases,
 	tablespaces,
 	extensions,
+	noteworthyTechnologies,
+	keyFeatures,
 	theEnd,
 }
 
