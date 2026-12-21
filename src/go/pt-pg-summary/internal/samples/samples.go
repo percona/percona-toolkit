@@ -156,7 +156,7 @@ func (d *Dir) PerDB(source string) (map[string]*Rows, error) {
 		}
 		r, err := d.ReadRows(e.Name())
 		if err != nil {
-			return nil, err
+			r = &Rows{Error: err.Error()}
 		}
 		out[db] = r
 	}

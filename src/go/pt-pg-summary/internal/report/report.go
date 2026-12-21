@@ -17,6 +17,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/percona/percona-toolkit/src/go/pt-pg-summary/internal/samples"
@@ -31,6 +32,9 @@ var sections = []func(*Context) string{
 	connectedClients,
 	waitEvents,
 	countersDiff,
+	databases,
+	tablespaces,
+	extensions,
 	theEnd,
 }
 
@@ -134,6 +138,36 @@ func (c *Context) NotLocal() string {
 		return "(server is not local)"
 	}
 	return "(cannot tell whether the server is local: run on the database host as the postgres OS user or root)"
+}
+
+func failedDBs(perDB map[string]*samples.Rows) []string {
+	var dbs []string
+	for db, r := range perDB {
+		if r.Error != "" {
+			dbs = append(dbs, db)
+		}
+	}
+	slices.Sort(dbs)
+	return dbs
+}
+
+func perDBMissing(perDB map[string]*samples.Rows) string {
+	if len(perDB) == 0 {
+		return "not collected"
+	}
+	failed := failedDBs(perDB)
+	if len(failed) < len(perDB) {
+		return ""
+	}
+	return "not readable: " + shortReason(perDB[failed[0]].Error)
+}
+
+func perDBErrors(perDB map[string]*samples.Rows, reason func(string) string) string {
+	out := ""
+	for _, db := range failedDBs(perDB) {
+		out += db + ": not readable: " + reason(perDB[db].Error) + "\n"
+	}
+	return out
 }
 
 func (c *Context) Missing(source string) string {

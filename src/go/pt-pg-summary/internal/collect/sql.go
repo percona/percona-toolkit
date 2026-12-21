@@ -53,10 +53,23 @@ var Global = []Source{
        age(d.datfrozenxid)::text AS age,
        pg_encoding_to_char(d.encoding)::text AS encoding,
        d.datcollate::text AS datcollate,
+       (to_jsonb(d)->>'datlocprovider')::text AS datlocprovider,
+       coalesce(to_jsonb(d)->>'datlocale', to_jsonb(d)->>'daticulocale')::text AS datlocale,
        s.numbackends::text AS connections
   FROM pg_database d
   LEFT JOIN pg_stat_database s ON s.datid = d.oid
  ORDER BY d.datname`,
+	},
+	{
+		Name:       "tablespaces",
+		MinVersion: 100000,
+		Query: `SELECT t.spcname::text AS spcname,
+       pg_get_userbyid(t.spcowner)::text AS owner,
+       pg_tablespace_location(t.oid)::text AS location,
+       CASE WHEN has_tablespace_privilege(t.oid, 'CREATE') OR pg_has_role(current_user, 'pg_read_all_stats', 'USAGE')
+            THEN pg_tablespace_size(t.oid) END::text AS size_bytes
+  FROM pg_tablespace t
+ ORDER BY t.spcname`,
 	},
 	{
 		Name:       "activity",
@@ -102,7 +115,19 @@ var Global = []Source{
 	},
 }
 
-var PerDatabase []Source
+var PerDatabase = []Source{
+	{
+		Name:       "extensions",
+		MinVersion: 100000,
+		PerDB:      true,
+		Query: `SELECT e.extname::text AS extname,
+       e.extversion::text AS extversion,
+       a.default_version::text AS default_version
+  FROM pg_extension e
+  LEFT JOIN pg_available_extensions a ON a.name = e.extname
+ ORDER BY e.extname`,
+	},
+}
 
 func statDatabase(name string) Source {
 	return Source{
