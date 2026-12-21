@@ -130,6 +130,23 @@ var Global = []Source{
        pg_has_role(current_user, 'pg_read_all_stats', 'USAGE')::text AS can_see_queries`,
 	},
 	{
+		Name:       "wal-files",
+		MinVersion: 100000,
+		Query: `SELECT count(*)::text AS files,
+       coalesce(sum(size), 0)::text AS total_bytes
+  FROM pg_ls_waldir()
+ WHERE name ~ '^[0-9A-F]{24}$'`,
+	},
+	{
+		Name:       "archiver",
+		MinVersion: 100000,
+		Query: `SELECT archived_count::text AS archived_count,
+       failed_count::text AS failed_count,
+       last_archived_wal::text AS last_archived_wal,
+       last_failed_wal::text AS last_failed_wal
+  FROM pg_stat_archiver`,
+	},
+	{
 		Name:       "slots",
 		MinVersion: 130000,
 		Query: `SELECT s.slot_name::text AS slot_name,

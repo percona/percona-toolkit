@@ -39,6 +39,8 @@ var sections = []func(*Context) string{
 	keyFeatures,
 	security,
 	encryption,
+	wal,
+	memoryManagement,
 	theEnd,
 }
 
