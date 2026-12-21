@@ -24,6 +24,8 @@ import (
 
 var sections = []func(*Context) string{
 	title,
+	instances,
+	postgresExecutable,
 	theEnd,
 }
 
@@ -69,6 +71,22 @@ func (c *Context) Rows(source string) *samples.Rows {
 	return c.load(source).rows
 }
 
+func (c *Context) Raw(source string) ([]byte, bool) {
+	b, err := c.dir.ReadRaw(source)
+	if err != nil {
+		return nil, false
+	}
+	return b, true
+}
+
+func (c *Context) Keys(source string) []string {
+	keys, err := c.dir.Keys(source)
+	if err != nil {
+		return nil
+	}
+	return keys
+}
+
 func (c *Context) PerDB(source string) map[string]*samples.Rows {
 	m, err := c.dir.PerDB(source)
 	if err != nil {
@@ -101,6 +119,16 @@ func (c *Context) Internal(key string) string {
 		c.internal = m
 	}
 	return c.internal[key]
+}
+
+func (c *Context) NotLocal() string {
+	switch c.Internal("locality") {
+	case "local":
+		return ""
+	case "remote":
+		return "(server is not local)"
+	}
+	return "(cannot tell whether the server is local: run on the database host as the postgres OS user or root)"
 }
 
 func (c *Context) Missing(source string) string {

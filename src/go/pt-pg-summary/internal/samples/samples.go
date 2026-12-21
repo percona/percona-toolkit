@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -162,6 +163,27 @@ func (d *Dir) PerDB(source string) (map[string]*Rows, error) {
 	return out, nil
 }
 
+func (d *Dir) Keys(source string) ([]string, error) {
+	entries, err := os.ReadDir(d.path)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read %s: %w", d.path, err)
+	}
+	prefix := source + "@"
+	var out []string
+	for _, e := range entries {
+		suffix, ok := strings.CutPrefix(e.Name(), prefix)
+		if !ok {
+			continue
+		}
+		key, err := url.PathUnescape(suffix)
+		if err != nil {
+			continue
+		}
+		out = append(out, key)
+	}
+	return out, nil
+}
+
 func (d *Dir) WriteInternal(kv [][2]string) error {
 	var b strings.Builder
 	for _, p := range kv {
@@ -198,6 +220,48 @@ func FileName(source, db string) string {
 		}
 	}
 	return b.String()
+}
+
+type PidFile struct {
+	PID       int
+	DataDir   string
+	Port      int
+	SocketDir string
+}
+
+func ParsePidFile(b []byte) (PidFile, bool) {
+	lines := strings.Split(string(b), "\n")
+	if len(lines) < 4 {
+		return PidFile{}, false
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(lines[0]))
+	if err != nil {
+		return PidFile{}, false
+	}
+	port, err := strconv.Atoi(strings.TrimSpace(lines[3]))
+	if err != nil {
+		return PidFile{}, false
+	}
+	pf := PidFile{PID: pid, DataDir: strings.TrimSpace(lines[1]), Port: port}
+	if len(lines) > 4 {
+		pf.SocketDir = strings.TrimSpace(lines[4])
+	}
+	return pf, true
+}
+
+func CmdlineOption(args []string, flag string) string {
+	for i := 1; i < len(args); i++ {
+		if args[i] == flag {
+			if i+1 < len(args) {
+				return args[i+1]
+			}
+			return ""
+		}
+		if v, ok := strings.CutPrefix(args[i], flag); ok && v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 var passwordRE = regexp.MustCompile(`(?i)password\s*=\s*`)

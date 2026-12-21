@@ -16,6 +16,7 @@ package collect
 import (
 	"database/sql"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -42,6 +43,13 @@ type Options struct {
 	Connect     func(dbname string) (*sql.DB, error)
 }
 
+type ServerInfo struct {
+	DataDir    string
+	Port       int
+	SocketDirs []string
+	Addr       string
+}
+
 func Run(db *sql.DB, dir *samples.Dir, opts Options) error {
 	start := time.Now()
 
@@ -56,6 +64,8 @@ func Run(db *sql.DB, dir *samples.Dir, opts Options) error {
 	if srv := got["server"]; srv != nil && srv.Error == "" && len(srv.Rows) > 0 {
 		opts.ViaSocket = srv.Get(0, "server_addr") == nil
 	}
+	port := reportedPort(got, opts)
+	locality := collectHost(dir, serverInfo(got, port), opts)
 
 	databases := opts.Databases
 	if len(databases) == 0 {
@@ -77,9 +87,9 @@ func Run(db *sql.DB, dir *samples.Dir, opts Options) error {
 		{"hostname", hostname},
 		{"tool_version", opts.ToolVersion},
 		{"sleep", strconv.Itoa(opts.Sleep)},
-		{"port", reportedPort(got, opts)},
+		{"port", port},
 		{"via_socket", strconv.FormatBool(opts.ViaSocket)},
-		{"locality", "unknown"},
+		{"locality", locality},
 		{"databases", strings.Join(databases, ",")},
 	})
 }
@@ -163,14 +173,8 @@ func runPerDatabase(dir *samples.Dir, databases []string, version int, opts Opti
 }
 
 func reportedPort(got map[string]*samples.Rows, opts Options) string {
-	if s := got["settings"]; s != nil {
-		for i := range s.Rows {
-			if v := s.Get(i, "name"); v != nil && *v == "port" {
-				if p := s.Get(i, "value"); p != nil {
-					return *p
-				}
-			}
-		}
+	if p, ok := setting(got["settings"], "port"); ok {
+		return p
 	}
 	if p := got["server"].Get(0, "server_port"); p != nil {
 		return *p
@@ -179,4 +183,48 @@ func reportedPort(got map[string]*samples.Rows, opts Options) string {
 		return strconv.Itoa(opts.Port)
 	}
 	return ""
+}
+
+func setting(r *samples.Rows, name string) (string, bool) {
+	if r == nil {
+		return "", false
+	}
+	for i := range r.Rows {
+		if v := r.Get(i, "name"); v != nil && *v == name {
+			if p := r.Get(i, "value"); p != nil {
+				return *p, true
+			}
+		}
+	}
+	return "", false
+}
+
+func serverInfo(got map[string]*samples.Rows, port string) ServerInfo {
+	srv := ServerInfo{}
+	srv.Port, _ = strconv.Atoi(port)
+	srv.DataDir, _ = setting(got["settings"], "data_directory")
+	if v, ok := setting(got["settings"], "unix_socket_directories"); ok {
+		for _, d := range strings.Split(v, ",") {
+			d = strings.Trim(strings.TrimSpace(d), `"`)
+			if filepath.IsAbs(d) {
+				srv.SocketDirs = append(srv.SocketDirs, d)
+			}
+		}
+	}
+	if a := got["server"].Get(0, "server_addr"); a != nil {
+		srv.Addr = *a
+	}
+	return srv
+}
+
+func sameFile(a, b string) bool {
+	fa, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	fb, err := os.Stat(b)
+	if err != nil {
+		return false
+	}
+	return os.SameFile(fa, fb)
 }
