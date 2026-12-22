@@ -3,7 +3,7 @@
     "ID": "c70403cbd55ffbb07f08c0cb77a24b19",
     "Namespace": "test.coll",
     "Operation": "GEONEAR",
-    "Query": "{\"ns\":\"test.$cmd\",\"op\":\"command\",\"command\":{\"geoNear\":\"coll\",\"near\":{\"type\":\"Point\",\"coordinates\":[1,1]},\"spherical\":true}}\n",
+    "Query": "{\"ns\":\"test.$cmd\",\"op\":\"command\",\"command\":{\"geoNear\":\"coll\",\"near\":{\"type\":\"Point\",\"coordinates\":[{\"$numberInt\":\"1\"},{\"$numberInt\":\"1\"}]},\"spherical\":true}}",
     "Fingerprint": "GEONEAR coll",
     "FirstSeen": "2020-01-01T00:00:00Z",
     "LastSeen": "2020-01-01T00:00:00Z",
@@ -14,14 +14,33 @@
     "NReturned": [
       0
     ],
-    "NScanned": [
-      0
-    ],
     "QueryTime": [
       42
     ],
     "ResponseLength": [
       1398
-    ]
+    ],
+    "PlanSummary": "",
+    "CollScanCount": 0,
+    "DocsExamined": null,
+    "KeysExamined": null,
+    "QueryHash": "",
+    "AppName": "",
+    "Client": "127.0.0.1",
+    "User": "",
+    "Comments": "",
+    "LocksGlobalAcquireCountReadSharedCount": 1,
+    "LocksGlobalAcquireCountReadShared": 2,
+    "LocksGlobalAcquireCountWriteSharedCount": 0,
+    "LocksGlobalAcquireCountWriteShared": 0,
+    "LocksDatabaseAcquireCountReadSharedCount": 1,
+    "LocksDatabaseAcquireCountReadShared": 1,
+    "LocksDatabaseAcquireWaitCountReadSharedCount": 0,
+    "LocksDatabaseAcquireWaitCountReadShared": 0,
+    "LocksDatabaseTimeAcquiringMicrosReadShared": null,
+    "LocksCollectionAcquireCountReadSharedCount": 0,
+    "LocksCollectionAcquireCountReadShared": 0,
+    "StorageBytesRead": null,
+    "StorageTimeReadingMicros": null
   }
 ]
