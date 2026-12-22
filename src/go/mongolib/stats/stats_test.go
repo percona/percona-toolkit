@@ -146,8 +146,8 @@ func TestStats(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	docs := []proto.SystemProfile{}
-	err := tutil.LoadJson(vars.RootPath+samples+"profiler_docs_stats.json", &docs)
+	doc := proto.SystemProfile{}
+	err := tutil.LoadBson(vars.RootPath+samples+"profiler_docs_stats.json", &doc)
 	if err != nil {
 		t.Fatalf("cannot load samples: %s", err.Error())
 	}
@@ -155,7 +155,7 @@ func TestStats(t *testing.T) {
 	fp := fingerprinter.NewFingerprinter(fingerprinter.DefaultKeyFilters())
 	s := New(fp)
 
-	err = s.Add(docs[1])
+	err = s.Add(doc)
 	if err != nil {
 		t.Errorf("Error processing doc: %s\n", err.Error())
 	}
@@ -163,10 +163,10 @@ func TestStats(t *testing.T) {
 		ID:             "d7088d6b50551d1f2f5f34b006c0140d",
 		Namespace:      "samples.col1",
 		Operation:      "FIND",
-		Query:          "{\"ns\":\"samples.col1\",\"op\":\"query\",\"query\":{\"find\":\"col1\",\"filter\":{\"s2\":{\"$gte\":\"41991\",\"$lt\":\"33754\"}},\"shardVersion\":[0,\"000000000000000000000000\"]}}\n",
+		Query:          "{\"ns\":\"samples.col1\",\"op\":\"query\",\"query\":{\"find\":\"col1\",\"filter\":{\"s2\":{\"$gte\":\"41991\",\"$lt\":\"33754\"}},\"shardVersion\":[{\"$numberInt\":\"0\"},\"000000000000000000000000\"]}}",
 		Fingerprint:    "FIND col1 s2",
-		FirstSeen:      parseDate("2017-04-10T13:15:53.532-03:00"),
-		LastSeen:       parseDate("2017-04-10T13:15:53.532-03:00"),
+		FirstSeen:      parseDate("2017-04-10T16:15:53.532Z"),
+		LastSeen:       parseDate("2017-04-10T16:15:53.532Z"),
 		TableScan:      false,
 		Count:          1,
 		BlockedTime:    nil,
@@ -175,6 +175,12 @@ func TestStats(t *testing.T) {
 		QueryTime:      []float64{7},
 		ResponseLength: []float64{215},
 		DocsExamined:   []float64{10000},
+		Client:         "127.0.0.1",
+
+		LocksGlobalAcquireCountReadSharedCount:   1,
+		LocksGlobalAcquireCountReadShared:        158,
+		LocksDatabaseAcquireCountReadSharedCount: 1,
+		LocksDatabaseAcquireCountReadShared:      79,
 	}
 
 	want := Queries{
