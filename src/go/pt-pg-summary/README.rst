@@ -6,15 +6,79 @@
 
 ``pt-pg-summary`` collects information about a PostgreSQL cluster.
 
-Usage
-=====
+Synopsis
+========
 
 .. code-block:: bash
 
    pt-pg-summary [OPTIONS]
 
+Description
+===========
+
+``pt-pg-summary`` connects to a PostgreSQL server and prints a report about
+the instance, the databases, replication, WAL, security, vacuum state and
+configuration.
+
+Supported PostgreSQL versions are 14 to 18.
+
+The tool runs on the database host to see the host-side details (local
+instances, executable path, pidfile, configuration files, Transparent Huge
+Pages). Run it as the ``postgres`` operating system user or as ``root``. When
+it runs on another host, or as another user, the sections that need the host
+are shortened or say that they are not readable, and the rest of the report is
+still printed.
+
+Privileges
+----------
+
+The tool works with any role. A superuser gives the complete report. A role
+that is a member of ``pg_monitor`` gives most of it::
+
+  GRANT pg_monitor TO report_user;
+
+``pg_monitor`` includes ``pg_read_all_settings`` and ``pg_read_all_stats``.
+
+Without the privileges the report is still printed, and each line that cannot
+be filled says ``(not readable: needs ...)``:
+
+* ``needs pg_monitor or superuser``: the WAL directory (``pg_ls_waldir()``),
+  details of other users' sessions (``pg_stat_activity``) and settings that
+  are hidden from the role, such as ``config_file``.
+* ``needs superuser``: the ``pg_hba.conf`` rules (``pg_hba_file_rules``) and
+  the kinds of passwords (``pg_authid``). ``pg_monitor`` does not give them.
+* ``needs superuser or EXECUTE on pg_read_file, pg_stat_file and pg_ls_dir``
+  and ``needs superuser or pg_read_server_files``: the configuration files,
+  when the tool cannot read them on the host and reads them through the
+  server. ``pg_monitor`` does not give them. Without superuser, the role needs
+  EXECUTE on ``pg_read_file(text, bigint, bigint)``,
+  ``pg_read_file(text, bigint, bigint, boolean)``,
+  ``pg_stat_file(text, boolean)`` and ``pg_ls_dir(text)``, and also
+  ``pg_read_server_files`` for files outside the data directory.
+
+The tool also connects to every database it summarizes. A database that does
+not accept connections is skipped with a warning, and the Databases section
+lists it as not connected.
+
+Passwords found in the settings and in the configuration files are masked.
+
+Saving and reading samples
+--------------------------
+
+``--save-samples`` writes all the data used for the report to a directory,
+and ``--read-samples`` builds the same report from that directory without a
+connection to the server. Send the directory to somebody else to let them read
+the report without access to your server. The directory must be empty or must
+not exist yet: the tool refuses to write into a directory that already has
+files.
+
+.. code-block:: bash
+
+   pt-pg-summary --save-samples /tmp/samples
+   pt-pg-summary --read-samples /tmp/samples
+
 Options
--------
+=======
 
 ``--config``
   List of Percona Toolkit configuration file(s) separated by a comma without an equal sign. Must be a first flag. Uses default config file locations if not specified.
@@ -33,11 +97,11 @@ Options
 
 ``--databases``
   Summarizes this comma-separated list of databases.
-  
+
   All if not specified.
 
 ``-h``, ``--host``
-  Host or local Unix socket for connection.
+  Host or local Unix socket directory for connection.
 
 ``-W``, ``--password``
   Password to use when connecting.
@@ -49,7 +113,7 @@ Options
 
 ``--sleep``
   Seconds to sleep when gathering status counters.
-  
+
   Sleeps 10 seconds if not provided.
 
 ``-U``, ``--username``
@@ -60,468 +124,363 @@ Options
 
   Enabled by default.
 
-``-l``, ``--log-level``
-  Specifies the log level:
-  ``panic``, ``fatal``, ``error``, ``warn``, ``info``, ``debug``
+``--save-samples``
+  Save the data files used to generate the summary in this directory.
 
-  Default: ``info``.
-
-``--verbose``
-  Show verbose log.
-
-``--debug``
-  Show debug information in the logs.
-
-
-Experimental Options
---------------------
-
-``--list-encrypted-tables``
-  Include a list of the encrypted tables in all databases.
-
-``--ask-pass``
-  Prompt for a password when connecting to PostgreSQL.
-
-``--defaults-file``
-  Only read PostgreSQL options from the given file.
+  The directory must be empty or must not exist. The tool stops with an error
+  if it already has files.
 
 ``--read-samples``
   Create a report from the files found in this directory.
 
-``--save-samples``
-  Save the data files used to generate the summary in this directory.
+  The tool does not connect to a server with this option.
+
+``-l``, ``--log-level``
+  Specifies the log level:
+  ``panic``, ``fatal``, ``error``, ``warn``, ``info``, ``debug``
+
+  Default: ``warn``.
+
+``--verbose``
+  Show verbose log. Same as ``--log-level info``.
+
+``--debug``
+  Show debug information in the logs. Same as ``--log-level debug``.
 
 Output example
 ==============
 
+The report below was made on the primary of a PostgreSQL 18 server with two
+databases and a replica. The host name, paths and time zone are anonymized.
+
 .. code-block:: none
 
-    ##### --- Database Port and Data_Directory --- ####
-    +----------------------+----------------------------------------------------+
-    |         Name         |                      Setting                       |
-    +----------------------+----------------------------------------------------+
-    | data_directory       | /var/lib/postgresql/data                           |
-    +----------------------+----------------------------------------------------+
-
-    ##### --- List of Tablespaces ---- ######
-    +----------------------+----------------------+----------------------------------------------------+
-    |         Name         |         Owner        |               Location                             |
-    +----------------------+----------------------+----------------------------------------------------+
-    | pg_default           | postgres             |                                                    |
-    | pg_global            | postgres             |                                                    |
-    +----------------------+----------------------+----------------------------------------------------+
-
-
-    ##### --- Cluster Information --- ####
-    +------------------------------------------------------------------------------------------------------+
-     Usename        : postgres
-     Time           : 2020-04-21 13:38:22.770077 +0000 UTC
-     Client Address : 172.19.0.1
-     Client Hostname:
-     Version        : PostgreSQL 9.6.17 on x86_64-pc-linux-gnu (Debian 9.6.17-2.pgdg90+1), compiled by
-     Started        : 2020-04-21 13:36:59.909175 +0000 UTC
-     Is Replica     : false
-    +------------------------------------------------------------------------------------------------------+
-
-    ##### --- Databases --- ####
-    +----------------------+------------+
-    |       Dat Name       |    Size    |
-    +----------------------+------------+
-    | postgres             |    7071 kB |
-    | template1            |    6961 kB |
-    | template0            |    6961 kB |
-    +----------------------+------------+
-
-    ##### --- Index Cache Hit Ratios --- ####
-
-    Database: postgres
-    +----------------------+------------+
-    |      Index Name      |    Ratio   |
-    +----------------------+------------+
-    | index hit rate       |      0.00  |
-    +----------------------+------------+
-
-    ##### --- Table Cache Hit Ratios --- ####
-    Database: postgres
-    +----------------------+------------+
-    |      Index Name      |    Ratio   |
-    +----------------------+------------+
-    | cache hit rate       |       0.00 |
-    +----------------------+------------+
-
-    ##### --- List of Wait_events for the entire Cluster - all-databases --- ####
-    No stats available
-
-    ##### --- List of users and client_addr or client_hostname connected to --all-databases --- ####
-    +----------------------+------------+---------+----------------------+---------+
-    |   Wait Event Type    |        Client        |         State        |  Count  |
-    +----------------------+------------+---------+----------------------+---------+
-    | postgres             | 172.19.0.1/32        | active               |       1 |
-    +----------------------+------------+---------+----------------------+---------+
-
-    ##### --- Counters diff after 10 seconds --- ####
-
-    +----------------------+-------------+------------+--------------+-------------+------------+-------------+------------+-------------+------------+------------+-----------+-----------+-----------+------------+
-    | Database             | Numbackends | XactCommit | XactRollback | BlksRead    | BlksHit    | TupReturned | TupFetched | TupInserted | TupUpdated | TupDeleted | Conflicts | TempFiles | TempBytes | Deadlocks  |
-    +----------------------+-------------+------------+--------------+-------------+------------+-------------+------------+-------------+------------+------------+-----------+-----------+-----------+------------+
-    | postgres             |       0     |       0    |       0      |       0     |       0    |       0     |       0    |       0     |       0    |       0    |       0   |       0   |       0   |       0    |
-    | template0            |       0     |       0    |       0      |       0     |       0    |       0     |       0    |       0     |       0    |       0    |       0   |       0   |       0   |       0    |
-    | template1            |       0     |       0    |       0      |       0     |       0    |       0     |       0    |       0     |       0    |       0    |       0   |       0   |       0   |       0    |
-    +----------------------+-------------+------------+--------------+-------------+------------+-------------+------------+-------------+------------+------------+-----------+-----------+-----------+------------+
-
-    ##### --- Table access per database --- ####
-    Database: postgres
-    +----------------------------------------------------+------+--------------------------------+---------+
-    |                       Relname                      | Kind |             Datname            |  Count  |
-    +----------------------------------------------------+------+--------------------------------+---------+
-    | pg_class                                           |   r  | postgres                       |       1 |
-    | pg_stat_database                                   |   v  | postgres                       |       1 |
-    | pg_locks                                           |   v  | postgres                       |       1 |
-    | pg_class_tblspc_relfilenode_index                  |   i  | postgres                       |       1 |
-    | pg_class_relname_nsp_index                         |   i  | postgres                       |       1 |
-    | pg_class_oid_index                                 |   i  | postgres                       |       1 |
-    +----------------------------------------------------+------+--------------------------------+---------+
-
-    ##### --- Instance settings --- ####
-                          Setting                                            Value
-    allow_system_table_mods                       : off
-    application_name                              :
-    archive_command                               : (disabled)
-    archive_mode                                  : off
-    archive_timeout                               : 0
-    array_nulls                                   : on
-    authentication_timeout                        : 60
-    autovacuum                                    : on
-    autovacuum_analyze_scale_factor               : 0.1
-    autovacuum_analyze_threshold                  : 50
-    autovacuum_freeze_max_age                     : 200000000
-    autovacuum_max_workers                        : 3
-    autovacuum_multixact_freeze_max_age           : 400000000
-    autovacuum_naptime                            : 60
-    autovacuum_vacuum_cost_delay                  : 20
-    autovacuum_vacuum_cost_limit                  : -1
-    autovacuum_vacuum_scale_factor                : 0.2
-    autovacuum_vacuum_threshold                   : 50
-    autovacuum_work_mem                           : -1
-    backend_flush_after                           : 0
-    backslash_quote                               : safe_encoding
-    bgwriter_delay                                : 200
-    bgwriter_flush_after                          : 64
-    bgwriter_lru_maxpages                         : 100
-    bgwriter_lru_multiplier                       : 2
-    block_size                                    : 8192
-    bonjour                                       : off
-    bonjour_name                                  :
-    bytea_output                                  : hex
-    check_function_bodies                         : on
-    checkpoint_completion_target                  : 0.5
-    checkpoint_flush_after                        : 32
-    checkpoint_timeout                            : 300
-    checkpoint_warning                            : 30
-    client_encoding                               : UTF8
-    client_min_messages                           : notice
-    cluster_name                                  :
-    commit_delay                                  : 0
-    commit_siblings                               : 5
-    config_file                                   : /var/lib/postgresql/data/postgresql.conf
-    constraint_exclusion                          : partition
-    cpu_index_tuple_cost                          : 0.005
-    cpu_operator_cost                             : 0.0025
-    cpu_tuple_cost                                : 0.01
-    cursor_tuple_fraction                         : 0.1
-    data_checksums                                : off
-    data_directory                                : /var/lib/postgresql/data
-    data_sync_retry                               : off
-    DateStyle                                     : ISO, MDY
-    db_user_namespace                             : off
-    deadlock_timeout                              : 1000
-    debug_assertions                              : off
-    debug_pretty_print                            : on
-    debug_print_parse                             : off
-    debug_print_plan                              : off
-    debug_print_rewritten                         : off
-    default_statistics_target                     : 100
-    default_tablespace                            :
-    default_text_search_config                    : pg_catalog.english
-    default_transaction_deferrable                : off
-    default_transaction_isolation                 : read committed
-    default_transaction_read_only                 : off
-    default_with_oids                             : off
-    dynamic_library_path                          : $libdir
-    dynamic_shared_memory_type                    : posix
-    effective_cache_size                          : 524288
-    effective_io_concurrency                      : 1
-    enable_bitmapscan                             : on
-    enable_hashagg                                : on
-    enable_hashjoin                               : on
-    enable_indexonlyscan                          : on
-    enable_indexscan                              : on
-    enable_material                               : on
-    enable_mergejoin                              : on
-    enable_nestloop                               : on
-    enable_seqscan                                : on
-    enable_sort                                   : on
-    enable_tidscan                                : on
-    escape_string_warning                         : on
-    event_source                                  : PostgreSQL
-    exit_on_error                                 : off
-    external_pid_file                             :
-    extra_float_digits                            : 2
-    force_parallel_mode                           : off
-    from_collapse_limit                           : 8
-    fsync                                         : on
-    full_page_writes                              : on
-    geqo                                          : on
-    geqo_effort                                   : 5
-    geqo_generations                              : 0
-    geqo_pool_size                                : 0
-    geqo_seed                                     : 0
-    geqo_selection_bias                           : 2
-    geqo_threshold                                : 12
-    gin_fuzzy_search_limit                        : 0
-    gin_pending_list_limit                        : 4096
-    hba_file                                      : /var/lib/postgresql/data/pg_hba.conf
-    hot_standby                                   : off
-    hot_standby_feedback                          : off
-    huge_pages                                    : try
-    ident_file                                    : /var/lib/postgresql/data/pg_ident.conf
-    idle_in_transaction_session_timeout           : 0
-    ignore_checksum_failure                       : off
-    ignore_system_indexes                         : off
-    integer_datetimes                             : on
-    IntervalStyle                                 : postgres
-    join_collapse_limit                           : 8
-    krb_caseins_users                             : off
-    krb_server_keyfile                            : FILE:/etc/postgresql-common/krb5.keytab
-    lc_collate                                    : en_US.utf8
-    lc_ctype                                      : en_US.utf8
-    lc_messages                                   : en_US.utf8
-    lc_monetary                                   : en_US.utf8
-    lc_numeric                                    : en_US.utf8
-    lc_time                                       : en_US.utf8
-    listen_addresses                              : *
-    lo_compat_privileges                          : off
-    local_preload_libraries                       :
-    lock_timeout                                  : 0
-    log_autovacuum_min_duration                   : -1
-    log_checkpoints                               : off
-    log_connections                               : off
-    log_destination                               : stderr
-    log_directory                                 : pg_log
-    log_disconnections                            : off
-    log_duration                                  : off
-    log_error_verbosity                           : default
-    log_executor_stats                            : off
-    log_file_mode                                 : 0600
-    log_filename                                  : postgresql-%Y-%m-%d_%H%M%S.log
-    log_hostname                                  : off
-    log_line_prefix                               :
-    log_lock_waits                                : off
-    log_min_duration_statement                    : -1
-    log_min_error_statement                       : error
-    log_min_messages                              : warning
-    log_parser_stats                              : off
-    log_planner_stats                             : off
-    log_replication_commands                      : off
-    log_rotation_age                              : 1440
-    log_rotation_size                             : 10240
-    log_statement                                 : none
-    log_statement_stats                           : off
-    log_temp_files                                : -1
-    log_timezone                                  : Etc/UTC
-    log_truncate_on_rotation                      : off
-    logging_collector                             : off
-    maintenance_work_mem                          : 65536
-    max_connections                               : 100
-    max_files_per_process                         : 1000
-    max_function_args                             : 100
-    max_identifier_length                         : 63
-    max_index_keys                                : 32
-    max_locks_per_transaction                     : 64
-    max_parallel_workers_per_gather               : 0
-    max_pred_locks_per_transaction                : 64
-    max_prepared_transactions                     : 0
-    max_replication_slots                         : 0
-    max_stack_depth                               : 2048
-    max_standby_archive_delay                     : 30000
-    max_standby_streaming_delay                   : 30000
-    max_wal_senders                               : 0
-    max_wal_size                                  : 64
-    max_worker_processes                          : 8
-    min_parallel_relation_size                    : 1024
-    min_wal_size                                  : 5
-    old_snapshot_threshold                        : -1
-    operator_precedence_warning                   : off
-    parallel_setup_cost                           : 1000
-    parallel_tuple_cost                           : 0.1
-    password_encryption                           : on
-    port                                          : 5432
-    post_auth_delay                               : 0
-    pre_auth_delay                                : 0
-    quote_all_identifiers                         : off
-    random_page_cost                              : 4
-    replacement_sort_tuples                       : 150000
-    restart_after_crash                           : on
-    row_security                                  : on
-    search_path                                   : "$user", public
-    segment_size                                  : 131072
-    seq_page_cost                                 : 1
-    server_encoding                               : UTF8
-    server_version                                : 9.6.17
-    server_version_num                            : 90617
-    session_preload_libraries                     :
-    session_replication_role                      : origin
-    shared_buffers                                : 16384
-    shared_preload_libraries                      :
-    sql_inheritance                               : on
-    ssl                                           : off
-    ssl_ca_file                                   :
-    ssl_cert_file                                 : server.crt
-    ssl_ciphers                                   : HIGH:MEDIUM:+3DES:!aNULL
-    ssl_crl_file                                  :
-    ssl_ecdh_curve                                : prime256v1
-    ssl_key_file                                  : server.key
-    ssl_prefer_server_ciphers                     : on
-    standard_conforming_strings                   : on
-    statement_timeout                             : 0
-    stats_temp_directory                          : pg_stat_tmp
-    superuser_reserved_connections                : 3
-    synchronize_seqscans                          : on
-    synchronous_commit                            : on
-    synchronous_standby_names                     :
-    syslog_facility                               : local0
-    syslog_ident                                  : postgres
-    syslog_sequence_numbers                       : on
-    syslog_split_messages                         : on
-    tcp_keepalives_count                          : 9
-    tcp_keepalives_idle                           : 7200
-    tcp_keepalives_interval                       : 75
-    temp_buffers                                  : 1024
-    temp_file_limit                               : -1
-    temp_tablespaces                              :
-    TimeZone                                      : Etc/UTC
-    timezone_abbreviations                        : Default
-    trace_notify                                  : off
-    trace_recovery_messages                       : log
-    trace_sort                                    : off
-    track_activities                              : on
-    track_activity_query_size                     : 1024
-    track_commit_timestamp                        : off
-    track_counts                                  : on
-    track_functions                               : none
-    track_io_timing                               : off
-    transaction_deferrable                        : off
-    transaction_isolation                         : read committed
-    transaction_read_only                         : off
-    transform_null_equals                         : off
-    unix_socket_directories                       : /var/run/postgresql
-    unix_socket_group                             :
-    unix_socket_permissions                       : 0777
-    update_process_title                          : on
-    vacuum_cost_delay                             : 0
-    vacuum_cost_limit                             : 200
-    vacuum_cost_page_dirty                        : 20
-    vacuum_cost_page_hit                          : 1
-    vacuum_cost_page_miss                         : 10
-    vacuum_defer_cleanup_age                      : 0
-    vacuum_freeze_min_age                         : 50000000
-    vacuum_freeze_table_age                       : 150000000
-    vacuum_multixact_freeze_min_age               : 5000000
-    vacuum_multixact_freeze_table_age             : 150000000
-    wal_block_size                                : 8192
-    wal_buffers                                   : 512
-    wal_compression                               : off
-    wal_keep_segments                             : 0
-    wal_level                                     : minimal
-    wal_log_hints                                 : off
-    wal_receiver_status_interval                  : 10
-    wal_receiver_timeout                          : 60000
-    wal_retrieve_retry_interval                   : 5000
-    wal_segment_size                              : 2048
-    wal_sender_timeout                            : 60000
-    wal_sync_method                               : fdatasync
-    wal_writer_delay                              : 200
-    wal_writer_flush_after                        : 128
-    work_mem                                      : 4096
-    xmlbinary                                     : base64
-    xmloption                                     : content
-    zero_damaged_pages                            : off
-
-    ##### --- Processes start up command --- ####
-    No postgres process found
+    # Percona Toolkit PostgreSQL Summary Report ##################
+                  System time | 2026-12-21 14:25:39 UTC (local TZ: UTC +0000)
+    # Instances ##################################################
+      Port  Data Directory          Socket Dir                 PID
+     =====  ======================  ====================  ========
+     54180  /var/lib/pgsql/18/data  /var/run/postgresql    338013 *
+    # PostgreSQL Executable ######################################
+           Path to executable | /usr/bin/postgres
+                      Version | 18.3
+    # Report On Port 54180 #######################################
+                         User | postgres (socket /var/run/postgresql)
+                         Time | 2026-12-21 14:25:39 (UTC)
+                     Hostname | db1.example.com
+                      Version | PostgreSQL 18.3
+                     Built On | x86_64-redhat-linux-gnu, gcc (GCC) 16.2.1 20260819 (Red Hat 16.2.1-2)
+                      Started | 2026-12-21 14:25 (up 0+00:00:35)
+                    Databases | 6
+                      Datadir | /var/lib/pgsql/18/data
+                    Processes | 0 connected, 0 active
+                  Replication | Is not a replica, has 1 replicas connected
+                      Pidfile | /var/lib/pgsql/18/data/postmaster.pid (exists)
+    # Replica Hosts ##############################################
+     Application  Client Address  State      Sync   Replay Lag (bytes)  Replay Lag (time)  Write Lag (time)  Flush Lag (time)
+     ===========  ==============  =========  =====  ==================  =================  ================  ================
+     walreceiver  -               streaming  async                   0  00:00:00.000752    00:00:00.000248   00:00:00.00025
+    # Connected clients ##########################################
+    # Wait events ################################################
+     Wait Event Type  Wait Event           Count
+     ===============  ===================  =====
+     Activity         IoWorkerMain             3
+     Activity         AutovacuumMain           1
+     Activity         BgwriterMain             1
+     Activity         CheckpointerMain         1
+     Activity         LogicalLauncherMain      1
+     Activity         WalSenderMain            1
+     Activity         WalWriterMain            1
+    # Counters diff after 10 seconds #############################
+     Database   Numbackends  XactCommit  XactRollback  BlksRead  BlksHit  TupReturned  TupFetched  TupInserted  TupUpdated  TupDeleted  Conflicts  TempFiles  TempBytes  Deadlocks
+     =========  ===========  ==========  ============  ========  =======  ===========  ==========  ===========  ==========  ==========  =========  =========  =========  =========
+     (shared)             0           0             0         0      145          140          36            0           0           0          0          0          0          0
+     app1                 0           9             0         0     7261        15538        3814            0           0           0          0          0          0          0
+     app2                 0           9             0         0     5560        14384        3004            0           0           0          0          0          0          0
+     noconn               0           0             1         0        0            0           0            0           0           0          0          0          0          0
+     postgres             1          29             0         0     4961         6917        3375            0           0           0          0          0          0          0
+     template1            0          28             0       341     4973         3433        2480            6         166           6          0          0          0          0
+    # Databases ##################################################
+     Name          Size  Age  Encoding  Collation    Connections
+     =========  =======  ===  ========  ===========  ===========
+     app1         15 MB   74  UTF8      en_US.UTF-8            0
+     app2       7998 kB   74  UTF8      en_US.UTF-8            0
+     noconn     7910 kB   74  UTF8      en_US.UTF-8            0
+     postgres   7910 kB   74  UTF8      en_US.UTF-8            1
+     template0  7753 kB   74  UTF8      en_US.UTF-8            0
+     template1  7753 kB   74  UTF8      en_US.UTF-8            0
+    noconn: not connected: connections not allowed
+    # Tablespaces ################################################
+     Name        Owner     Location    Size
+     ==========  ========  ========  ======
+     pg_default  postgres  -          53 MB
+     pg_global   postgres  -         548 kB
+    # Extensions #################################################
+    (no extensions besides plpgsql)
+    # Noteworthy Technologies ####################################
+        Prepared transactions | No
+             Temporary tables | No
+                LISTEN/NOTIFY | No
+           Partitioned tables | Yes (1)
+               Foreign tables | No
+                 Publications | No
+                Subscriptions | No
+    # Key Features ###############################################
+               Data checksums | on
+                          JIT | on
+                    io_method | worker
+    Logical replication slots | 0
+                      Pub/Sub | 0 publications, 0 subscriptions
+    # Security ###################################################
+                        Users | 2 login roles, 1 superuser, 1 w/o pw, 0 md5 pw, 1 scram pw
+          password_encryption | scram-sha-256
+                          SSL | off
+                     hba_file | 6 rules (trust)
+    # Encryption #################################################
+    pg_tde not installed
+    # WAL ########################################################
+                    WAL files | 3
+                   Total Size | 48 MB
+                    wal_level | replica
+                 archive_mode | off
+                     Archiver | 0 archived, 0 failed
+           synchronous_commit | on
+                summarize_wal | off
+              max_wal_senders | 10
+    # HA #########################################################
+    None detected
+    # Vacuum #####################################################
+                   autovacuum | on
+       autovacuum_max_workers | 3
+           autovacuum_naptime | 1min
+    autovacuum_vacuum_scale_factor | 0.2
+    autovacuum_freeze_max_age | 200000000
+     Database  Table                                               XID Age  % of Freeze Max  Last Vacuum  Last Analyze
+     ========  ==================================================  =======  ===============  ===========  ================
+     app1      information_schema.sql_features                          74             0.0%  -            2026-12-21 14:18
+     app1      information_schema.sql_features (TOAST)                  74             0.0%  -            -
+     app1      information_schema.sql_implementation_info               74             0.0%  -            2026-12-21 14:18
+     app1      information_schema.sql_implementation_info (TOAST)       74             0.0%  -            -
+     app1      information_schema.sql_parts                             74             0.0%  -            2026-12-21 14:18
+     app1      information_schema.sql_parts (TOAST)                     74             0.0%  -            -
+     app1      information_schema.sql_sizing                            74             0.0%  -            2026-12-21 14:18
+     app1      information_schema.sql_sizing (TOAST)                    74             0.0%  -            -
+     app1      pg_catalog.pg_aggregate                                  74             0.0%  -            2026-12-21 14:18
+     app1      pg_catalog.pg_aggregate (TOAST)                          74             0.0%  -            -
+    # Top 10 biggest tables ######################################
+     Database  Table                        Size   Live  Dead      Est. Bloat  Last Vacuum       Last Analyze
+     ========  ========================  =======  =====  ====  ==============  ================  ================
+     app1      public.big_events         6424 kB  20000     0    48 kB (0.8%)  2026-12-21 14:25  2026-12-21 14:25
+     app1      public.measurements_2025   152 kB   2655     0  0 bytes (0.0%)  2026-12-21 14:25  2026-12-21 14:25
+     app1      public.customers           136 kB   1000     0  0 bytes (0.0%)  -                 2026-12-21 14:25
+     app1      public.measurements_2026   136 kB   2345     0  0 bytes (0.0%)  2026-12-21 14:25  2026-12-21 14:25
+     app2      public.notes                32 kB    100     0               -  -                 -
+     app1      public.measurements       0 bytes      0     0               -  -                 2026-12-21 14:18
+    # TOAST ######################################################
+    (no TOAST data)
+    # Lock summary ###############################################
+    (no locks)
+    # Noteworthy Variables #######################################
+              max_connections | 100
+               shared_buffers | 128MB
+         effective_cache_size | 4GB
+                     work_mem | 4MB
+         maintenance_work_mem | 64MB
+                  wal_buffers | 4MB
+                 max_wal_size | 1GB
+                 min_wal_size | 80MB
+           checkpoint_timeout | 5min
+    checkpoint_completion_target | 0.9
+             random_page_cost | 4
+     effective_io_concurrency | 16
+         max_worker_processes | 8
+         max_parallel_workers | 8
+    max_parallel_workers_per_gather | 2
+                   autovacuum | on
+       autovacuum_max_workers | 3
+    default_statistics_target | 100
+     shared_preload_libraries |
+    log_min_duration_statement | -1
+              track_io_timing | on
+      autovacuum_worker_slots | 16
+    default_text_search_config | pg_catalog.english
+    dynamic_shared_memory_type | posix
+                  lc_messages | en_US.UTF-8
+                  lc_monetary | en_US.UTF-8
+                   lc_numeric | en_US.UTF-8
+                      lc_time | en_US.UTF-8
+             listen_addresses | localhost
+                 log_filename | postgresql-%a.log
+             log_rotation_age | 1d
+                 log_timezone | UTC
+     log_truncate_on_rotation | on
+            logging_collector | on
+              max_wal_senders | 10
+                         port | 54180
+                  ssl_ciphers | PROFILE=SYSTEM
+                     TimeZone | UTC
+      unix_socket_directories | /var/run/postgresql
+                    wal_level | replica
+    # Configuration File #########################################
+                  Config File | /var/lib/pgsql/18/data/postgresql.conf
+    max_connections = 100
+    ssl_ciphers = 'PROFILE=SYSTEM'
+    shared_buffers = 128MB
+    dynamic_shared_memory_type = posix
+    max_wal_size = 1GB
+    min_wal_size = 80MB
+    logging_collector = on
+    log_filename = 'postgresql-%a.log'
+    log_rotation_age = 1d
+    log_truncate_on_rotation = on
+    log_timezone = 'UTC'
+    autovacuum_worker_slots = 16
+    datestyle = 'iso, mdy'
+    timezone = 'UTC'
+    lc_messages = 'en_US.UTF-8'
+    lc_monetary = 'en_US.UTF-8'
+    lc_numeric = 'en_US.UTF-8'
+    lc_time = 'en_US.UTF-8'
+    default_text_search_config = 'pg_catalog.english'
+    wal_level = replica
+    track_io_timing = on
+    max_wal_senders = 10
+    shared_preload_libraries = ''
+                  Config File | /var/lib/pgsql/18/data/postgresql.auto.conf
+                 Command line | listen_addresses = localhost
+                 Command line | port = 54180
+                 Command line | unix_socket_directories = /var/run/postgresql
+    # Memory management ##########################################
+               shared_buffers | 128MB
+           Shared memory size | 150MB
+                   huge_pages | try
+            huge_pages_status | off
+       Transparent Huge Pages | madvise
+    # The End ####################################################
 
 Sections
---------
+========
 
-Output is separated into the following sections:
+The report has these sections, in this order. A section with nothing to show
+prints only its title, or a short note such as ``(no locks)``. Only Replica Hosts
+is left out when the server has no replicas.
 
-* **AllDatabases**
+* **Instances**
 
-  Selects ``datname`` from ``pg_database`` where ``datistemplate`` is false.
+  The PostgreSQL instances running on the host, with port, data directory,
+  socket directory and PID. The instance that is reported is marked with ``*``.
 
-* **ClusterInfo**
-    
-  Selects cluster information from ``pg_stat_activity``.
+* **PostgreSQL Executable**
 
-* **ConnectedClients**
-    
-  Counts the connected clients by selecting from ``pg_stat_activity``.
+  Path and version of the ``postgres`` binary.
 
-* **Connections**
-    
-  Selects ``state`` from ``pg_stat_activity`` and counts them.
+* **Report On Port**
 
-* **Counters**
-    
-  Selects various counter values from ``pg_stat_database``.
+  User and endpoint of the connection, time, host name, version, build,
+  start time and uptime, number of databases, data directory, connected and
+  active sessions, replication role and pidfile. A replica shows the server it
+  replicates from and the status of the WAL receiver.
 
-* **DatabaseWaitEvents**
-    
-  Shows database wait events from ``pg_locks``, ``pg_stat_database``, ``pg_class``, and ``pg_stat_activity``.
+* **Replica Hosts**
+
+  The connected replicas with state, sync mode and the write, flush and replay
+  lag, in bytes and time. Shown only when the server has replicas.
+
+* **Connected clients**
+
+  Sessions by user, database, client address and state.
+
+* **Wait events**
+
+  Every session that has a wait event, counted by wait event type and wait
+  event, whatever its state. This includes idle client sessions waiting in
+  ``ClientRead`` and background processes such as the checkpointer. Active
+  sessions without a wait event are counted as ``(on CPU)``. A second table
+  splits the counts by database; it leaves out the background processes that
+  have no database. The tool's own session is not counted.
+
+* **Counters diff after N seconds**
+
+  The change of the ``pg_stat_database`` counters between two snapshots taken
+  at least ``--sleep`` seconds apart. N is the measured time between the
+  snapshots, which is longer than ``--sleep`` when collecting the rest of the
+  report takes longer. Databases without changes are left out.
 
 * **Databases**
-    
-  Shows the name and size of databases from ``pg_stat_database``.
 
-* **GlobalWaitEvents**
-    
-  Shows global wait evens from ``pg_stat_activity``.
-
-* **IndexCacheHitRatio**
-    
-  Shows index hit ratios from ``pg_statio_user_indexes``.
-
-* **PortAndDatadir**
-    
-  Shows port and data directory name from ``pg_settings``.
-
-* **ServerVersion**
-    
-  Shows the value of ``server_version_num``.
-
-* **Setting**
-    
-  Selects ``name`` and ``setting`` from ``pg_settings``.
-
-* **ReplicaHosts10**
-    
-  Selects information for PostgreSQL version 10.
-
-* **ReplicaHosts96**
-    
-  Selects information for PostgreSQL version 9.6.
-
-* **TableAccess**
-    
-  Shows table access information by selecting from ``pg_locks``, ``pg_stat_database`` and ``pg_class``.
-
-* **TableCacheHitRatio**
-    
-  Shows table cache hit ratio information from ``pg_statio_user_tables``.
+  Size, age of the oldest transaction ID, encoding, collation and connections.
 
 * **Tablespaces**
-    
-  Show owner and location from ``pg_catalog.pg_tablespace``.
+
+  Owner, location and size.
+
+* **Extensions**
+
+  Installed extensions in each database, their version and the available
+  version.
+
+* **Noteworthy Technologies**
+
+  Prepared transactions, temporary tables, ``LISTEN``/``NOTIFY`` channels,
+  partitioned tables, foreign tables, publications and subscriptions.
+
+* **Key Features**
+
+  Data checksums, JIT, ``io_method`` (PostgreSQL 18), logical replication slots,
+  publications and subscriptions.
+
+* **Security**
+
+  Login roles and the kinds of passwords, ``password_encryption``, SSL and the
+  number of ``pg_hba.conf`` rules with their methods.
+
+* **Encryption**
+
+  Whether ``pg_tde`` is installed and which databases use it.
+
+* **WAL**
+
+  WAL files and size, ``wal_level``, archiving, ``synchronous_commit``,
+  ``summarize_wal`` (PostgreSQL 17 and later), ``max_wal_senders`` and the
+  replication slots.
+
+* **HA**
+
+  Patroni or repmgr, when detected: members, roles, state and lag. ``None
+  detected`` otherwise.
+
+* **Vacuum**
+
+  Autovacuum settings and the tables closest to transaction ID wraparound.
+
+* **Top 10 biggest tables**
+
+  Size, live and dead tuples, estimated bloat and last vacuum and analyze of
+  the biggest tables of all the summarized databases.
+
+* **TOAST**
+
+  The biggest TOAST relations and their share of the table.
+
+* **Lock summary**
+
+  Locks by mode and whether they are granted.
+
+* **Noteworthy Variables**
+
+  A list of the settings that matter most, and every setting that does not have
+  its default value.
+
+* **Configuration File**
+
+  The configuration files without comments and blank lines, and the settings
+  given on the command line.
+
+* **Memory management**
+
+  ``shared_buffers``, shared memory size (PostgreSQL 15 and later),
+  ``huge_pages``, ``huge_pages_status`` (PostgreSQL 17 and later) and
+  Transparent Huge Pages.
 
 Authors
 =======
