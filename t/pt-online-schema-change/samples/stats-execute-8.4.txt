@@ -1,4 +1,4 @@
-No replicas found.  See --recursion-method if host h=127.1,P=12345 has replicas.
+Ignoring all replicas because --recursion-method=none was specified.
 Not checking replica lag because no replicas were found and --check-replica-lag was not specified.
 Operation, tries, wait:
   analyze_table, 10, 1
