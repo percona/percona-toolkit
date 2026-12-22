@@ -19,15 +19,15 @@ import (
 	"sort"
 	"strings"
 
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 type collectionIndex struct {
-	Name      string      `bson:"name"`
-	Namespace string      `bson:"ns"`
-	V         int         `bson:"v"`
-	Key       primitive.D `bson:"key"`
+	Name      string `bson:"name"`
+	Namespace string `bson:"ns"`
+	V         int    `bson:"v"`
+	Key       bson.D `bson:"key"`
 }
 
 func (di collectionIndex) ComparableKey() string {
@@ -38,7 +38,7 @@ func (di collectionIndex) ComparableKey() string {
 	return str
 }
 
-func sign(elem primitive.E) string {
+func sign(elem bson.E) string {
 	sign := "+"
 	switch elem.Value.(type) {
 	case int32: // internal MongoDB indexes like _id_ or lastUsed have the sign field as int32.
@@ -54,7 +54,7 @@ func sign(elem primitive.E) string {
 }
 
 // IndexKey holds the list of fields that are part of an index, along with the field order.
-type IndexKey []primitive.E
+type IndexKey []bson.E
 
 // String returns the index fields as a string. The + sign means ascending on this field
 // and a - sign indicates a descending order for that field.
@@ -101,9 +101,9 @@ func FindDuplicated(ctx context.Context, client *mongo.Client, database, collect
 				idx := Duplicate{
 					Namespace:     database + "." + collection,
 					Name:          results[i].Name,
-					Key:           make([]primitive.E, len(results[i].Key)),
+					Key:           make([]bson.E, len(results[i].Key)),
 					ContainerName: results[j].Name,
-					ContainerKey:  make([]primitive.E, len(results[j].Key)),
+					ContainerKey:  make([]bson.E, len(results[j].Key)),
 				}
 				copy(idx.Key, results[i].Key)
 				copy(idx.ContainerKey, results[j].Key)

@@ -103,6 +103,6 @@ func TestGetHostInfoUnreachable(t *testing.T) {
 	hi, err := getHostInfo(ctx, client, snap)
 	assert.Nil(t, hi)
 	require.Error(t, err)
-	assert.True(t, strings.HasPrefix(err.Error(), "GetHostInfo.hostInfo: server selection error: server selection timeout"),
+	assert.True(t, strings.HasPrefix(err.Error(), "GetHostInfo.hostInfo: server selection error:"),
 		err.Error())
 }

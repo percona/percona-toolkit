@@ -25,12 +25,12 @@ import (
 	"time"
 
 	log "github.com/sirupsen/logrus"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
-	"go.mongodb.org/mongo-driver/x/mongo/driver"
-	"go.mongodb.org/mongo-driver/x/mongo/driver/auth"
-	"go.mongodb.org/mongo-driver/x/mongo/driver/topology"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/auth"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/topology"
 
 	"github.com/percona/percona-toolkit/src/go/mongolib/proto"
 	"github.com/percona/percona-toolkit/src/go/mongolib/util"
@@ -466,9 +466,6 @@ func (r reader) read(ctx context.Context, m Member, row *proto.OplogInfo) ([]Mem
 			return nil, err
 		}
 
-		if err := c.Connect(ctx); err != nil {
-			return nil, err
-		}
 		defer func() { _ = c.Disconnect(ctx) }()
 
 		if err := c.Ping(ctx, nil); err != nil {
@@ -568,12 +565,7 @@ func collStats(ctx context.Context, coll *mongo.Collection) (bson.Raw, error) {
 		{{Key: "$project", Value: bson.D{{Key: "storageStats.size", Value: 1}, {Key: "storageStats.maxSize", Value: 1}}}},
 	}
 
-	opts := options.Aggregate()
-	if d, ok := maxTime(ctx); ok {
-		opts.SetMaxTime(d)
-	}
-
-	cur, err := coll.Aggregate(ctx, pipeline, opts)
+	cur, err := coll.Aggregate(ctx, pipeline)
 	if err != nil {
 		return nil, err
 	}
@@ -594,9 +586,6 @@ func entryTime(ctx context.Context, coll *mongo.Collection, order int) (time.Tim
 	opts := options.FindOne().
 		SetSort(bson.D{{Key: "$natural", Value: order}}).
 		SetProjection(bson.D{{Key: "ts", Value: 1}})
-	if d, ok := maxTime(ctx); ok {
-		opts.SetMaxTime(d)
-	}
 
 	raw, err := coll.FindOne(ctx, bson.D{}, opts).Raw()
 	if err != nil {
@@ -703,7 +692,7 @@ func answered(err error) bool {
 	var ce mongo.CommandError
 
 	return errors.Is(err, mongo.ErrNoDocuments) || errors.Is(err, errNoCollStats) || errors.Is(err, errNoTimestamp) ||
-		(errors.As(err, &ce) && !mongo.IsTimeout(err))
+		(errors.As(err, &ce) && !mongo.IsTimeout(err) && !isAuthError(err))
 }
 
 func errorCode(err error) int32 {
@@ -727,15 +716,6 @@ func runCommand(ctx context.Context, client *mongo.Client, name string) (bson.Ra
 	}
 
 	return append(bson.Raw(nil), raw...), nil
-}
-
-func maxTime(ctx context.Context) (time.Duration, bool) {
-	deadline, ok := ctx.Deadline()
-	if !ok {
-		return 0, false
-	}
-
-	return max(time.Until(deadline), time.Millisecond), true
 }
 
 func running(hours float64) string {

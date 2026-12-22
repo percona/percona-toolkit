@@ -22,7 +22,7 @@ import (
 	tu "github.com/percona/percona-toolkit/src/go/internal/testutils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 func TestGetHostnames(t *testing.T) {
@@ -168,13 +168,9 @@ func TestGetShardedHosts(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			clientOptions := tu.TestClientOptions(test.port)
 
-			client, err := mongo.NewClient(clientOptions)
+			client, err := mongo.Connect(clientOptions)
 			if err != nil {
 				t.Errorf("Cannot get a new client for host at port %s: %s", test.port, err)
-			}
-
-			if err := client.Connect(ctx); err != nil {
-				t.Errorf("Cannot connect to host at port %s: %s", test.port, err)
 			}
 
 			rsm, err := GetShardedHosts(ctx, client)

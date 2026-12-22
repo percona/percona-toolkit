@@ -22,9 +22,8 @@ import (
 
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 type security struct {
@@ -221,12 +220,12 @@ func bindIPWarnings(bindIP string, authEnabled bool, hostIP string) []string {
 }
 
 func getUserRolesCount(ctx context.Context, client *mongo.Client) (int64, int64, error) {
-	users, err := client.Database("admin").Collection("system.users").CountDocuments(ctx, primitive.M{})
+	users, err := client.Database("admin").Collection("system.users").CountDocuments(ctx, bson.M{})
 	if err != nil {
 		return 0, 0, errors.Wrap(err, "cannot get users count")
 	}
 
-	roles, err := client.Database("admin").Collection("system.roles").CountDocuments(ctx, primitive.M{})
+	roles, err := client.Database("admin").Collection("system.roles").CountDocuments(ctx, bson.M{})
 	if err != nil {
 		return 0, 0, errors.Wrap(err, "cannot get roles count")
 	}

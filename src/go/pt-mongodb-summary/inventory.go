@@ -21,15 +21,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 const (
@@ -158,19 +157,9 @@ func (s mongoInventorySource) collections(ctx context.Context, db string) ([]col
 }
 
 func (s mongoInventorySource) indexStats(ctx context.Context, db, coll string) ([]indexStat, error) {
-	opts := options.Aggregate()
-	if deadline, ok := ctx.Deadline(); ok {
-		left := time.Until(deadline)
-		if left <= 0 {
-			return nil, context.DeadlineExceeded
-		}
-
-		opts.SetMaxTime(left)
-	}
-
 	pipeline := mongo.Pipeline{{{Key: "$indexStats", Value: bson.D{}}}}
 
-	cur, err := s.client.Database(db).Collection(coll).Aggregate(ctx, pipeline, opts)
+	cur, err := s.client.Database(db).Collection(coll).Aggregate(ctx, pipeline)
 	if err != nil {
 		return nil, err
 	}

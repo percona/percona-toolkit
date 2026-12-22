@@ -42,34 +42,6 @@ func TestMongosQueryExpiredContext(t *testing.T) {
 	assert.Equal(t, "timed out", reason)
 }
 
-func TestFindOptionsMaxTime(t *testing.T) {
-	t.Run("deadline", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-
-		opts, err := findOptions(ctx)
-		require.NoError(t, err)
-		require.NotNil(t, opts.MaxTime)
-		assert.Positive(t, *opts.MaxTime)
-		assert.LessOrEqual(t, *opts.MaxTime, 3*time.Second)
-	})
-
-	t.Run("no deadline", func(t *testing.T) {
-		opts, err := findOptions(context.Background())
-		require.NoError(t, err)
-		assert.Nil(t, opts.MaxTime)
-	})
-
-	t.Run("expired budget", func(t *testing.T) {
-		ctx, cancel := (&budget{deadline: time.Now().Add(-time.Second)}).ctx(context.Background(), nodeCallTimeout)
-		defer cancel()
-
-		opts, err := findOptions(ctx)
-		require.ErrorIs(t, err, context.DeadlineExceeded)
-		assert.Nil(t, opts)
-	})
-}
-
 func TestFormatMongos(t *testing.T) {
 	ping := time.Date(2026, 11, 3, 21, 21, 22, 0, time.UTC)
 	ci := &collectedInfo{MongosInfo: &mongosInfo{Instances: []mongosInstance{

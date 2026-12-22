@@ -31,10 +31,10 @@ import (
 	"github.com/alecthomas/kong"
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
-	"go.mongodb.org/mongo-driver/x/mongo/driver/connstring"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/connstring"
 	"golang.org/x/term"
 
 	"github.com/percona/percona-toolkit/src/go/lib/config"
@@ -217,15 +217,10 @@ func main() {
 		os.Exit(cannotGetClientOptions)
 	}
 
-	client, err := mongo.NewClient(clientOptions)
+	client, err := mongo.Connect(clientOptions)
 	if err != nil {
 		log.Errorf("Cannot get a MongoDB client: %s", err)
 
-		os.Exit(cannotConnectToMongoDB)
-	}
-
-	if err := client.Connect(ctx); err != nil {
-		log.Errorf("Cannot connect to MongoDB: %s", err)
 		os.Exit(cannotConnectToMongoDB)
 	}
 
@@ -412,7 +407,7 @@ func formatResults(ci *collectedInfo, format string) ([]byte, error) {
 func getClusterwideInfo(ctx context.Context, client *mongo.Client) (*clusterwideInfo, error) {
 	var databases databases
 
-	err := client.Database("admin").RunCommand(ctx, primitive.M{"listDatabases": 1}).Decode(&databases)
+	err := client.Database("admin").RunCommand(ctx, bson.M{"listDatabases": 1}).Decode(&databases)
 	if err != nil {
 		return nil, errors.Wrap(err, "getClusterwideInfo.listDatabases ")
 	}
@@ -422,7 +417,7 @@ func getClusterwideInfo(ctx context.Context, client *mongo.Client) (*clusterwide
 	}
 
 	for _, db := range databases.Databases {
-		cursor, err := client.Database(db.Name).ListCollections(ctx, primitive.M{})
+		cursor, err := client.Database(db.Name).ListCollections(ctx, bson.M{})
 		if err != nil {
 			continue
 		}
@@ -434,7 +429,7 @@ func getClusterwideInfo(ctx context.Context, client *mongo.Client) (*clusterwide
 			}
 
 			var collStats proto.CollStats
-			err := client.Database(db.Name).RunCommand(ctx, primitive.M{"collStats": c.Name}).Decode(&collStats)
+			err := client.Database(db.Name).RunCommand(ctx, bson.M{"collStats": c.Name}).Decode(&collStats)
 			if err != nil {
 				return nil, errors.Wrapf(err, "cannot get info for collection %s.%s", db.Name, c.Name)
 			}
@@ -511,10 +506,10 @@ func GetBalancerStats(ctx context.Context, client *mongo.Client) (*proto.Balance
 func GetShardingChangelogStatus(ctx context.Context, client *mongo.Client) (*proto.ShardingChangelogStats, error) {
 	qresults := []proto.ShardingChangelogSummary{}
 	coll := client.Database("config").Collection("changelog")
-	match := primitive.M{"time": primitive.M{"$gt": time.Now().Add(-240 * time.Hour)}}
-	group := primitive.M{"_id": primitive.M{"event": "$what", "note": "$details.note"}, "count": primitive.M{"$sum": 1}}
+	match := bson.M{"time": bson.M{"$gt": time.Now().Add(-240 * time.Hour)}}
+	group := bson.M{"_id": bson.M{"event": "$what", "note": "$details.note"}, "count": bson.M{"$sum": 1}}
 
-	cursor, err := coll.Aggregate(ctx, []primitive.M{{"$match": match}, {"$group": group}})
+	cursor, err := coll.Aggregate(ctx, []bson.M{{"$match": match}, {"$group": group}})
 	if err != nil {
 		return nil, errors.Wrap(err, "GetShardingChangelogStatus.changelog.find")
 	}
@@ -538,10 +533,10 @@ func getChunksCount(ctx context.Context, client *mongo.Client) ([]proto.ChunksBy
 	var result []proto.ChunksByCollection
 
 	c := client.Database("config").Collection("chunks")
-	query := primitive.M{"$group": primitive.M{"_id": "$ns", "count": primitive.M{"$sum": 1}}}
+	query := bson.M{"$group": bson.M{"_id": "$ns", "count": bson.M{"$sum": 1}}}
 
 	// db.getSiblingDB('config').chunks.aggregate({$group:{_id:"$ns",count:{$sum:1}}})
-	cursor, err := c.Aggregate(ctx, []primitive.M{query})
+	cursor, err := c.Aggregate(ctx, []bson.M{query})
 	if err != nil {
 		return nil, err
 	}

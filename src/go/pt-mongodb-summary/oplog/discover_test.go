@@ -24,10 +24,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
-	"go.mongodb.org/mongo-driver/x/mongo/driver"
-	"go.mongodb.org/mongo-driver/x/mongo/driver/topology"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/topology"
 
 	"github.com/percona/percona-toolkit/src/go/mongolib/proto"
 )
@@ -308,4 +308,11 @@ func TestWalkAuthFailureConcurrent(t *testing.T) {
 		assert.Contains(t, r.Error, "authentication failed", r.Hostname)
 	}
 	assert.Empty(t, (&walker{read: f.read}).walk(context.Background(), nil, 4))
+}
+
+func TestAnswered(t *testing.T) {
+	authFailed := fmt.Errorf("auth error: %w", driver.Error{Code: 18, Name: "AuthenticationFailed"})
+
+	assert.True(t, answered(mongo.CommandError{Code: 13, Name: "Unauthorized"}))
+	assert.False(t, answered(mongo.CommandError{Code: 18, Name: "AuthenticationFailed", Wrapped: authFailed}))
 }

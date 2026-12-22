@@ -18,11 +18,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AlekSi/pointer"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 type wtCache struct {
@@ -157,7 +156,7 @@ func TestBuildWiredTiger(t *testing.T) {
 		CacheFreePct:            25,
 		CacheDirtyBytes:         300 << 20,
 		CacheDirtyPct:           300.0 / 8192 * 100,
-		CacheUpdatesBytes:       pointer.ToInt64(100 << 20),
+		CacheUpdatesBytes:       invPtr(100 << 20),
 		CacheUpdatesPct:         100.0 / 8192 * 100,
 		Window:                  2 * time.Second,
 		PagesReadIntoCache:      wtCounter{Total: 100, PerSec: 1500},
@@ -272,7 +271,7 @@ func TestBuildWiredTigerDoubles(t *testing.T) {
 	assert.Equal(t, int64(8<<30), wt.CacheMaxBytes)
 	assert.Equal(t, int64(6<<30), wt.CacheUsedBytes)
 	assert.Equal(t, int64(300<<20), wt.CacheDirtyBytes)
-	assert.Equal(t, pointer.ToInt64(100<<20), wt.CacheUpdatesBytes)
+	assert.Equal(t, invPtr(100<<20), wt.CacheUpdatesBytes)
 	assert.Equal(t, wtCounter{Total: 1000, PerSec: 50 << 20}, wt.BytesReadIntoCache)
 	assert.Equal(t, wtCounter{Total: 1000, PerSec: 35200}, wt.AppThreadCacheWaitUsecs)
 }
@@ -371,7 +370,7 @@ func TestBuildMemoryShapes(t *testing.T) {
 
 	m := buildMemory(tcmallocStatus(t, mem, gperf))
 	require.NotNil(t, m)
-	assert.Equal(t, pointer.ToInt64(12), m.ResidentMB)
+	assert.Equal(t, invPtr(12), m.ResidentMB)
 	assert.Equal(t, &tcmallocInfo{
 		AllocatedBytes:    900,
 		HeapSizeBytes:     1200,
@@ -389,7 +388,7 @@ func TestBuildMemoryShapes(t *testing.T) {
 
 	m = buildMemory(tcmallocStatus(t, mem, nil))
 	require.NotNil(t, m)
-	assert.Equal(t, pointer.ToInt64(12), m.ResidentMB)
+	assert.Equal(t, invPtr(12), m.ResidentMB)
 	assert.Nil(t, m.TCMalloc)
 
 	noAllocated := bson.D{{Key: "generic", Value: bson.D{{Key: "heap_size", Value: int64(1200)}}}}
@@ -485,7 +484,7 @@ func TestFormatRunningOpsPartialAndGauges(t *testing.T) {
 		"  TCMalloc Released to OS | 0.00 bytes",
 	}, sectionBodyLines(text, "Memory"))
 
-	ci = &collectedInfo{Memory: &memoryInfo{ResidentMB: pointer.ToInt64(2048)}}
+	ci = &collectedInfo{Memory: &memoryInfo{ResidentMB: invPtr(2048)}}
 	out, err = formatResults(ci, "text")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"       Resident Set (RSS) | 2.00 GB"}, sectionBodyLines(string(out), "Memory"))

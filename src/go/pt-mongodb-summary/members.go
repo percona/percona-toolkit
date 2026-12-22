@@ -23,8 +23,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/percona/percona-toolkit/src/go/mongolib/proto"
 	"github.com/percona/percona-toolkit/src/go/mongolib/util"
@@ -130,7 +130,9 @@ func instancesOptions(co *options.ClientOptions) *options.ClientOptions {
 		timeout = *co.ServerSelectionTimeout
 	}
 
-	return options.MergeClientOptions(co).SetServerSelectionTimeout(timeout)
+	copied := *co
+
+	return copied.SetServerSelectionTimeout(timeout)
 }
 
 func selfState(members []oplog.Member) string {

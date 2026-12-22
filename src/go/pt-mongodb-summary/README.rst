@@ -26,6 +26,8 @@ Balancer) and the oplog of every replica set, and against a **mongod**
 for the details of that node (WiredTiger, startup warnings, its own startup
 options).
 
+.. note:: Requires MongoDB 4.4 or later.
+
 Required privileges
 -------------------
 
