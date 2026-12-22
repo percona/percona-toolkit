@@ -80,7 +80,7 @@ func TestSingleFingerprint(t *testing.T) {
 func TestFingerprints(t *testing.T) {
 	t.Parallel()
 
-	dir := filepath.Join(vars.RootPath, "/src/go/tests/doc/profiles")
+	dir := filepath.Join(vars.RootPath, "/src/go/tests/doc/out")
 	dirExpect := filepath.Join(vars.RootPath, "/src/go/tests/expect/fingerprints/")
 	files, err := ioutil.ReadDir(dir)
 	if err != nil {

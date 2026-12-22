@@ -1,0 +1,48 @@
+[
+  {
+    "ID": "e8a3f05a4bd3f0bfa7d38eb2372258b1",
+    "Namespace": "test.coll",
+    "Operation": "FINDANDMODIFY",
+    "Query": "{\"ns\":\"test.coll\",\"op\":\"command\",\"command\":{\"findAndModify\":\"coll\",\"query\":{\"a\":{\"$numberInt\":\"2\"}},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$inc\":{\"b\":{\"$numberInt\":\"1\"}}},\"lsid\":{\"id\":{\"$binary\":{\"base64\":\"nB4B6O6qRH21y8IlDLBpZw==\",\"subType\":\"04\"}}},\"$db\":\"test\"}}",
+    "Fingerprint": "FINDANDMODIFY coll a",
+    "FirstSeen": "2020-01-01T00:00:00Z",
+    "LastSeen": "2020-01-01T00:00:00Z",
+    "TableScan": false,
+    "Count": 1,
+    "BlockedTime": null,
+    "LockTime": null,
+    "NReturned": [
+      0
+    ],
+    "QueryTime": [
+      42
+    ],
+    "ResponseLength": [
+      120
+    ],
+    "PlanSummary": "COLLSCAN",
+    "CollScanCount": 1,
+    "DocsExamined": [
+      3
+    ],
+    "KeysExamined": null,
+    "QueryHash": "4B53BE76",
+    "AppName": "mongosh 2.14.4",
+    "Client": "172.30.0.3",
+    "User": "",
+    "Comments": "",
+    "LocksGlobalAcquireCountReadSharedCount": 0,
+    "LocksGlobalAcquireCountReadShared": 0,
+    "LocksGlobalAcquireCountWriteSharedCount": 1,
+    "LocksGlobalAcquireCountWriteShared": 1,
+    "LocksDatabaseAcquireCountReadSharedCount": 0,
+    "LocksDatabaseAcquireCountReadShared": 0,
+    "LocksDatabaseAcquireWaitCountReadSharedCount": 0,
+    "LocksDatabaseAcquireWaitCountReadShared": 0,
+    "LocksDatabaseTimeAcquiringMicrosReadShared": null,
+    "LocksCollectionAcquireCountReadSharedCount": 0,
+    "LocksCollectionAcquireCountReadShared": 0,
+    "StorageBytesRead": null,
+    "StorageTimeReadingMicros": null
+  }
+]

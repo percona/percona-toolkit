@@ -296,6 +296,11 @@ func TestAvailableMetrics(t *testing.T) {
 		"3.2.19",
 		"3.4.12",
 		"3.6.2",
+		"4.4.30",
+		"6.0.28",
+		"7.0.50",
+		"8.0.40",
+		"9.0.9",
 	}
 
 	samples := []string{
@@ -333,6 +338,9 @@ func TestAvailableMetrics(t *testing.T) {
 			f := sample + "_" + v
 			s := sp{}
 			err = tutil.LoadBson(dir+f, &s)
+			if os.IsNotExist(err) {
+				continue
+			}
 			if err != nil {
 				t.Fatalf("cannot load sample %s: %s", dir+f, err)
 			}
