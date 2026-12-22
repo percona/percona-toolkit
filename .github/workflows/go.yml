@@ -4,9 +4,21 @@ on:
   push:
     branches:
       - 3.x
+    paths:
+      - 'src/go/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'bin/pt-mysql-summary'
+      - '.github/workflows/go.yml'
   pull_request:
     branches:
       - 3.x
+    paths:
+      - 'src/go/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'bin/pt-mysql-summary'
+      - '.github/workflows/go.yml'
 
 jobs:
   test:
@@ -15,6 +27,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -25,10 +39,65 @@ jobs:
         run: go mod download
         working-directory: src/go
 
+      - name: Build
+        run: make build
+        working-directory: src/go
+
       - name: Setup environment
         run: make env-up
         working-directory: src/go
 
+      - name: Install mongo shell
+        run: |
+          printf '#!/bin/sh\nexec docker run --rm --network host -v "%s:%s:ro" -v /tmp:/tmp mongo:4.2 mongo "$@"\n' "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE" | sudo tee /usr/local/bin/mongo
+          sudo chmod +x /usr/local/bin/mongo
+
+      - name: Wait for environment
+        run: |
+          timeout 300 bash -c 'until mongo --port 17001 --quiet --eval "quit(db.isMaster().ismaster ? 0 : 1)"; do sleep 2; done'
+          timeout 300 bash -c 'until mongo --port 17000 --quiet --eval "quit(db.adminCommand({listShards: 1}).shards.length == 2 ? 0 : 1)"; do sleep 2; done'
+          timeout 300 bash -c 'until mongo --port 17000 --quiet --eval "quit(db.getSiblingDB(\"config\").mongos.countDocuments({up: {\$gt: 0}}) > 0 ? 0 : 1)"; do sleep 2; done'
+          timeout 300 bash -c 'until mongo --port 27017 --quiet --eval "quit(db.runCommand({ping: 1}).ok ? 0 : 1)"; do sleep 2; done'
+
       - name: Run tests
-        run: go test ./...
+        run: go test -count=1 $(go list ./... | grep -v '/pt-k8s-debug-collector$')
         working-directory: src/go
+        env:
+          PT_TEST_MONGODB_DSN: mongodb://127.0.0.1:27017
+
+  k8s:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        deployment: [pxc, ps, psmdb, pgv2, crunchy]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: ${{ github.workspace }}/go.mod
+
+      - name: Install k3d
+        run: curl -s https://raw.githubusercontent.com/k3d-io/k3d/v5.9.0/install.sh | TAG=v5.9.0 bash
+
+      - name: Disable AppArmor profile for mysqld
+        run: |
+          if [ -f /etc/apparmor.d/usr.sbin.mysqld ]; then
+            sudo apparmor_parser -R /etc/apparmor.d/usr.sbin.mysqld
+          fi
+
+      - name: Build
+        run: |
+          make build
+          echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
+        working-directory: src/go
+
+      - name: Run tests
+        run: go test -count=1 -v -timeout 3600s . --deploy-k3d=${{ matrix.deployment }}
+        working-directory: src/go/pt-k8s-debug-collector
