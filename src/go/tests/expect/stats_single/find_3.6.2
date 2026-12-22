@@ -3,7 +3,7 @@
     "ID": "5efe4738d807c74b3980de76c37a0870",
     "Namespace": "test.coll",
     "Operation": "FIND",
-    "Query": "{\"ns\":\"test.coll\",\"op\":\"query\",\"command\":{\"find\":\"coll\",\"filter\":{\"k\":1},\"$db\":\"test\"}}\n",
+    "Query": "{\"ns\":\"test.coll\",\"op\":\"query\",\"command\":{\"find\":\"coll\",\"filter\":{\"k\":{\"$numberInt\":\"1\"}},\"$db\":\"test\"}}",
     "Fingerprint": "FIND coll k",
     "FirstSeen": "2020-01-01T00:00:00Z",
     "LastSeen": "2020-01-01T00:00:00Z",
@@ -14,14 +14,37 @@
     "NReturned": [
       2
     ],
-    "NScanned": [
-      2
-    ],
     "QueryTime": [
       42
     ],
     "ResponseLength": [
       154
-    ]
+    ],
+    "PlanSummary": "IXSCAN",
+    "CollScanCount": 0,
+    "DocsExamined": [
+      2
+    ],
+    "KeysExamined": [
+      2
+    ],
+    "QueryHash": "",
+    "AppName": "MongoDB Shell",
+    "Client": "127.0.0.1",
+    "User": "",
+    "Comments": "",
+    "LocksGlobalAcquireCountReadSharedCount": 1,
+    "LocksGlobalAcquireCountReadShared": 2,
+    "LocksGlobalAcquireCountWriteSharedCount": 0,
+    "LocksGlobalAcquireCountWriteShared": 0,
+    "LocksDatabaseAcquireCountReadSharedCount": 1,
+    "LocksDatabaseAcquireCountReadShared": 1,
+    "LocksDatabaseAcquireWaitCountReadSharedCount": 0,
+    "LocksDatabaseAcquireWaitCountReadShared": 0,
+    "LocksDatabaseTimeAcquiringMicrosReadShared": null,
+    "LocksCollectionAcquireCountReadSharedCount": 1,
+    "LocksCollectionAcquireCountReadShared": 1,
+    "StorageBytesRead": null,
+    "StorageTimeReadingMicros": null
   }
 ]
