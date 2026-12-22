@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/montanaflynn/stats"
-	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/percona/percona-toolkit/src/go/mongolib/proto"
 )

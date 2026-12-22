@@ -24,11 +24,10 @@ import (
 	"github.com/percona/percona-toolkit/src/go/mongolib/proto"
 	"github.com/pkg/errors"
 	"github.com/shirou/gopsutil/process"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
-	"go.mongodb.org/mongo-driver/x/mongo/driver/topology"
-	"gopkg.in/mgo.v2/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/topology"
 )
 
 const (
@@ -53,13 +52,9 @@ var (
 )
 
 func GetReplicasetMembers(ctx context.Context, clientOptions *options.ClientOptions) ([]proto.Members, error) {
-	client, err := mongo.NewClient(clientOptions)
+	client, err := mongo.Connect(clientOptions)
 	if err != nil {
 		return nil, errors.Wrap(err, "cannot get a new client for GetReplicasetMembers")
-	}
-
-	if err := client.Connect(ctx); err != nil {
-		return nil, errors.Wrap(err, "cannot connect to MongoDB")
 	}
 
 	hostnames, err := GetHostnames(ctx, client)
@@ -80,14 +75,10 @@ func GetReplicasetMembers(ctx context.Context, clientOptions *options.ClientOpti
 			return nil, errors.Wrapf(err, "cannot get a new client to connect to %s", hostname)
 		}
 
-		if err := client.Connect(ctx); err != nil {
-			return nil, errors.Wrapf(err, "cannot connect to %s", hostname)
-		}
-
 		cmdOpts := proto.CommandLineOptions{}
 		// Not always we can get this info. For examples, we cannot get this for hidden hosts so
 		// if there is an error, just ignore it
-		res := client.Database("admin").RunCommand(ctx, primitive.D{
+		res := client.Database("admin").RunCommand(ctx, bson.D{
 			{Key: "getCmdLineOpts", Value: 1},
 			{Key: "recordStats", Value: 1},
 		})
@@ -99,7 +90,7 @@ func GetReplicasetMembers(ctx context.Context, clientOptions *options.ClientOpti
 
 		rss := proto.ReplicaSetStatus{}
 
-		res = client.Database("admin").RunCommand(ctx, primitive.M{"replSetGetStatus": 1})
+		res = client.Database("admin").RunCommand(ctx, bson.M{"replSetGetStatus": 1})
 		if res.Err() != nil {
 			m := proto.Members{
 				Name: hostname,
@@ -168,7 +159,7 @@ func GetHostnames(ctx context.Context, client *mongo.Client) ([]string, error) {
 	// Probably we are connected to an individual member of a replica set
 	rss := proto.ReplicaSetStatus{}
 
-	res := client.Database("admin").RunCommand(ctx, primitive.M{"replSetGetStatus": 1})
+	res := client.Database("admin").RunCommand(ctx, bson.M{"replSetGetStatus": 1})
 	if res.Err() == nil {
 		if err := res.Decode(&rss); err != nil {
 			return nil, errors.Wrap(err, "cannot decode replSetGetStatus response for GetHostnames")
@@ -181,7 +172,7 @@ func GetHostnames(ctx context.Context, client *mongo.Client) ([]string, error) {
 	// all hosts, including config hosts
 	var shardsMap proto.ShardsMap
 
-	smRes := client.Database("admin").RunCommand(ctx, primitive.M{"getShardMap": 1})
+	smRes := client.Database("admin").RunCommand(ctx, bson.M{"getShardMap": 1})
 	if smRes.Err() != nil {
 		if e, ok := smRes.Err().(mongo.CommandError); ok && e.Code == shardingNotEnabledErrorCode {
 			return nil, ShardingNotEnabledError // standalone instance
@@ -291,7 +282,7 @@ func buildHostsListFromShardMap(shardsMap proto.ShardsMap) []string {
 func GetShardedHosts(ctx context.Context, client *mongo.Client) ([]string, error) {
 	shardsInfo := &proto.ShardsInfo{}
 
-	res := client.Database("admin").RunCommand(ctx, primitive.M{"listShards": 1})
+	res := client.Database("admin").RunCommand(ctx, bson.M{"listShards": 1})
 	if res.Err() != nil {
 		return nil, errors.Wrap(res.Err(), "cannot list shards")
 	}
@@ -315,7 +306,7 @@ func GetShardedHosts(ctx context.Context, client *mongo.Client) ([]string, error
 func GetServerStatus(ctx context.Context, client *mongo.Client) (proto.ServerStatus, error) {
 	ss := proto.ServerStatus{}
 
-	query := primitive.D{
+	query := bson.D{
 		{Key: "serverStatus", Value: 1},
 		{Key: "recordStats", Value: 1},
 	}
@@ -332,7 +323,7 @@ func GetServerStatus(ctx context.Context, client *mongo.Client) (proto.ServerSta
 	return ss, nil
 }
 
-func GetQueryField(doc proto.SystemProfile) (primitive.M, error) {
+func GetQueryField(doc proto.SystemProfile) (bson.M, error) {
 	// Proper way to detect if protocol used is "op_msg" or "op_command"
 	// would be to look at "doc.Protocol" field,
 	// however MongoDB 3.0 doesn't have that field
@@ -343,9 +334,9 @@ func GetQueryField(doc proto.SystemProfile) (primitive.M, error) {
 		query = doc.Command
 
 		if doc.Op == "update" || doc.Op == "remove" {
-			if squery, ok := query.Map()["q"]; ok {
+			if squery, ok := proto.ShallowMap(query)["q"]; ok {
 				// just an extra check to ensure this type assertion won't fail
-				if ssquery, ok := squery.(primitive.M); ok {
+				if ssquery, ok := squery.(bson.M); ok {
 					return ssquery, nil
 				}
 
@@ -380,9 +371,9 @@ func GetQueryField(doc proto.SystemProfile) (primitive.M, error) {
 	// 		...
 	// }
 	//
-	if squery, ok := query.Map()["query"]; ok {
+	if squery, ok := proto.ShallowMap(query)["query"]; ok {
 		// just an extra check to ensure this type assertion won't fail
-		if ssquery, ok := squery.(primitive.M); ok {
+		if ssquery, ok := squery.(bson.M); ok {
 			return ssquery, nil
 		}
 
@@ -390,8 +381,8 @@ func GetQueryField(doc proto.SystemProfile) (primitive.M, error) {
 	}
 
 	// "query" in MongoDB 3.2+ is better structured and always has a "filter" subkey:
-	if squery, ok := query.Map()["filter"]; ok {
-		if ssquery, ok := squery.(primitive.M); ok {
+	if squery, ok := proto.ShallowMap(query)["filter"]; ok {
+		if ssquery, ok := squery.(bson.M); ok {
 			return ssquery, nil
 		}
 
@@ -400,10 +391,10 @@ func GetQueryField(doc proto.SystemProfile) (primitive.M, error) {
 
 	// {"ns":"test.system.js","op":"query","query":{"find":"system.js"}}
 	if len(query) == 1 && query[0].Key == "find" {
-		return primitive.M{}, nil
+		return bson.M{}, nil
 	}
 
-	return query.Map(), nil
+	return proto.ShallowMap(query), nil
 }
 
 // GetClientForHost returns a new *mongo.Client using a copy of the original connection options where
@@ -412,18 +403,18 @@ func GetClientForHost(co *options.ClientOptions, newHost string) (*mongo.Client,
 	newOptions := options.MergeClientOptions(co, &options.ClientOptions{Hosts: []string{newHost}})
 	newOptions.SetDirect(true)
 
-	return mongo.NewClient(newOptions)
+	return mongo.Connect(newOptions)
 }
 
 func GetHostInfo(ctx context.Context, client *mongo.Client) (*proto.GetHostInfo, error) {
 	hi := proto.HostInfo{}
-	if err := client.Database("admin").RunCommand(ctx, primitive.M{"hostInfo": 1}).Decode(&hi); err != nil {
+	if err := client.Database("admin").RunCommand(ctx, bson.M{"hostInfo": 1}).Decode(&hi); err != nil {
 		log.Printf("run('hostInfo') error: %s", err)
 		return nil, errors.Wrap(err, "GetHostInfo.hostInfo")
 	}
 
 	cmdOpts := proto.CommandLineOptions{}
-	query := primitive.D{{Key: "getCmdLineOpts", Value: 1}, {Key: "recordStats", Value: 1}}
+	query := bson.D{{Key: "getCmdLineOpts", Value: 1}, {Key: "recordStats", Value: 1}}
 
 	err := client.Database("admin").RunCommand(ctx, query).Decode(&cmdOpts)
 	if err != nil {
@@ -431,7 +422,7 @@ func GetHostInfo(ctx context.Context, client *mongo.Client) (*proto.GetHostInfo,
 	}
 
 	ss := proto.ServerStatus{}
-	query = primitive.D{{Key: "serverStatus", Value: 1}, {Key: "recordStats", Value: 1}}
+	query = bson.D{{Key: "serverStatus", Value: 1}, {Key: "recordStats", Value: 1}}
 
 	if err := client.Database("admin").RunCommand(ctx, query).Decode(&ss); err != nil {
 		return nil, errors.Wrap(err, "GetHostInfo.serverStatus")
@@ -550,7 +541,7 @@ func fillProcInfo(pid int32, procInfo *proto.ProcInfo) error {
 
 func GetMasterDoc(ctx context.Context, client *mongo.Client) (proto.MasterDoc, error) {
 	md := proto.MasterDoc{}
-	err := client.Database("admin").RunCommand(ctx, primitive.M{"isMaster": 1}).Decode(&md)
+	err := client.Database("admin").RunCommand(ctx, bson.M{"isMaster": 1}).Decode(&md)
 
 	return md, err
 }

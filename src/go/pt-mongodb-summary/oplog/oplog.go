@@ -20,9 +20,9 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/percona/percona-toolkit/src/go/mongolib/proto"
 	"github.com/percona/percona-toolkit/src/go/mongolib/util"
@@ -38,9 +38,6 @@ func GetOplogInfo(ctx context.Context, hostnames []string, co *options.ClientOpt
 		client, err := util.GetClientForHost(co, hostname)
 		if err != nil {
 			return nil, errors.Wrap(err, "cannot get a client (GetOplogInfo)")
-		}
-		if err := client.Connect(ctx); err != nil {
-			return nil, errors.Wrapf(err, "cannot connect to %s", hostname)
 		}
 
 		oplogCol, err := getOplogCollection(ctx, client)
