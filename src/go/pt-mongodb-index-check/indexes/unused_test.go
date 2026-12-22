@@ -15,6 +15,7 @@ package indexes
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math/rand"
 	"sort"
@@ -88,4 +89,21 @@ func TestUnusedIndexes(t *testing.T) {
 	sort.Strings(got)
 
 	assert.Equal(t, want, got)
+}
+
+func TestIndexStatKeyJSON(t *testing.T) {
+	key := bson.D{{Key: "f1", Value: 1}, {Key: "f2", Value: -1}}
+	doc, err := bson.Marshal(bson.D{{Key: "key", Value: key}, {Key: "spec", Value: bson.D{{Key: "key", Value: key}}}})
+	assert.NoError(t, err)
+
+	var stat IndexStat
+	assert.NoError(t, bson.Unmarshal(doc, &stat))
+
+	want := `[{"Key":"f1","Value":1},{"Key":"f2","Value":-1}]`
+
+	for _, k := range []IndexKey{stat.Key, stat.Spec.Key} {
+		got, err := json.Marshal(k)
+		assert.NoError(t, err)
+		assert.Equal(t, want, string(got))
+	}
 }

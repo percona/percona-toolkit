@@ -29,14 +29,14 @@ type IndexStat struct {
 		Since bson.DateTime `bson:"since"`
 	} `bson:"accesses"`
 	Spec struct {
-		Name      string `bson:"name"`
-		Namespace string `bson:"ns"`
-		V         int32  `bson:"v"`
-		Key       bson.D `bson:"key"`
+		Name      string   `bson:"name"`
+		Namespace string   `bson:"ns"`
+		V         int32    `bson:"v"`
+		Key       IndexKey `bson:"key"`
 	} `bson:"spec"`
-	Name string `bson:"name"`
-	Key  bson.D `bson:"key"`
-	Host string `bson:"host"`
+	Name string   `bson:"name"`
+	Key  IndexKey `bson:"key"`
+	Host string   `bson:"host"`
 }
 
 func in(search string, items []string) bool {
