@@ -41,6 +41,9 @@ var sections = []func(*Context) string{
 	encryption,
 	wal,
 	highAvailability,
+	vacuum,
+	topTables,
+	toast,
 	memoryManagement,
 	theEnd,
 }
@@ -191,6 +194,12 @@ func (c *Context) Missing(source string) string {
 func shortReason(msg string) string {
 	if strings.Contains(strings.ToLower(msg), "permission denied") {
 		return "needs pg_monitor or superuser"
+	}
+	if strings.Contains(msg, "canceling statement due to lock timeout") {
+		return "a table is locked by another session"
+	}
+	if strings.Contains(msg, "canceling statement due to statement timeout") {
+		return "query took longer than 60 s"
 	}
 	msg = strings.TrimPrefix(msg, "pq: ")
 	if i := strings.IndexByte(msg, '\n'); i >= 0 {

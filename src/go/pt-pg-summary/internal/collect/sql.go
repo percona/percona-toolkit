@@ -14,6 +14,7 @@
 package collect
 
 import (
+	"context"
 	"database/sql"
 
 	"github.com/percona/percona-toolkit/src/go/pt-pg-summary/internal/samples"
@@ -228,6 +229,96 @@ var PerDatabase = []Source{
   FROM repmgr.nodes
  ORDER BY node_id`,
 	},
+	{
+		Name:       "top-tables",
+		MinVersion: 100000,
+		PerDB:      true,
+		Query: `WITH t AS (
+  SELECT c.oid, n.nspname, c.relname, c.reltuples, c.relpages, c.reloptions,
+         pg_total_relation_size(c.oid) AS total_bytes
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE c.relkind IN ('r', 'p', 'm')
+     AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+     AND n.nspname !~ '^pg_(toast_)?temp_'
+   ORDER BY total_bytes DESC, n.nspname, c.relname
+   LIMIT 10
+), a AS (
+  SELECT t.oid,
+         current_setting('block_size')::numeric AS bs,
+         CASE WHEN version() ~ 'mingw32|64-bit|x86_64|ppc64|ia64|amd64' THEN 8 ELSE 4 END AS ma,
+         coalesce(substring(array_to_string(t.reloptions, ' ') FROM 'fillfactor=([0-9]+)')::int, 100) AS fillfactor,
+         23 + CASE WHEN max(coalesce(s.null_frac, 0)) > 0 THEN (7 + count(s.attname)) / 8 ELSE 0 END
+            + CASE WHEN bool_or(att.attname = 'oid' AND att.attnum < 0) THEN 4 ELSE 0 END AS hdr,
+         sum((1 - coalesce(s.null_frac, 0)) * coalesce(s.avg_width, 0))::numeric AS data,
+         count(s.attname) > 0
+           AND count(s.attname) = count(*) FILTER (WHERE att.attnum > 0)
+           AND NOT bool_or(att.atttypid = 'pg_catalog.name'::regtype) AS has_stats
+    FROM t
+    JOIN pg_attribute att ON att.attrelid = t.oid AND NOT att.attisdropped
+    LEFT JOIN pg_stats s ON s.schemaname = t.nspname AND s.tablename = t.relname
+                        AND s.attname = att.attname AND NOT s.inherited
+   GROUP BY t.oid, t.reloptions
+), e AS (
+  SELECT t.oid, a.bs,
+         CASE WHEN a.has_stats AND t.reltuples >= 0 THEN
+           greatest(t.relpages - ceil(t.reltuples::numeric / ((a.bs - 24) * a.fillfactor
+             / (100 * (4 + a.hdr + a.data + 2 * a.ma
+                       - CASE WHEN a.hdr % a.ma = 0 THEN a.ma ELSE a.hdr % a.ma END
+                       - CASE WHEN ceil(a.data)::int % a.ma = 0 THEN a.ma ELSE ceil(a.data)::int % a.ma END)))), 0)
+         END AS bloat_pages
+    FROM t
+    JOIN a ON a.oid = t.oid
+)
+SELECT (t.nspname || '.' || t.relname)::text AS table_name,
+       t.total_bytes::text AS total_bytes,
+       s.n_live_tup::text AS live_tuples,
+       s.n_dead_tup::text AS dead_tuples,
+       (e.bloat_pages * e.bs)::bigint::text AS bloat_bytes,
+       round(100 * e.bloat_pages / greatest(t.relpages, 1), 1)::text AS bloat_pct,
+       greatest(s.last_vacuum, s.last_autovacuum)::text AS last_vacuum,
+       greatest(s.last_analyze, s.last_autoanalyze)::text AS last_analyze
+  FROM t
+  LEFT JOIN e ON e.oid = t.oid
+  LEFT JOIN pg_stat_all_tables s ON s.relid = t.oid
+ ORDER BY t.total_bytes DESC, 1`,
+	},
+	{
+		Name:       "vacuum",
+		MinVersion: 100000,
+		PerDB:      true,
+		Query: `SELECT CASE WHEN o.oid IS NOT NULL THEN ons.nspname || '.' || o.relname || ' (TOAST)'
+            ELSE n.nspname || '.' || c.relname END::text AS table_name,
+       age(c.relfrozenxid)::text AS xid_age,
+       greatest(s.last_vacuum, s.last_autovacuum)::text AS last_vacuum,
+       greatest(s.last_analyze, s.last_autoanalyze)::text AS last_analyze
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  LEFT JOIN pg_class o ON c.relkind = 't' AND o.reltoastrelid = c.oid
+  LEFT JOIN pg_namespace ons ON ons.oid = o.relnamespace
+  LEFT JOIN pg_stat_all_tables s ON s.relid = c.oid
+ WHERE c.relkind IN ('r', 'm', 't')
+   AND c.relfrozenxid <> '0'
+ ORDER BY age(c.relfrozenxid) DESC, 1
+ LIMIT 10`,
+	},
+	{
+		Name:       "toast",
+		MinVersion: 100000,
+		PerDB:      true,
+		Query: `SELECT (n.nspname || '.' || c.relname)::text AS table_name,
+       pg_total_relation_size(c.reltoastrelid)::text AS toast_bytes,
+       pg_total_relation_size(c.oid)::text AS total_bytes
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE c.relkind IN ('r', 'm')
+   AND c.reltoastrelid <> 0
+   AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+   AND n.nspname !~ '^pg_(toast_)?temp_'
+   AND pg_relation_size(c.reltoastrelid) > 0
+ ORDER BY pg_total_relation_size(c.reltoastrelid) DESC, 1
+ LIMIT 10`,
+	},
 }
 
 func statDatabase(name string) Source {
@@ -255,8 +346,35 @@ func statDatabase(name string) Source {
 	}
 }
 
+const (
+	lockTimeout      = "3s"
+	statementTimeout = "60s"
+)
+
 func QueryRows(db *sql.DB, query string) *samples.Rows {
-	rows, err := db.Query(query)
+	tx, err := db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return &samples.Rows{Error: err.Error()}
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec("SET LOCAL lock_timeout = '" + lockTimeout + "'"); err != nil {
+		return &samples.Rows{Error: err.Error()}
+	}
+	if _, err := tx.Exec("SET LOCAL statement_timeout = '" + statementTimeout + "'"); err != nil {
+		return &samples.Rows{Error: err.Error()}
+	}
+	out := queryRows(tx, query)
+	if out.Error != "" {
+		return out
+	}
+	if err := tx.Commit(); err != nil {
+		return &samples.Rows{Error: err.Error()}
+	}
+	return out
+}
+
+func queryRows(tx *sql.Tx, query string) *samples.Rows {
+	rows, err := tx.Query(query)
 	if err != nil {
 		return &samples.Rows{Error: err.Error()}
 	}
