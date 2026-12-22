@@ -20,8 +20,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func mustRaw(t *testing.T, v interface{}) bson.Raw {
@@ -85,8 +84,8 @@ func TestRawReaders(t *testing.T) {
 		{Key: "yes", Value: true},
 		{Key: "one", Value: int32(1)},
 		{Key: "zero", Value: 0.0},
-		{Key: "when", Value: primitive.NewDateTimeFromTime(when)},
-		{Key: "ts", Value: primitive.Timestamp{T: 1, I: 1}},
+		{Key: "when", Value: bson.NewDateTimeFromTime(when)},
+		{Key: "ts", Value: bson.Timestamp{T: 1, I: 1}},
 		{Key: "argv", Value: bson.A{"mongod", int32(5), "--port"}},
 		{Key: "empty", Value: bson.A{}},
 		{Key: "sub", Value: bson.D{{Key: "k", Value: "v"}}},

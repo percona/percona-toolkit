@@ -1,0 +1,50 @@
+[
+  {
+    "ID": "cc3cb3824eea4094eb042f5ca76bd385",
+    "Namespace": "test.coll",
+    "Operation": "MAPREDUCE",
+    "Query": "{\"ns\":\"test.coll\",\"op\":\"command\",\"command\":{\"mapReduce\":\"coll\",\"map\":{\"$code\":\"function() {\\n    emit(this.a, this.b);\\n}\"},\"reduce\":{\"$code\":\"function(a, b) {\\n    return Array.sum(b);\\n}\"},\"query\":{\"a\":{\"$gte\":{\"$numberInt\":\"0\"}}},\"out\":{\"inline\":{\"$numberInt\":\"1\"}},\"lsid\":{\"id\":{\"$binary\":{\"base64\":\"Ah85gx5bS56iUefA7nM6tQ==\",\"subType\":\"04\"}}},\"$db\":\"test\"}}",
+    "Fingerprint": "MAPREDUCE coll a",
+    "FirstSeen": "2020-01-01T00:00:00Z",
+    "LastSeen": "2020-01-01T00:00:00Z",
+    "TableScan": false,
+    "Count": 1,
+    "BlockedTime": null,
+    "LockTime": null,
+    "NReturned": [
+      0
+    ],
+    "QueryTime": [
+      42
+    ],
+    "ResponseLength": [
+      160
+    ],
+    "PlanSummary": "IXSCAN",
+    "CollScanCount": 0,
+    "DocsExamined": [
+      3
+    ],
+    "KeysExamined": [
+      3
+    ],
+    "QueryHash": "0D966491",
+    "AppName": "mongosh 2.14.4",
+    "Client": "172.30.0.3",
+    "User": "",
+    "Comments": "",
+    "LocksGlobalAcquireCountReadSharedCount": 1,
+    "LocksGlobalAcquireCountReadShared": 5,
+    "LocksGlobalAcquireCountWriteSharedCount": 0,
+    "LocksGlobalAcquireCountWriteShared": 0,
+    "LocksDatabaseAcquireCountReadSharedCount": 1,
+    "LocksDatabaseAcquireCountReadShared": 5,
+    "LocksDatabaseAcquireWaitCountReadSharedCount": 0,
+    "LocksDatabaseAcquireWaitCountReadShared": 0,
+    "LocksDatabaseTimeAcquiringMicrosReadShared": null,
+    "LocksCollectionAcquireCountReadSharedCount": 1,
+    "LocksCollectionAcquireCountReadShared": 6,
+    "StorageBytesRead": null,
+    "StorageTimeReadingMicros": null
+  }
+]

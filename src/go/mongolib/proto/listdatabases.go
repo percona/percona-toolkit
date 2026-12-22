@@ -13,7 +13,7 @@
 
 package proto
 
-import "go.mongodb.org/mongo-driver/bson/primitive"
+import "go.mongodb.org/mongo-driver/v2/bson"
 
 // CollectionEntry represents an entry for ListCollections
 type CollectionEntry struct {
@@ -25,7 +25,7 @@ type CollectionEntry struct {
 		AutoIndexID bool  `bson:"autoIndexId"`
 	} `bson:"options"`
 	Info struct {
-		ReadOnly bool             `bson:"readOnly"`
-		UUID     primitive.Binary `bson:"uuid"`
+		ReadOnly bool        `bson:"readOnly"`
+		UUID     bson.Binary `bson:"uuid"`
 	} `bson:"info"`
 }

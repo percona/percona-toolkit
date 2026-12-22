@@ -20,9 +20,8 @@ import (
 	"strings"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 const mongosPingWindow = 300 * time.Second
@@ -101,29 +100,14 @@ type mongoShardingSource struct {
 	client *mongo.Client
 }
 
-func findOptions(ctx context.Context) (*options.FindOptions, error) {
-	opts := options.Find()
-	if deadline, ok := ctx.Deadline(); ok {
-		left := time.Until(deadline)
-		if left <= 0 {
-			return nil, context.DeadlineExceeded
-		}
-
-		opts.SetMaxTime(left)
-	}
-
-	return opts, nil
-}
-
 func (s mongoShardingSource) mongos(ctx context.Context, since time.Time) ([]mongosInstance, error) {
-	opts, err := findOptions(ctx)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
 	filter := bson.M{"ping": bson.M{"$gt": since}}
 
-	cursor, err := s.client.Database("config").Collection("mongos").Find(ctx, filter, opts)
+	cursor, err := s.client.Database("config").Collection("mongos").Find(ctx, filter)
 	if err != nil {
 		return nil, err
 	}

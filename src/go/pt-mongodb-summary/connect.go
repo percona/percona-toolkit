@@ -17,7 +17,7 @@ import (
 	"context"
 	"strings"
 
-	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 var externalAuthMechanisms = []string{"GSSAPI", "MONGODB-X509", "PLAIN", "MONGODB-AWS", "MONGODB-OIDC"}

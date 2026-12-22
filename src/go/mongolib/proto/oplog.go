@@ -16,8 +16,7 @@ package proto
 import (
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 type OplogInfo struct {
@@ -65,13 +64,13 @@ func (s OpLogs) Less(i, j int) bool {
 }
 
 type OplogRow struct {
-	Timestamp primitive.Timestamp `bson:"ts,omitempty"`
-	HistoryId int64               `bson:"h,omitempty"`
-	Version   int64               `bson:"v,omitempty"`
-	Operation string              `bson:"op,omitempty"`
-	Namespace string              `bson:"ns,omitempty"`
-	Object    bson.D              `bson:"o,omitempty"`
-	Query     bson.D              `bson:"o2,omitempty"`
+	Timestamp bson.Timestamp `bson:"ts,omitempty"`
+	HistoryId int64          `bson:"h,omitempty"`
+	Version   int64          `bson:"v,omitempty"`
+	Operation string         `bson:"op,omitempty"`
+	Namespace string         `bson:"ns,omitempty"`
+	Object    bson.D         `bson:"o,omitempty"`
+	Query     bson.D         `bson:"o2,omitempty"`
 }
 
 type OplogColStats struct {
@@ -86,7 +85,7 @@ type OplogColStats struct {
 	IndexSizes        bson.M
 	GleStats          struct {
 		LastOpTime time.Time
-		ElectionId string
+		ElectionId bson.ObjectID
 	} `bson:"$gleStats"`
 	StorageSize    int64
 	PaddingFactor  int64

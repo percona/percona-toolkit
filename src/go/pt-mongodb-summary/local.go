@@ -22,7 +22,7 @@ import (
 	"strings"
 
 	"github.com/shirou/gopsutil/process"
-	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 const (

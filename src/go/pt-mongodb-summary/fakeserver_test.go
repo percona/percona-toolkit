@@ -23,11 +23,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
-	"go.mongodb.org/mongo-driver/x/bsonx/bsoncore"
-	"go.mongodb.org/mongo-driver/x/mongo/driver/wiremessage"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/x/bsonx/bsoncore"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/wiremessage"
 )
 
 func closedAddr(t *testing.T) string {
@@ -46,7 +46,7 @@ func unreachableClient(t *testing.T, addr string, serverSelection time.Duration)
 	co := options.Client().ApplyURI("mongodb://" + addr).
 		SetDirect(true).
 		SetServerSelectionTimeout(serverSelection)
-	client, err := mongo.Connect(context.Background(), co)
+	client, err := mongo.Connect(co)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = client.Disconnect(context.Background()) })
 
@@ -158,7 +158,7 @@ func fakeClient(t *testing.T, addr string) (*mongo.Client, *options.ClientOption
 	t.Helper()
 
 	co := options.Client().ApplyURI("mongodb://" + addr).SetDirect(true).SetServerSelectionTimeout(time.Second)
-	client, err := mongo.Connect(context.Background(), co)
+	client, err := mongo.Connect(co)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = client.Disconnect(context.Background()) })
 
