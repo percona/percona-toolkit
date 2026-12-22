@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/alecthomas/kong"
 	log "github.com/sirupsen/logrus"
 
 	"github.com/percona/percona-toolkit/src/go/lib/config"
@@ -40,11 +41,12 @@ var (
 type cliOptions struct {
 	config.ConfigFlag
 	Namespace               string `name:"namespace" help:"Namespace for collecting data. If empty data will be collected from all namespaces"`
-	Resource                string `name:"resource" help:"Collect data, specific to the resource. Supported values: pxc, psmdb, pg, pgv2, ps, none, auto" default:"auto"`
+	Resource                string `name:"resource" help:"Collect data, specific to the resource. Supported values: pxc, psmdb, pg, pgv2, crunchy, ps, none, auto" default:"auto"`
 	ClusterName             string `name:"cluster" help:"Cluster name"`
 	Kubeconfig              string `name:"kubeconfig" help:"Path to kubeconfig"`
 	ForwardPort             string `name:"forwardport" help:"Port to use for  port forwarding"`
 	SkipPodSummary          bool   `name:"skip-pod-summary" help:"Skip pod summary collection"`
+	DumpFile                string `name:"dump-file" help:"Archive file name. Optional {timestamp} is replaced with the UTC time the collection started (YYYYMMDDHHMMSS)" default:"cluster-dump_{timestamp}.tar.gz"`
 	LogLevel                string `name:"log-level" help:"Logrus log level" default:"warn"`
 	ConcurrentExportWorkers int    `name:"concurrent-export-workers" help:"Number of concurrent workers to export data from pods. Warning: values above 20 may overwhelm the Kubernetes API server" default:"16"`
 	config.VersionCheckFlag
@@ -52,14 +54,6 @@ type cliOptions struct {
 }
 
 func (c *cliOptions) AfterApply() error {
-	if c.Version {
-		fmt.Println(toolname)
-		fmt.Printf("Version %s\n", Version)
-		fmt.Printf("Build: %s using %s\n", Build, GoVersion)
-		fmt.Printf("Commit: %s\n", Commit)
-		return nil
-	}
-
 	if c.VersionCheck {
 		advice, err := versioncheck.CheckUpdates(toolname, Version)
 		if err != nil {
@@ -86,14 +80,18 @@ func (c *cliOptions) AfterApply() error {
 
 func main() {
 	opts := &cliOptions{}
-	_, _, err := config.Setup(toolname, opts)
+	_, _, err := config.Setup(toolname, opts,
+		kong.Description("Collects debug data (logs, resource statuses etc.) from a k8s/OpenShift cluster"),
+		kong.Vars{
+			"version": fmt.Sprintf(
+				"%s\nVersion %s\nBuild: %s using %s\nCommit: %s",
+				toolname, Version, Build, GoVersion, Commit,
+			),
+		},
+	)
 	if err != nil {
 		log.Printf("cannot get parameters: %s", err.Error())
 		os.Exit(1)
-	}
-
-	if opts.Version {
-		return
 	}
 
 	if opts.Kubeconfig == "" {
@@ -107,7 +105,7 @@ func main() {
 		log.Infof("loaded default kubeconfig: %s", path)
 	}
 
-	d, err := dumper.New("cluster-dump", opts.Namespace, opts.Kubeconfig, opts.ClusterName, opts.ForwardPort, opts.Resource, opts.SkipPodSummary, opts.ConcurrentExportWorkers)
+	d, err := dumper.New("cluster-dump", opts.DumpFile, opts.Namespace, opts.Kubeconfig, opts.ClusterName, opts.ForwardPort, opts.Resource, opts.SkipPodSummary, opts.ConcurrentExportWorkers)
 	if err != nil {
 		log.Error(err)
 		os.Exit(1)
