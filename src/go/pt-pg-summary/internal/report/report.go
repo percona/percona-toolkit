@@ -44,6 +44,9 @@ var sections = []func(*Context) string{
 	vacuum,
 	topTables,
 	toast,
+	lockSummary,
+	noteworthyVariables,
+	configurationFile,
 	memoryManagement,
 	theEnd,
 }
@@ -191,9 +194,11 @@ func (c *Context) Missing(source string) string {
 	return ""
 }
 
+const needsPgMonitor = "needs pg_monitor or superuser"
+
 func shortReason(msg string) string {
 	if strings.Contains(strings.ToLower(msg), "permission denied") {
-		return "needs pg_monitor or superuser"
+		return needsPgMonitor
 	}
 	if strings.Contains(msg, "canceling statement due to lock timeout") {
 		return "a table is locked by another session"

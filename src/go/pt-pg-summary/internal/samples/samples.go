@@ -264,9 +264,64 @@ func CmdlineOption(args []string, flag string) string {
 	return ""
 }
 
-var passwordRE = regexp.MustCompile(`(?i)password\s*=\s*`)
+const ConfigHidden = "config_file is not visible to this role"
+
+var (
+	passwordRE    = regexp.MustCompile(`(?i)password[\s\v]*=[\s\v]*`)
+	uriPasswordRE = regexp.MustCompile(`(?i)(postgres(?:ql)?://[^:@/\s\v]*:)[^@/\s\v]*@`)
+	secretNameRE  = regexp.MustCompile(`(?i)password|passphrase`)
+	publicNames   = map[string]bool{
+		"password_encryption":                    true,
+		"md5_password_warnings":                  true,
+		"ssl_passphrase_command_supports_reload": true,
+	}
+)
+
+func IsSecretSetting(name string) bool {
+	return secretNameRE.MatchString(name) && !publicNames[strings.ToLower(name)]
+}
+
+func MaskArgs(args []string) []string {
+	out := append([]string(nil), args...)
+	for i := 1; i < len(out); i++ {
+		switch a := out[i]; {
+		case a == "-c" && i+1 < len(out):
+			i++
+			out[i] = maskArgOption(out[i])
+		case strings.HasPrefix(a, "--"):
+			name, _, hasValue := strings.Cut(a[2:], "=")
+			switch {
+			case !isSecretArg(name):
+			case hasValue:
+				out[i] = "--" + name + "=xxx"
+			case i+1 < len(out):
+				i++
+				out[i] = "xxx"
+			}
+		case strings.HasPrefix(a, "-c"):
+			out[i] = "-c" + maskArgOption(a[2:])
+		}
+	}
+	return out
+}
+
+func maskArgOption(opt string) string {
+	if name, _, ok := strings.Cut(opt, "="); ok && isSecretArg(name) {
+		return name + "=xxx"
+	}
+	return opt
+}
+
+func isSecretArg(name string) bool {
+	return IsSecretSetting(strings.ReplaceAll(name, "-", "_"))
+}
+
+func maskURIPasswords(s string) string {
+	return uriPasswordRE.ReplaceAllString(s, "${1}xxx@")
+}
 
 func MaskSecrets(s string) string {
+	s = maskURIPasswords(s)
 	matches := passwordRE.FindAllStringIndex(s, -1)
 	if matches == nil {
 		return s
@@ -314,6 +369,99 @@ func secretEnd(v string) (int, string) {
 
 func isSpace(r rune) bool {
 	return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f' || r == '\v'
+}
+
+func MaskConfigLine(line string) string {
+	if masked, ok := maskSecretSetting(line); ok {
+		return masked
+	}
+	line = maskURIPasswords(line)
+	m := passwordRE.FindStringIndex(line)
+	if m == nil {
+		return line
+	}
+	inQuote, _ := scanConfigLine(line, m[0])
+	out := line[:m[1]] + "xxx"
+	if inQuote {
+		out += "'"
+	}
+	return out
+}
+
+func maskSecretSetting(line string) (string, bool) {
+	start := len(line) - len(strings.TrimLeftFunc(line, func(r rune) bool { return r == '#' || isSpace(r) }))
+	end := strings.IndexFunc(line[start:], func(r rune) bool { return r == '=' || r == '\'' || r == '#' || isSpace(r) })
+	if end < 0 {
+		end = len(line) - start
+	}
+	if end == 0 || !IsSecretSetting(line[start:start+end]) {
+		return "", false
+	}
+	i := start + end
+	for i < len(line) && isSpace(rune(line[i])) {
+		i++
+	}
+	if i < len(line) && line[i] == '=' {
+		i++
+	}
+	for i < len(line) && isSpace(rune(line[i])) {
+		i++
+	}
+	if i < len(line) && line[i] == '\'' {
+		return line[:i] + "'xxx'", true
+	}
+	return line[:i] + "xxx", true
+}
+
+func StripConfigComment(line string) string {
+	if _, comment := scanConfigLine(line, len(line)); comment >= 0 {
+		line = line[:comment]
+	}
+	return strings.TrimRightFunc(line, isSpace)
+}
+
+func scanConfigLine(line string, end int) (bool, int) {
+	inQuote := false
+	for i := 0; i < end; i++ {
+		switch c := line[i]; {
+		case inQuote && c == '\\':
+			i++
+		case inQuote && c == '\'' && i+1 < len(line) && line[i+1] == '\'':
+			i++
+		case c == '\'':
+			inQuote = !inQuote
+		case c == '#' && !inQuote:
+			return false, i
+		}
+	}
+	return inQuote, -1
+}
+
+const (
+	configHeaderStart = "==> "
+	configHeaderEnd   = " <=="
+	configHeaderError = " <== error: "
+)
+
+func ConfigHeader(path, errText string) string {
+	if errText != "" {
+		return configHeaderStart + path + configHeaderError + errText + "\n"
+	}
+	return configHeaderStart + path + configHeaderEnd + "\n"
+}
+
+func ParseConfigHeader(line string) (string, string, bool) {
+	rest, ok := strings.CutPrefix(line, configHeaderStart)
+	if !ok {
+		return "", "", false
+	}
+	if path, errText, found := strings.Cut(rest, configHeaderError); found {
+		return path, errText, true
+	}
+	if path, found := strings.CutSuffix(rest, configHeaderEnd); found {
+		return path, "", true
+	}
+	return "", "", false
 }
 
 func encodeRows(r *Rows) ([]byte, error) {

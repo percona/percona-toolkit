@@ -19,9 +19,13 @@ import (
 	"github.com/percona/percona-toolkit/src/go/pt-pg-summary/internal/samples"
 )
 
-func collectHost(dir *samples.Dir, srv ServerInfo, opts Options) (string, int) {
+func collectHost(dir *samples.Dir, srv ServerInfo, opts Options) (string, postmasterInfo) {
 	if opts.ViaSocket {
-		return "local", 0
+		return "local", postmasterInfo{}
 	}
-	return "unknown", 0
+	return "unknown", postmasterInfo{}
+}
+
+func hostRoot(int) string {
+	return ""
 }

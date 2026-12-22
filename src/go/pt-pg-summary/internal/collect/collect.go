@@ -44,6 +44,12 @@ type Options struct {
 	Connect     func(dbname string) (*sql.DB, error)
 }
 
+type postmasterInfo struct {
+	pid        int
+	dataDir    string
+	configFile string
+}
+
 type ServerInfo struct {
 	DataDir    string
 	Port       int
@@ -72,7 +78,8 @@ func Run(db *sql.DB, dir *samples.Dir, opts Options) error {
 		opts.ViaSocket = srv.Get(0, "server_addr") == nil
 	}
 	port := reportedPort(got, opts)
-	locality, postmasterPID := collectHost(dir, serverInfo(got, port), opts)
+	locality, pm := collectHost(dir, serverInfo(got, port), opts)
+	collectConfig(db, dir, got["settings"], locality == "local", pm)
 
 	databases := opts.Databases
 	if len(databases) == 0 {
@@ -93,8 +100,8 @@ func Run(db *sql.DB, dir *samples.Dir, opts Options) error {
 		log.Infof("Cannot get the hostname: %s", err)
 	}
 	pid := ""
-	if postmasterPID != 0 {
-		pid = strconv.Itoa(postmasterPID)
+	if pm.pid != 0 {
+		pid = strconv.Itoa(pm.pid)
 	}
 
 	return dir.WriteInternal([][2]string{
@@ -155,6 +162,9 @@ func runSources(db *sql.DB, dir *samples.Dir, sources []Source, dbname string) (
 		log.Debugf("Collecting %s", name)
 		if r.Error == "" {
 			r = QueryRows(db, s.Query)
+		}
+		if s.Name == "settings" {
+			maskSecretSettings(r)
 		}
 		if r.Error != "" {
 			log.Infof("Cannot collect %s: %s", name, r.Error)

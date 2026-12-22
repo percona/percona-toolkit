@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-const needsMonitor = "not readable: needs pg_monitor or superuser"
+const needsMonitor = "not readable: " + needsPgMonitor
 
 func reportOnPort(c *Context) string {
 	title := "Report On Port"

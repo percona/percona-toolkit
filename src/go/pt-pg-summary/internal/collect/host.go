@@ -64,12 +64,12 @@ type postmaster struct {
 	pf      *samples.PidFile
 }
 
-func collectHost(dir *samples.Dir, srv ServerInfo, opts Options) (string, int) {
+func collectHost(dir *samples.Dir, srv ServerInfo, opts Options) (string, postmasterInfo) {
 	procs, pms, patroniProcs, listed := listProcesses()
 	locality, reason := decideLocality(srv, opts, pms, listed)
 	log.Infof("Server locality: %s (%s)", locality, reason)
 	if locality != "local" {
-		return locality, 0
+		return locality, postmasterInfo{}
 	}
 
 	if err := dir.WriteRows("processes", procs); err != nil {
@@ -88,16 +88,16 @@ func collectHost(dir *samples.Dir, srv ServerInfo, opts Options) (string, int) {
 		name := samples.FileName("postmaster.pid", strconv.Itoa(int(pm.proc.Pid)))
 		content := pm.pidFile
 		if content == nil {
-			content = []byte(samples.MaskSecrets(strings.Join(pm.cmdline, " ")) + "\n")
+			content = []byte(samples.MaskSecrets(strings.Join(samples.MaskArgs(pm.cmdline), " ")) + "\n")
 		}
 		write(name, content)
 	}
 
-	pid := 0
+	var info postmasterInfo
 	if pm := reportedPostmaster(srv, pms); pm == nil {
 		log.Infof("Cannot tell which postmaster serves port %d", srv.Port)
 	} else {
-		pid = int(pm.proc.Pid)
+		info = postmasterInfo{pid: int(pm.proc.Pid), dataDir: pm.dataDir, configFile: cmdlineConfigFile(pm.cmdline)}
 		if b, ok := executable(pm); ok {
 			write("executable", b)
 		}
@@ -108,7 +108,37 @@ func collectHost(dir *samples.Dir, srv ServerInfo, opts Options) (string, int) {
 	} else {
 		write("thp", b)
 	}
-	return locality, pid
+	return locality, info
+}
+
+func cmdlineConfigFile(args []string) string {
+	file := ""
+	for i := 1; i < len(args); i++ {
+		var opt string
+		switch a := args[i]; {
+		case a == "-c" && i+1 < len(args):
+			i++
+			opt = args[i]
+		case strings.HasPrefix(a, "-c"), strings.HasPrefix(a, "--"):
+			opt = a[2:]
+		default:
+			continue
+		}
+		if name, value, ok := strings.Cut(opt, "="); ok && strings.EqualFold(strings.ReplaceAll(name, "-", "_"), "config_file") {
+			file = value
+		}
+	}
+	if !filepath.IsAbs(file) {
+		return ""
+	}
+	return file
+}
+
+func hostRoot(pid int) string {
+	if pid == 0 {
+		return ""
+	}
+	return filepath.Join("/proc", strconv.Itoa(pid), "root")
 }
 
 func listProcesses() (*samples.Rows, []*postmaster, []hostProcess, bool) {
@@ -149,7 +179,7 @@ func listProcesses() (*samples.Rows, []*postmaster, []hostProcess, bool) {
 		}
 		pid := strconv.Itoa(int(hp.proc.Pid))
 		ppid := strconv.Itoa(int(hp.ppid))
-		cmd := samples.MaskSecrets(strings.Join(hp.cmdline, " "))
+		cmd := samples.MaskSecrets(strings.Join(samples.MaskArgs(hp.cmdline), " "))
 		rows.Rows = append(rows.Rows, []*string{&pid, &ppid, &cmd})
 		if isPG[hp.proc.Pid] && !isPG[hp.ppid] {
 			pms = append(pms, newPostmaster(hp.proc, hp.cmdline))

@@ -162,6 +162,16 @@ var Global = []Source{
  ORDER BY s.slot_name`,
 	},
 	{
+		Name: "locks",
+		Query: `SELECT mode::text AS mode,
+       granted::text AS granted,
+       count(*)::text AS count
+  FROM pg_locks
+ WHERE pid IS DISTINCT FROM pg_backend_pid()
+ GROUP BY mode, granted
+ ORDER BY mode, granted`,
+	},
+	{
 		Name:       "roles",
 		MinVersion: 100000,
 		Query: `SELECT (SELECT count(*) FROM pg_roles WHERE rolcanlogin)::text AS login_roles,
@@ -343,6 +353,20 @@ func statDatabase(name string) Source {
        extract(epoch FROM clock_timestamp())::text AS sampled_at
   FROM pg_stat_database
  ORDER BY datname NULLS FIRST`,
+	}
+}
+
+func maskSecretSettings(r *samples.Rows) {
+	for i, row := range r.Rows {
+		if name := r.Get(i, "name"); name == nil || !samples.IsSecretSetting(*name) {
+			continue
+		}
+		for _, col := range []string{"setting", "value"} {
+			if c := r.Col(col); c >= 0 && c < len(row) && row[c] != nil {
+				masked := "xxx"
+				row[c] = &masked
+			}
+		}
 	}
 }
 
