@@ -18,7 +18,6 @@ import (
 	"compress/gzip"
 	"fmt"
 	"io"
-	"io/ioutil"
 	"os"
 	"os/exec"
 	"os/user"
@@ -31,37 +30,157 @@ import (
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
 
+	"github.com/percona/percona-toolkit/src/go/lib/config"
 	"github.com/percona/percona-toolkit/src/go/pt-secure-collect/sanitize"
 	"github.com/percona/percona-toolkit/src/go/pt-secure-collect/sanitize/util"
 )
 
-func collectData(opts *cliOptions) error {
-	log.Infof("Temp directory is %q", *opts.TempDir)
+type CollectCmd struct {
+	BinDir       string                    `name:"bin-dir" help:"Directory having the Percona Toolkit binaries (if they are not in PATH)."`
+	TempDir      string                    `name:"temp-dir" help:"Temporary directory used for the data collection." default:"${default_temp_dir}"` // in case Percona Toolkit is not in the PATH
+	IncludeDirs  []string                  `name:"include-dir" sep:"none" help:"Include this dir into the sanitized tar file"`
+	ConfigFile   string                    `name:"config-file" help:"Path to the config file." default:"~/.my.cnf"` // .my.cnf file
+	MySQLHost    string                    `name:"mysql-host" help:"MySQL host."`
+	MySQLPort    int                       `name:"mysql-port" help:"MySQL port."`
+	MySQLUser    string                    `name:"mysql-user" help:"MySQL user name."`
+	MySQLPass    config.StdinRequestString `name:"mysql-password" placeholder:"PASSWORD" help:"MySQL password. Omit the value to be prompted."`
+	AskMySQLPass bool                      `name:"ask-mysql-pass" help:"Ask MySQL password."`
 
-	if !*opts.NoCollect {
-		cmds, safeCmds, err := getCommandsToRun(defaultCmds, opts)
+	AdditionalCmds  []string                  `name:"extra-cmd" sep:"none" help:"Also run this command as part of the data collection. This parameter can be used more than once."`
+	EncryptPassword config.StdinRequestString `name:"encrypt-password" placeholder:"PASSWORD" help:"Encrypt the output file using this password. If omitted, the password is requested from the terminal."` // if set, it will produce an encrypted .aes file
+
+	Collect           bool `name:"collect" negatable:"" default:"true" help:"Collect data."`
+	Sanitize          bool `name:"sanitize" negatable:"" default:"true" help:"Sanitize data."`
+	Encrypt           bool `name:"encrypt" negatable:"" default:"true" help:"Encrypt the output file."`
+	SanitizeHostnames bool `name:"sanitize-hostnames" negatable:"" default:"true" help:"Sanitize host names."`
+	SanitizeQueries   bool `name:"sanitize-queries" negatable:"" default:"true" help:"Replace queries by their fingerprints."`
+	RemoveTempFiles   bool `name:"remove-temp-files" negatable:"" default:"true" help:"Remove temporary files."`
+}
+
+func (c *CollectCmd) AfterApply() error {
+	c.BinDir = expandHomeDir(c.BinDir)
+	c.ConfigFile = expandHomeDir(c.ConfigFile)
+	c.TempDir = expandHomeDir(c.TempDir)
+	for i := range c.IncludeDirs {
+		c.IncludeDirs[i] = expandHomeDir(c.IncludeDirs[i])
+	}
+
+	if c.BinDir != "" {
+		os.Setenv("PATH", fmt.Sprintf("%s%s%s", c.BinDir, string(os.PathListSeparator), os.Getenv("PATH")))
+	}
+
+	lp, err := exec.LookPath("pt-summary")
+	if (err != nil || lp == "") && c.BinDir == "" && c.Collect {
+		return errors.New("Cannot find Percona Toolkit binaries. Please run this tool again using --bin-dir parameter")
+	}
+
+	mycnf, err := getParamsFromMyCnf(c.ConfigFile)
+	if err == nil {
+		if err = c.applyMyCnf(mycnf); err != nil {
+			return err
+		}
+	}
+
+	if c.AskMySQLPass {
+		c.MySQLPass = config.ASK_PLACEHOLDER
+	}
+	err = c.MySQLPass.Request(func() (string, error) {
+		return askMysqlPassword(c.MySQLUser)
+	})
+	if err != nil {
+		return err
+	}
+
+	if c.Encrypt && c.EncryptPassword == "" {
+		c.EncryptPassword = config.ASK_PLACEHOLDER
+	}
+	return c.EncryptPassword.Request(func() (string, error) {
+		return askEncryptionPassword(true)
+	})
+}
+
+func (c *CollectCmd) applyMyCnf(mycnf *myDefaults) error {
+	if c.MySQLPort == 0 && mycnf.MySQLPort > 0 {
+		log.Debugf("Setting default port from config file")
+		c.MySQLPort = mycnf.MySQLPort
+	}
+	if c.MySQLHost == "" && mycnf.MySQLHost != "" {
+		c.MySQLHost = mycnf.MySQLHost
+		log.Debugf("Setting default host from config file")
+	}
+	if c.MySQLUser == "" && mycnf.MySQLUser != "" {
+		log.Debugf("Setting default user from config file")
+		c.MySQLUser = mycnf.MySQLUser
+	}
+	if c.MySQLPass == "" && mycnf.MySQLPass != "" {
+		log.Debugf("Setting default password from config file")
+		c.MySQLPass = config.StdinRequestString(mycnf.MySQLPass)
+	}
+
+	if c.MySQLHost == "" {
+		log.Debugf("MySQL host is empty. Setting it to %s", defaultMySQLHost)
+		c.MySQLHost = defaultMySQLHost
+	}
+	if c.MySQLPort == 0 {
+		log.Debugf("MySQL port is empty. Setting it to %d", defaultMySQLPort)
+		c.MySQLPort = defaultMySQLPort
+	}
+	if c.MySQLUser == "" {
+		return fmt.Errorf("MySQL user cannot be empty")
+	}
+
+	return nil
+}
+
+func (c *CollectCmd) Run() error {
+	if _, err := os.Stat(c.TempDir); os.IsNotExist(err) {
+		log.Infof("Creating temporary directory: %s", c.TempDir)
+		if err = os.Mkdir(c.TempDir, os.ModePerm); err != nil {
+			return errors.Wrapf(err, "Cannot create temporary directory %q", c.TempDir)
+		}
+	}
+
+	if err := c.collectData(); err != nil {
+		return err
+	}
+
+	if c.RemoveTempFiles {
+		return removeTempFiles(c.TempDir, c.encrypted())
+	}
+	return nil
+}
+
+func (c *CollectCmd) encrypted() bool {
+	return c.Encrypt && c.EncryptPassword != ""
+}
+
+func (c *CollectCmd) collectData() error {
+	log.Infof("Temp directory is %q", c.TempDir)
+
+	if c.Collect {
+		cmds, safeCmds, err := c.getCommandsToRun(defaultCmds)
 		// Run the commands
-		if err = runCommands(cmds, safeCmds, *opts.TempDir); err != nil {
+		if err = runCommands(cmds, safeCmds, c.TempDir); err != nil {
 			return errors.Wrap(err, "Cannot run data collection commands")
 		}
 	}
 
-	if !*opts.NoSanitize {
+	if c.Sanitize {
 		log.Infof("Sanitizing output collected data")
-		err := processFiles(*opts.TempDir, *opts.IncludeDirs, *opts.TempDir, !*opts.NoSanitizeHostnames, !*opts.NoSanitizeQueries)
+		err := processFiles(c.TempDir, c.IncludeDirs, c.TempDir, c.SanitizeHostnames, c.SanitizeQueries)
 		if err != nil {
-			return errors.Wrapf(err, "Cannot sanitize files in %q", *opts.TempDir)
+			return errors.Wrapf(err, "Cannot sanitize files in %q", c.TempDir)
 		}
 	}
 
-	tarFile := path.Join(*opts.TempDir, path.Base(*opts.TempDir)+".tar.gz")
+	tarFile := path.Join(c.TempDir, path.Base(c.TempDir)+".tar.gz")
 	log.Infof("Creating tar file %q", tarFile)
-	if err := tarit(tarFile, []string{*opts.TempDir}); err != nil {
+	if err := tarit(tarFile, []string{c.TempDir}); err != nil {
 		return err
 	}
 
-	if !*opts.NoEncrypt && *opts.EncryptPassword != "" {
-		key, err := deriveKey(*opts.EncryptPassword)
+	if c.encrypted() {
+		key, err := deriveKey(string(c.EncryptPassword))
 		if err != nil {
 			return errors.WithStack(err)
 		}
@@ -79,7 +198,7 @@ func processFiles(dataDir string, includeDirs []string, outputDir string, saniti
 	dirs = append(dirs, includeDirs...)
 
 	for _, dir := range dirs {
-		files, err := ioutil.ReadDir(dir)
+		files, err := os.ReadDir(dir)
 		if err != nil {
 			return errors.Wrapf(err, "Cannot get the listing of %q", dir)
 		}
@@ -136,11 +255,15 @@ func tarit(outfile string, srcPaths []string) error {
 	defer tw.Close()
 
 	for _, srcPath := range srcPaths {
-		files, err := ioutil.ReadDir(srcPath)
+		files, err := os.ReadDir(srcPath)
 		if err != nil {
 			return errors.Wrapf(err, "Cannot get the listing of %q", srcPath)
 		}
-		for _, file := range files {
+		for _, entry := range files {
+			file, err := entry.Info()
+			if err != nil {
+				return errors.Wrapf(err, "Cannot get information about %q", entry.Name())
+			}
 			// Ignore tar.gz files from previous runs
 			if strings.HasSuffix(file.Name(), ".tar.gz") {
 				log.Debugf("Skipping file %q", file.Name())
@@ -156,7 +279,7 @@ func tarit(outfile string, srcPaths []string) error {
 	return nil
 }
 
-func getCommandsToRun(defaultCmds []string, opts *cliOptions) ([]*exec.Cmd, []string, error) {
+func (c *CollectCmd) getCommandsToRun(defaultCmds []string) ([]*exec.Cmd, []string, error) {
 	log.Debug("Default commands to run:")
 	for i, cmd := range defaultCmds {
 		log.Debugf("%02d) %s", i, cmd)
@@ -166,22 +289,22 @@ func getCommandsToRun(defaultCmds []string, opts *cliOptions) ([]*exec.Cmd, []st
 	safeCmds := []string{}
 	notAllowedCmdsRe := regexp.MustCompile("(rm|fdisk|rmdir)")
 
-	if !*opts.NoCollect {
+	if c.Collect {
 		cmdList = append(cmdList, defaultCmds...)
 	}
 
-	if *opts.AdditionalCmds != nil {
-		cmdList = append(cmdList, *opts.AdditionalCmds...)
+	if c.AdditionalCmds != nil {
+		cmdList = append(cmdList, c.AdditionalCmds...)
 	}
 
 	for _, cmdstr := range cmdList {
-		cmdstr = strings.Replace(cmdstr, "$mysql-host", *opts.MySQLHost, -1)
-		cmdstr = strings.Replace(cmdstr, "$mysql-port", fmt.Sprintf("%d", *opts.MySQLPort), -1)
-		cmdstr = strings.Replace(cmdstr, "$mysql-user", *opts.MySQLUser, -1)
-		cmdstr = strings.Replace(cmdstr, "$temp-dir", *opts.TempDir, -1)
+		cmdstr = strings.Replace(cmdstr, "$mysql-host", c.MySQLHost, -1)
+		cmdstr = strings.Replace(cmdstr, "$mysql-port", fmt.Sprintf("%d", c.MySQLPort), -1)
+		cmdstr = strings.Replace(cmdstr, "$mysql-user", c.MySQLUser, -1)
+		cmdstr = strings.Replace(cmdstr, "$temp-dir", c.TempDir, -1)
 		safeCmd := cmdstr
 		safeCmd = strings.Replace(safeCmd, "$mysql-pass", "********", -1)
-		cmdstr = strings.Replace(cmdstr, "$mysql-pass", *opts.MySQLPass, -1)
+		cmdstr = strings.Replace(cmdstr, "$mysql-pass", string(c.MySQLPass), -1)
 
 		args, err := shellwords.Parse(cmdstr)
 		if err != nil {
@@ -259,7 +382,7 @@ func getTempDir() (string, error) {
 		return "", errors.Wrap(err, "Cannot get current user information")
 	}
 
-	dir, err := ioutil.TempDir(user.HomeDir, "sanitize_")
+	dir, err := os.MkdirTemp(user.HomeDir, "sanitize_")
 	if err != nil {
 		return "", errors.Wrap(err, "Cannot create temporary directory")
 	}
