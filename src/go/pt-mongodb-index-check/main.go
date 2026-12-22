@@ -27,10 +27,10 @@ import (
 	"github.com/alecthomas/kong"
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
-	"go.mongodb.org/mongo-driver/mongo/readpref"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 
 	"github.com/percona/percona-toolkit/src/go/lib/config"
 	"github.com/percona/percona-toolkit/src/go/lib/versioncheck"
@@ -308,7 +308,7 @@ func main() {
 		args.WarmupDays, args.LowUsageThreshold, args.LargeIndexSize,
 		args.IncludeLowUsage, args.CrossReferenceDuplicates)
 
-	client, err := mongo.Connect(ctx, options.Client().ApplyURI(args.URI))
+	client, err := mongo.Connect(options.Client().ApplyURI(args.URI))
 	if err != nil {
 		log.Fatalf("Cannot connect to the database: %q", err)
 	}
@@ -320,7 +320,7 @@ func main() {
 	log.Debugf("connected (redacted-uri=%s)", redactMongoURI(args.URI))
 
 	if args.AllDatabases {
-		args.Databases, err = client.ListDatabaseNames(ctx, primitive.D{})
+		args.Databases, err = client.ListDatabaseNames(ctx, bson.D{})
 		if err != nil {
 			log.Fatalf("cannot list all databases: %s", err)
 		}
@@ -546,7 +546,7 @@ func analyzeUnused(
 	databases, collections []string,
 	cfg indexes.AnalysisConfig,
 	duplicates []indexes.Duplicate,
-	shardKeys map[string]primitive.D,
+	shardKeys map[string]bson.D,
 	failed map[string]bool,
 ) ([]indexes.IndexAnalysis, analysisScope, map[string]map[string]int64) {
 	var allAnalysis []indexes.IndexAnalysis
@@ -656,7 +656,7 @@ func analyzeUnused(
 	return allAnalysis, scope, sizes
 }
 
-func findDuplicated(ctx context.Context, client *mongo.Client, databases []string, collections []string, shardKeys map[string]primitive.D, failed map[string]bool) ([]indexes.Duplicate, []indexes.SkippedDuplicate) {
+func findDuplicated(ctx context.Context, client *mongo.Client, databases []string, collections []string, shardKeys map[string]bson.D, failed map[string]bool) ([]indexes.Duplicate, []indexes.SkippedDuplicate) {
 	duplicated := []indexes.Duplicate{}
 	var skipped []indexes.SkippedDuplicate
 	var err error

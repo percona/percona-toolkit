@@ -18,28 +18,28 @@ import (
 	"strings"
 
 	"github.com/pkg/errors"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 var systemDBs = []string{"admin", "config", "local", "system.profile"} //nolint:gochecknoglobals
 // IndexStat hold an index usage statistics.
 type IndexStat struct {
 	Accesses struct {
-		Ops   int64              `bson:"ops"`
-		Since primitive.DateTime `bson:"since"`
+		Ops   int64         `bson:"ops"`
+		Since bson.DateTime `bson:"since"`
 	} `bson:"accesses"`
 	Spec struct {
-		Name      string      `bson:"name"`
-		Namespace string      `bson:"ns"`
-		V         int32       `bson:"v"`
-		Key       primitive.D `bson:"key"`
+		Name      string   `bson:"name"`
+		Namespace string   `bson:"ns"`
+		V         int32    `bson:"v"`
+		Key       IndexKey `bson:"key"`
 	} `bson:"spec"`
-	Name       string      `bson:"name"`
-	Key        primitive.D `bson:"key"`
-	Host       string      `bson:"host"`
-	Shard      string      `bson:"shard"`
-	ShardCount int         `bson:"-"`
+	Name       string   `bson:"name"`
+	Key        IndexKey `bson:"key"`
+	Host       string   `bson:"host"`
+	Shard      string   `bson:"shard"`
+	ShardCount int      `bson:"-"`
 }
 
 // NormalizeIndexStat fills top-level name/key from spec when the driver or
@@ -77,14 +77,14 @@ func IsSystemCollection(collection string) bool {
 }
 
 func CollectionNames(ctx context.Context, client *mongo.Client, database string) ([]string, error) {
-	filter := primitive.D{{Key: "type", Value: primitive.D{{Key: "$ne", Value: "view"}}}}
+	filter := bson.D{{Key: "type", Value: bson.D{{Key: "$ne", Value: "view"}}}}
 	return client.Database(database).ListCollectionNames(ctx, filter)
 }
 
 // FindUnusedIndexes returns a list of unused indexes for the given database and collection.
 func FindUnused(ctx context.Context, client *mongo.Client, database, collection string) ([]IndexStat, error) {
 	aggregation := mongo.Pipeline{
-		{{Key: "$indexStats", Value: primitive.M{}}},
+		{{Key: "$indexStats", Value: bson.M{}}},
 	}
 
 	if in(database, systemDBs) {

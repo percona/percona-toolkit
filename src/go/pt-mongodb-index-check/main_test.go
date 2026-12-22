@@ -24,8 +24,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	tu "github.com/percona/percona-toolkit/src/go/internal/testutils"
 	"github.com/percona/percona-toolkit/src/go/pt-mongodb-index-check/indexes"
@@ -263,7 +263,7 @@ func TestOutput_checkUnused_noDuplicateSection(t *testing.T) {
 		{
 			Namespace:      "mydb.orders",
 			IndexName:      "idx_old",
-			IndexKey:       primitive.D{{Key: "old", Value: int32(1)}},
+			IndexKey:       indexes.IndexKey{{Key: "old", Value: int32(1)}},
 			Recommendation: indexes.RecommendMonitor,
 			Reason:         "test reason",
 		},
@@ -294,14 +294,14 @@ func TestOutput_checkAll_bothSections(t *testing.T) {
 		{
 			Namespace:      "mydb.orders",
 			IndexName:      "idx_test",
-			IndexKey:       primitive.D{{Key: "test", Value: int32(1)}},
+			IndexKey:       indexes.IndexKey{{Key: "test", Value: int32(1)}},
 			Recommendation: indexes.RecommendMonitor,
 			Reason:         "monitoring",
 		},
 		{
 			Namespace:      "mydb.orders.archive",
 			IndexName:      "idx_old",
-			IndexKey:       primitive.D{{Key: "old", Value: int32(1)}},
+			IndexKey:       indexes.IndexKey{{Key: "old", Value: int32(1)}},
 			Recommendation: indexes.RecommendSafeToDrop,
 			Reason:         "unused",
 		},
@@ -453,17 +453,17 @@ func TestAnalyzeUnusedReadsSizesOnlyWhenNeeded(t *testing.T) {
 
 	defer db.Drop(ctx) //nolint:errcheck
 
-	_, err = db.Collection("unused").InsertMany(ctx, []interface{}{primitive.M{"a": 1}, primitive.M{"a": 2}})
+	_, err = db.Collection("unused").InsertMany(ctx, []interface{}{bson.M{"a": 1}, bson.M{"a": 2}})
 	require.NoError(t, err)
-	_, err = db.Collection("unused").Indexes().CreateOne(ctx, mongo.IndexModel{Keys: primitive.D{{Key: "a", Value: 1}}})
+	_, err = db.Collection("unused").Indexes().CreateOne(ctx, mongo.IndexModel{Keys: bson.D{{Key: "a", Value: 1}}})
 	require.NoError(t, err)
-	_, err = db.Collection("empty").Indexes().CreateOne(ctx, mongo.IndexModel{Keys: primitive.D{{Key: "b", Value: 1}}})
+	_, err = db.Collection("empty").Indexes().CreateOne(ctx, mongo.IndexModel{Keys: bson.D{{Key: "b", Value: 1}}})
 	require.NoError(t, err)
 
 	cfg := indexes.DefaultAnalysisConfig()
 	cfg.WarmupDays = 0
 
-	analysis, scope, sizes := analyzeUnused(ctx, client, []string{dbname}, []string{"unused", "empty", "missing"}, cfg, nil, map[string]primitive.D{}, map[string]bool{})
+	analysis, scope, sizes := analyzeUnused(ctx, client, []string{dbname}, []string{"unused", "empty", "missing"}, cfg, nil, map[string]bson.D{}, map[string]bool{})
 
 	byName := map[string]indexes.IndexAnalysis{}
 	for _, a := range analysis {

@@ -24,8 +24,7 @@ import (
 
 	"github.com/Masterminds/semver"
 	"github.com/stretchr/testify/assert"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	tu "github.com/percona/percona-toolkit/src/go/internal/testutils"
 	"github.com/percona/percona-toolkit/src/go/lib/tutil"
@@ -65,7 +64,7 @@ func TestExplain(t *testing.T) {
 		t.Fatalf("cannot list samples: %s", err)
 	}
 
-	res := client.Database("admin").RunCommand(ctx, primitive.M{"buildInfo": 1})
+	res := client.Database("admin").RunCommand(ctx, bson.M{"buildInfo": 1})
 	if res.Err() != nil {
 		t.Fatalf("Cannot get buildInfo: %s", err)
 	}

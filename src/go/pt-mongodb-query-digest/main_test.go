@@ -32,8 +32,8 @@ import (
 	"time"
 
 	"github.com/alecthomas/kong"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/percona/percona-toolkit/src/go/lib/config"
 	"github.com/percona/percona-toolkit/src/go/lib/profiling"
@@ -71,7 +71,7 @@ func TestMain(m *testing.M) {
 		os.Exit(m.Run())
 	}
 
-	client, err = mongo.Connect(context.TODO(), options.Client().ApplyURI(mongoDSN))
+	client, err = mongo.Connect(options.Client().ApplyURI(mongoDSN))
 	if err != nil {
 		log.Printf("Cannot connect: %s", err.Error())
 		os.Exit(1)
@@ -448,7 +448,7 @@ func testAllOperationsTemplate(t *testing.T, data Data) {
 Using those documents for the stats
 
 # Totals
-# Ratio    [0-9\.]+  \(docs scanned/returned\)
+# Ratio\s+[0-9\.]+  \(docs scanned/returned\)
 # Attribute            pct     total        min         max        avg         95%        stddev      median
 # ==================   ===   ========    ========    ========    ========    ========     =======    ========
 # Count \(docs\)             (\s*[0-9]+)\s
@@ -461,7 +461,7 @@ Using those documents for the stats
 	//
 	queryTpl := `
 # Query [0-9]+:  [0-9\.]+ QPS, ID {{.ID}}
-# Ratio    [0-9\.]+  \(docs scanned/returned\)
+# Ratio\s+[0-9\.]+  \(docs scanned/returned\)
 # Time range: .* to .*
 # Attribute            pct     total        min         max        avg         95%        stddev      median
 # ==================   ===   ========    ========    ========    ========    ========     =======    ========

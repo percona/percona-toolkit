@@ -7,6 +7,8 @@
 Performs checks on MongoDB indexes: identifies duplicated (prefix) indexes and
 analyzes unused indexes with a multi-signal scoring system.
 
+.. note:: Requires MongoDB 4.4 or later.
+
 Checks available
 ================
 

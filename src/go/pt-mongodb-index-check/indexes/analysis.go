@@ -17,8 +17,6 @@ import (
 	"fmt"
 	"math"
 	"time"
-
-	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
 const (
@@ -63,9 +61,9 @@ func DefaultAnalysisConfig() AnalysisConfig {
 
 // IndexAnalysis holds the full analysis result for a single index.
 type IndexAnalysis struct {
-	Namespace string      `json:"namespace"`
-	IndexName string      `json:"indexName"`
-	IndexKey  primitive.D `json:"indexKey"`
+	Namespace string   `json:"namespace"`
+	IndexName string   `json:"indexName"`
+	IndexKey  IndexKey `json:"indexKey"`
 
 	AccessOps   int64     `json:"accessOps"`
 	AccessSince time.Time `json:"accessSince"`
@@ -95,7 +93,7 @@ type IndexAnalysis struct {
 type IndexRecord struct {
 	Namespace string
 	IndexName string
-	IndexKey  primitive.D
+	IndexKey  IndexKey
 
 	AccessOps   int64
 	AccessSince time.Time

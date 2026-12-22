@@ -19,13 +19,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AlekSi/pointer"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
-	"gopkg.in/mgo.v2/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	tu "github.com/percona/percona-toolkit/src/go/internal/testutils"
 )
@@ -49,7 +47,7 @@ func TestDuplicateIndexes(t *testing.T) {
 	_, err = database.Collection(collname).InsertOne(ctx, bson.M{"f1": 1, "f2": "2", "f3": "a", "f4": "c"})
 	assert.NoError(t, err)
 
-	testCases := []primitive.D{
+	testCases := []bson.D{
 		{{Key: "f1", Value: 1}, {Key: "f2", Value: -1}, {Key: "f3", Value: 1}, {Key: "f4", Value: 1}},
 		{{Key: "f1", Value: 1}, {Key: "f2", Value: -1}, {Key: "f3", Value: 1}, {Key: "f4", Value: 1}}, // this will throw a duplicate index error
 		{{Key: "f1", Value: 1}, {Key: "f2", Value: -1}, {Key: "f3", Value: 1}},
@@ -60,10 +58,8 @@ func TestDuplicateIndexes(t *testing.T) {
 	errCount := 0
 	for i, tc := range testCases {
 		mod := mongo.IndexModel{
-			Keys: tc,
-			Options: &options.IndexOptions{
-				Name: pointer.ToString(fmt.Sprintf("idx_%02d", i)),
-			},
+			Keys:    tc,
+			Options: options.Index().SetName(fmt.Sprintf("idx_%02d", i)),
 		}
 		_, err := database.Collection(collname).Indexes().CreateOne(ctx, mod)
 		if err != nil {
@@ -132,9 +128,9 @@ func TestDuplicateIndexes(t *testing.T) {
 
 func TestDuplicatePairsComparesWholeFieldNames(t *testing.T) {
 	got, _ := duplicatePairs("db.c", []collectionIndex{
-		{Name: "a_1", Key: primitive.D{{Key: "a", Value: int32(1)}}},
-		{Name: "ab_1_x_1", Key: primitive.D{{Key: "ab", Value: int32(1)}, {Key: "x", Value: int32(1)}}},
-		{Name: "a_1_b_1", Key: primitive.D{{Key: "a", Value: int32(1)}, {Key: "b", Value: int32(1)}}},
+		{Name: "a_1", Key: bson.D{{Key: "a", Value: int32(1)}}},
+		{Name: "ab_1_x_1", Key: bson.D{{Key: "ab", Value: int32(1)}, {Key: "x", Value: int32(1)}}},
+		{Name: "a_1_b_1", Key: bson.D{{Key: "a", Value: int32(1)}, {Key: "b", Value: int32(1)}}},
 	})
 
 	require.Len(t, got, 1)
@@ -144,12 +140,12 @@ func TestDuplicatePairsComparesWholeFieldNames(t *testing.T) {
 
 func TestDuplicatePairsMarksConstraintPrefixes(t *testing.T) {
 	got, _ := duplicatePairs("db.c", []collectionIndex{
-		{Name: "u_1", Key: primitive.D{{Key: "u", Value: int32(1)}}, Unique: true},
-		{Name: "u_1_b_1", Key: primitive.D{{Key: "u", Value: int32(1)}, {Key: "b", Value: int32(1)}}, Unique: true},
-		{Name: "t_1", Key: primitive.D{{Key: "t", Value: int32(1)}}, ExpireAfterSeconds: int32(60)},
-		{Name: "t_1_b_1", Key: primitive.D{{Key: "t", Value: int32(1)}, {Key: "b", Value: int32(1)}}},
-		{Name: "p_1", Key: primitive.D{{Key: "p", Value: int32(1)}}},
-		{Name: "p_1_b_1", Key: primitive.D{{Key: "p", Value: int32(1)}, {Key: "b", Value: int32(1)}}},
+		{Name: "u_1", Key: bson.D{{Key: "u", Value: int32(1)}}, Unique: true},
+		{Name: "u_1_b_1", Key: bson.D{{Key: "u", Value: int32(1)}, {Key: "b", Value: int32(1)}}, Unique: true},
+		{Name: "t_1", Key: bson.D{{Key: "t", Value: int32(1)}}, ExpireAfterSeconds: int32(60)},
+		{Name: "t_1_b_1", Key: bson.D{{Key: "t", Value: int32(1)}, {Key: "b", Value: int32(1)}}},
+		{Name: "p_1", Key: bson.D{{Key: "p", Value: int32(1)}}},
+		{Name: "p_1_b_1", Key: bson.D{{Key: "p", Value: int32(1)}, {Key: "b", Value: int32(1)}}},
 	})
 
 	byName := map[string]Duplicate{}
@@ -168,13 +164,13 @@ func TestDuplicatePairsMarksConstraintPrefixes(t *testing.T) {
 
 func TestDuplicatePairsListsSkippedPairs(t *testing.T) {
 	dups, skipped := duplicatePairs("db.people", []collectionIndex{
-		{Name: "name_1", Key: primitive.D{{Key: "name", Value: int32(1)}}, PartialFilter: primitive.M{"age": primitive.M{"$gt": 50}}},
+		{Name: "name_1", Key: bson.D{{Key: "name", Value: int32(1)}}, PartialFilter: bson.M{"age": bson.M{"$gt": 50}}},
 		{
-			Name: "name_1_surname_1", Key: primitive.D{{Key: "name", Value: int32(1)}, {Key: "surname", Value: int32(1)}},
-			PartialFilter: primitive.M{"age": primitive.M{"$lte": 30}},
+			Name: "name_1_surname_1", Key: bson.D{{Key: "name", Value: int32(1)}, {Key: "surname", Value: int32(1)}},
+			PartialFilter: bson.M{"age": bson.M{"$lte": 30}},
 		},
-		{Name: "s_1", Key: primitive.D{{Key: "s", Value: int32(1)}}, Sparse: true},
-		{Name: "s_1_x_1", Key: primitive.D{{Key: "s", Value: int32(1)}, {Key: "x", Value: int32(1)}}},
+		{Name: "s_1", Key: bson.D{{Key: "s", Value: int32(1)}}, Sparse: true},
+		{Name: "s_1_x_1", Key: bson.D{{Key: "s", Value: int32(1)}, {Key: "x", Value: int32(1)}}},
 	})
 
 	assert.Empty(t, dups)
@@ -186,16 +182,16 @@ func TestDuplicatePairsListsSkippedPairs(t *testing.T) {
 
 func TestDuplicatePairsSkipsUnusableContainers(t *testing.T) {
 	dups, skipped := duplicatePairs("db.c", []collectionIndex{
-		{Name: "s_1", Key: primitive.D{{Key: "s", Value: int32(1)}}},
-		{Name: "s_1_body_text", Key: primitive.D{{Key: "s", Value: int32(1)}, {Key: "_fts", Value: "text"}, {Key: "_ftsx", Value: int32(1)}}},
-		{Name: "g_1", Key: primitive.D{{Key: "g", Value: int32(1)}}},
-		{Name: "g_1_loc_2dsphere", Key: primitive.D{{Key: "g", Value: int32(1)}, {Key: "loc", Value: "2dsphere"}}},
-		{Name: "h_1", Key: primitive.D{{Key: "h", Value: int32(1)}}},
-		{Name: "h_1_x_1", Key: primitive.D{{Key: "h", Value: int32(1)}, {Key: "x", Value: int32(1)}}, Hidden: true},
-		{Name: "p_1", Key: primitive.D{{Key: "p", Value: int32(1)}}},
-		{Name: "p_geoHaystack_t_1", Key: primitive.D{{Key: "p", Value: "geoHaystack"}, {Key: "t", Value: int32(1)}}},
-		{Name: "loc_2dsphere", Key: primitive.D{{Key: "loc", Value: "2dsphere"}}},
-		{Name: "loc_2dsphere_b_1", Key: primitive.D{{Key: "loc", Value: "2dsphere"}, {Key: "b", Value: int32(1)}}},
+		{Name: "s_1", Key: bson.D{{Key: "s", Value: int32(1)}}},
+		{Name: "s_1_body_text", Key: bson.D{{Key: "s", Value: int32(1)}, {Key: "_fts", Value: "text"}, {Key: "_ftsx", Value: int32(1)}}},
+		{Name: "g_1", Key: bson.D{{Key: "g", Value: int32(1)}}},
+		{Name: "g_1_loc_2dsphere", Key: bson.D{{Key: "g", Value: int32(1)}, {Key: "loc", Value: "2dsphere"}}},
+		{Name: "h_1", Key: bson.D{{Key: "h", Value: int32(1)}}},
+		{Name: "h_1_x_1", Key: bson.D{{Key: "h", Value: int32(1)}, {Key: "x", Value: int32(1)}}, Hidden: true},
+		{Name: "p_1", Key: bson.D{{Key: "p", Value: int32(1)}}},
+		{Name: "p_geoHaystack_t_1", Key: bson.D{{Key: "p", Value: "geoHaystack"}, {Key: "t", Value: int32(1)}}},
+		{Name: "loc_2dsphere", Key: bson.D{{Key: "loc", Value: "2dsphere"}}},
+		{Name: "loc_2dsphere_b_1", Key: bson.D{{Key: "loc", Value: "2dsphere"}, {Key: "b", Value: int32(1)}}},
 	})
 
 	require.Len(t, dups, 1)
@@ -235,8 +231,8 @@ func TestFindDuplicatedPrefixRules(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	ab := primitive.D{{Key: "a", Value: 1}, {Key: "b", Value: 1}}
-	a := primitive.D{{Key: "a", Value: 1}}
+	ab := bson.D{{Key: "a", Value: 1}, {Key: "b", Value: 1}}
+	a := bson.D{{Key: "a", Value: 1}}
 
 	create("uq",
 		mongo.IndexModel{Keys: a, Options: options.Index().SetUnique(true)},
@@ -246,22 +242,22 @@ func TestFindDuplicatedPrefixRules(t *testing.T) {
 		mongo.IndexModel{Keys: ab})
 	create("names",
 		mongo.IndexModel{Keys: a},
-		mongo.IndexModel{Keys: primitive.D{{Key: "ab", Value: 1}, {Key: "x", Value: 1}}})
+		mongo.IndexModel{Keys: bson.D{{Key: "ab", Value: 1}, {Key: "x", Value: 1}}})
 	create("people",
 		mongo.IndexModel{
-			Keys:    primitive.D{{Key: "name", Value: 1}},
-			Options: options.Index().SetPartialFilterExpression(primitive.M{"age": primitive.M{"$gt": 50}}),
+			Keys:    bson.D{{Key: "name", Value: 1}},
+			Options: options.Index().SetPartialFilterExpression(bson.M{"age": bson.M{"$gt": 50}}),
 		},
 		mongo.IndexModel{
-			Keys:    primitive.D{{Key: "name", Value: 1}, {Key: "surname", Value: 1}},
-			Options: options.Index().SetPartialFilterExpression(primitive.M{"age": primitive.M{"$lte": 30}}),
+			Keys:    bson.D{{Key: "name", Value: 1}, {Key: "surname", Value: 1}},
+			Options: options.Index().SetPartialFilterExpression(bson.M{"age": bson.M{"$lte": 30}}),
 		})
 	create("text",
 		mongo.IndexModel{Keys: a},
-		mongo.IndexModel{Keys: primitive.D{{Key: "a", Value: 1}, {Key: "body", Value: "text"}}})
+		mongo.IndexModel{Keys: bson.D{{Key: "a", Value: 1}, {Key: "body", Value: "text"}}})
 	create("geo",
 		mongo.IndexModel{Keys: a},
-		mongo.IndexModel{Keys: primitive.D{{Key: "a", Value: 1}, {Key: "loc", Value: "2dsphere"}}})
+		mongo.IndexModel{Keys: bson.D{{Key: "a", Value: 1}, {Key: "loc", Value: "2dsphere"}}})
 
 	dups, _, err := FindDuplicated(ctx, client, dbname, "uq")
 	require.NoError(t, err)
@@ -295,4 +291,21 @@ func TestFindDuplicatedPrefixRules(t *testing.T) {
 	assert.Empty(t, dups)
 	require.Len(t, skipped, 1)
 	assert.Equal(t, "the container is a geospatial index", skipped[0].Reason)
+}
+
+func TestPartialFilterFieldOrder(t *testing.T) {
+	decode := func(conditions bson.D) collectionIndex {
+		doc, err := bson.Marshal(bson.D{{Key: "partialFilterExpression", Value: bson.D{{Key: "a", Value: conditions}}}})
+		require.NoError(t, err)
+
+		var idx collectionIndex
+		require.NoError(t, bson.Unmarshal(doc, &idx))
+
+		return idx
+	}
+
+	idx := decode(bson.D{{Key: "$gt", Value: 1}, {Key: "$lt", Value: 5}})
+
+	assert.Empty(t, differingIndexOption(idx, decode(bson.D{{Key: "$lt", Value: 5}, {Key: "$gt", Value: 1}})))
+	assert.Equal(t, "partialFilterExpression", differingIndexOption(idx, decode(bson.D{{Key: "$gt", Value: 1}, {Key: "$lt", Value: 6}})))
 }

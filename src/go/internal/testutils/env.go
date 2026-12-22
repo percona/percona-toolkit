@@ -22,8 +22,8 @@ import (
 	"strings"
 	"time"
 
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 const (
@@ -218,7 +218,7 @@ func TestClient(ctx context.Context, port string) (*mongo.Client, error) {
 		}
 	}
 
-	client, err := mongo.Connect(ctx, co)
+	client, err := mongo.Connect(co)
 	if err != nil {
 		return nil, err
 	}

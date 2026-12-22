@@ -22,20 +22,20 @@ import (
 
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 type collectionIndex struct {
-	Name          string      `bson:"name"`
-	Namespace     string      `bson:"ns"`
-	V             int         `bson:"v"`
-	Key           primitive.D `bson:"key"`
-	PartialFilter primitive.M `bson:"partialFilterExpression,omitempty"`
-	Sparse        bool        `bson:"sparse,omitempty"`
-	Unique        bool        `bson:"unique,omitempty"`
-	Collation     primitive.M `bson:"collation,omitempty"`
-	Hidden        bool        `bson:"hidden,omitempty"`
+	Name          string `bson:"name"`
+	Namespace     string `bson:"ns"`
+	V             int    `bson:"v"`
+	Key           bson.D `bson:"key"`
+	PartialFilter bson.M `bson:"partialFilterExpression,omitempty"`
+	Sparse        bool   `bson:"sparse,omitempty"`
+	Unique        bool   `bson:"unique,omitempty"`
+	Collation     bson.M `bson:"collation,omitempty"`
+	Hidden        bool   `bson:"hidden,omitempty"`
 
 	ExpireAfterSeconds interface{} `bson:"expireAfterSeconds,omitempty"`
 }
@@ -54,10 +54,10 @@ func (di collectionIndex) ComparableKey() string {
 // with B-tree directions.
 //
 // MongoDB 8.x may encode the "hashed" key value as BSON Symbol (type 0x0E)
-// rather than a plain BSON String (type 0x02). primitive.Symbol is a distinct
+// rather than a plain BSON String (type 0x02). bson.Symbol is a distinct
 // Go named type (type Symbol string) so it does not match case string and
 // requires its own branch.
-func keyToken(elem primitive.E) string {
+func keyToken(elem bson.E) string {
 	log.Debugf("keyToken field=%q type=%T value=%v", elem.Key, elem.Value, elem.Value)
 	switch v := elem.Value.(type) {
 	case int32:
@@ -82,7 +82,7 @@ func keyToken(elem primitive.E) string {
 		default:
 			return "+" + elem.Key
 		}
-	case primitive.Symbol:
+	case bson.Symbol:
 		s := string(v)
 		switch s {
 		case "hashed", "text", "2dsphere", "2d", "geoHaystack":
@@ -109,7 +109,7 @@ func keyToken(elem primitive.E) string {
 	}
 }
 
-func sign(elem primitive.E) string {
+func sign(elem bson.E) string {
 	sign := "+"
 	switch v := elem.Value.(type) {
 	case int32:
@@ -125,7 +125,7 @@ func sign(elem primitive.E) string {
 }
 
 // IndexKey holds the list of fields that are part of an index, along with the field order.
-type IndexKey []primitive.E
+type IndexKey []bson.E
 
 // String returns the index fields as a string. The + sign means ascending on this field
 // and a - sign indicates a descending order for that field.
@@ -158,10 +158,35 @@ type SkippedDuplicate struct {
 	Reason        string
 }
 
+func unordered(value interface{}) interface{} {
+	switch v := value.(type) {
+	case bson.M:
+		m := make(bson.M, len(v))
+		for key, elem := range v {
+			m[key] = unordered(elem)
+		}
+		return m
+	case bson.D:
+		m := make(bson.M, len(v))
+		for _, elem := range v {
+			m[elem.Key] = unordered(elem.Value)
+		}
+		return m
+	case bson.A:
+		a := make(bson.A, len(v))
+		for i, elem := range v {
+			a[i] = unordered(elem)
+		}
+		return a
+	default:
+		return v
+	}
+}
+
 func differingIndexOption(shorter, longer collectionIndex) string {
 	hasPartialI := len(shorter.PartialFilter) > 0
 	hasPartialJ := len(longer.PartialFilter) > 0
-	if hasPartialI != hasPartialJ || (hasPartialI && !reflect.DeepEqual(shorter.PartialFilter, longer.PartialFilter)) {
+	if hasPartialI != hasPartialJ || (hasPartialI && !reflect.DeepEqual(unordered(shorter.PartialFilter), unordered(longer.PartialFilter))) {
 		return "partialFilterExpression"
 	}
 
@@ -171,7 +196,7 @@ func differingIndexOption(shorter, longer collectionIndex) string {
 
 	hasCollI := len(shorter.Collation) > 0
 	hasCollJ := len(longer.Collation) > 0
-	if hasCollI != hasCollJ || (hasCollI && !reflect.DeepEqual(shorter.Collation, longer.Collation)) {
+	if hasCollI != hasCollJ || (hasCollI && !reflect.DeepEqual(unordered(shorter.Collation), unordered(longer.Collation))) {
 		return "collation"
 	}
 
@@ -197,7 +222,7 @@ func unusableContainer(prefix, container collectionIndex) string {
 }
 
 func FindDuplicated(ctx context.Context, client *mongo.Client, database, collection string) ([]Duplicate, []SkippedDuplicate, error) {
-	cursor, err := client.Database(database).Collection(collection).Indexes().List(ctx, nil)
+	cursor, err := client.Database(database).Collection(collection).Indexes().List(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -212,11 +237,11 @@ func FindDuplicated(ctx context.Context, client *mongo.Client, database, collect
 	return dups, skipped, nil
 }
 
-func isKeyPrefix(prefix, key primitive.D) bool {
+func isKeyPrefix(prefix, key bson.D) bool {
 	return len(prefix) < len(key) && keyStartsWith(key, prefix)
 }
 
-func keyStartsWith(key, prefix primitive.D) bool {
+func keyStartsWith(key, prefix bson.D) bool {
 	if len(prefix) == 0 || len(prefix) > len(key) {
 		return false
 	}
@@ -271,9 +296,9 @@ func duplicatePairs(namespace string, results []collectionIndex) ([]Duplicate, [
 			idx := Duplicate{
 				Namespace:     namespace,
 				Name:          results[i].Name,
-				Key:           make([]primitive.E, len(results[i].Key)),
+				Key:           make([]bson.E, len(results[i].Key)),
 				ContainerName: results[j].Name,
-				ContainerKey:  make([]primitive.E, len(results[j].Key)),
+				ContainerKey:  make([]bson.E, len(results[j].Key)),
 			}
 			copy(idx.Key, results[i].Key)
 			copy(idx.ContainerKey, results[j].Key)
@@ -294,11 +319,11 @@ func duplicatePairs(namespace string, results []collectionIndex) ([]Duplicate, [
 	return di, skipped
 }
 
-func SkipShardKeyPrefixes(dups []Duplicate, skipped []SkippedDuplicate, shardKey primitive.D) ([]Duplicate, []SkippedDuplicate) {
+func SkipShardKeyPrefixes(dups []Duplicate, skipped []SkippedDuplicate, shardKey bson.D) ([]Duplicate, []SkippedDuplicate) {
 	kept := make([]Duplicate, 0, len(dups))
 
 	for _, d := range dups {
-		if keyStartsWith(primitive.D(d.Key), shardKey) {
+		if keyStartsWith(bson.D(d.Key), shardKey) {
 			skipped = append(skipped, SkippedDuplicate{
 				Namespace:     d.Namespace,
 				Name:          d.Name,

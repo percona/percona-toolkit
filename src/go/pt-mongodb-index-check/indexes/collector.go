@@ -19,21 +19,20 @@ import (
 	"strings"
 
 	"github.com/pkg/errors"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
-	"go.mongodb.org/mongo-driver/mongo/readpref"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 )
 
 // indexMetadata holds index properties from listIndexes that $indexStats doesn't provide.
 type indexMetadata struct {
-	Name                    string      `bson:"name"`
-	Key                     primitive.D `bson:"key"`
-	Unique                  bool        `bson:"unique,omitempty"`
-	Sparse                  bool        `bson:"sparse,omitempty"`
-	PartialFilterExpression primitive.M `bson:"partialFilterExpression,omitempty"`
-	Hidden                  bool        `bson:"hidden,omitempty"`
+	Name                    string   `bson:"name"`
+	Key                     IndexKey `bson:"key"`
+	Unique                  bool     `bson:"unique,omitempty"`
+	Sparse                  bool     `bson:"sparse,omitempty"`
+	PartialFilterExpression bson.M   `bson:"partialFilterExpression,omitempty"`
+	Hidden                  bool     `bson:"hidden,omitempty"`
 
 	// interface{} rather than an integer type: expireAfterSeconds can be a
 	// double, NaN or out of int32 range, which would fail to decode and lose
@@ -49,20 +48,20 @@ type collectionStats struct {
 }
 
 type shardedCollection struct {
-	Namespace string      `bson:"_id"`
-	Key       primitive.D `bson:"key"`
+	Namespace string `bson:"_id"`
+	Key       bson.D `bson:"key"`
 }
 
 type catalogEntry struct {
-	Namespace string      `bson:"ns"`
-	ShardKey  primitive.D `bson:"shardKey"`
+	Namespace string `bson:"ns"`
+	ShardKey  bson.D `bson:"shardKey"`
 }
 
-func CollectShardKeys(ctx context.Context, client *mongo.Client) (map[string]primitive.D, error) {
-	keys := make(map[string]primitive.D)
-	filter := primitive.D{
-		{Key: "dropped", Value: primitive.D{{Key: "$ne", Value: true}}},
-		{Key: "unsplittable", Value: primitive.D{{Key: "$ne", Value: true}}},
+func CollectShardKeys(ctx context.Context, client *mongo.Client) (map[string]bson.D, error) {
+	keys := make(map[string]bson.D)
+	filter := bson.D{
+		{Key: "dropped", Value: bson.D{{Key: "$ne", Value: true}}},
+		{Key: "unsplittable", Value: bson.D{{Key: "$ne", Value: true}}},
 	}
 
 	var failures []string
@@ -93,11 +92,11 @@ func CollectShardKeys(ctx context.Context, client *mongo.Client) (map[string]pri
 	return keys, nil
 }
 
-func ClusterCatalogShardKeys(ctx context.Context, client *mongo.Client, databases []string) (map[string]primitive.D, error) {
-	keys := make(map[string]primitive.D)
+func ClusterCatalogShardKeys(ctx context.Context, client *mongo.Client, databases []string) (map[string]bson.D, error) {
+	keys := make(map[string]bson.D)
 	pipeline := mongo.Pipeline{
-		{{Key: "$listClusterCatalog", Value: primitive.D{}}},
-		{{Key: "$match", Value: primitive.D{{Key: "sharded", Value: true}}}},
+		{{Key: "$listClusterCatalog", Value: bson.D{}}},
+		{{Key: "$match", Value: bson.D{{Key: "sharded", Value: true}}}},
 	}
 
 	for _, database := range databases {
@@ -144,9 +143,9 @@ func errorName(err error) string {
 	return err.Error()
 }
 
-func MarkShardKeyIndexes(records []IndexRecord, shardKey primitive.D) {
+func MarkShardKeyIndexes(records []IndexRecord, shardKey bson.D) {
 	for i := range records {
-		if keyStartsWith(records[i].IndexKey, shardKey) {
+		if keyStartsWith(bson.D(records[i].IndexKey), shardKey) {
 			records[i].IsShardKey = true
 		}
 	}
@@ -154,7 +153,7 @@ func MarkShardKeyIndexes(records []IndexRecord, shardKey primitive.D) {
 
 // CollectIndexMetadata retrieves index properties from listIndexes for a collection.
 func CollectIndexMetadata(ctx context.Context, client *mongo.Client, database, collection string) (map[string]indexMetadata, error) {
-	cursor, err := client.Database(database).Collection(collection).Indexes().List(ctx, nil)
+	cursor, err := client.Database(database).Collection(collection).Indexes().List(ctx)
 	if err != nil {
 		return nil, errors.Wrap(err, "cannot list indexes")
 	}
@@ -186,7 +185,7 @@ func CollectCollStats(ctx context.Context, client *mongo.Client, database, colle
 func CollectDocCount(ctx context.Context, client *mongo.Client, database, collection string) (collectionStats, error) {
 	var stats collectionStats
 
-	pipeline := mongo.Pipeline{{{Key: "$collStats", Value: primitive.D{{Key: "count", Value: primitive.D{}}}}}}
+	pipeline := mongo.Pipeline{{{Key: "$collStats", Value: bson.D{{Key: "count", Value: bson.D{}}}}}}
 	coll := client.Database(database).Collection(collection, options.Collection().SetReadPreference(readpref.Primary()))
 
 	cursor, err := coll.Aggregate(ctx, pipeline)
@@ -212,7 +211,7 @@ func CollectDocCount(ctx context.Context, client *mongo.Client, database, collec
 // Unlike FindUnused, this returns ALL indexes (not just ops==0) for the scoring engine.
 func CollectIndexStats(ctx context.Context, client *mongo.Client, database, collection string) ([]IndexStat, error) {
 	aggregation := mongo.Pipeline{
-		{{Key: "$indexStats", Value: primitive.M{}}},
+		{{Key: "$indexStats", Value: bson.M{}}},
 	}
 
 	coll := client.Database(database).Collection(collection, options.Collection().SetReadPreference(readpref.Primary()))

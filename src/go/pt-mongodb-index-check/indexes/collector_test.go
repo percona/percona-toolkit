@@ -21,8 +21,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	tu "github.com/percona/percona-toolkit/src/go/internal/testutils"
 )
@@ -47,9 +46,9 @@ func TestIndexMetadataDecodesAnyExpireAfterSeconds(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			raw, err := bson.Marshal(primitive.D{
+			raw, err := bson.Marshal(bson.D{
 				{Key: "v", Value: int32(2)},
-				{Key: "key", Value: primitive.D{{Key: "createdAt", Value: int32(1)}}},
+				{Key: "key", Value: bson.D{{Key: "createdAt", Value: int32(1)}}},
 				{Key: "name", Value: "createdAt_ttl"},
 				{Key: "expireAfterSeconds", Value: tt.value},
 			})
@@ -99,11 +98,11 @@ func TestCollectIndexMetadataOddExpireAfterSeconds(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.collection, func(t *testing.T) {
-			err := db.RunCommand(ctx, primitive.D{
+			err := db.RunCommand(ctx, bson.D{
 				{Key: "createIndexes", Value: tt.collection},
-				{Key: "indexes", Value: primitive.A{
-					primitive.D{
-						{Key: "key", Value: primitive.D{{Key: "createdAt", Value: int32(1)}}},
+				{Key: "indexes", Value: bson.A{
+					bson.D{
+						{Key: "key", Value: bson.D{{Key: "createdAt", Value: int32(1)}}},
 						{Key: "name", Value: "createdAt_ttl"},
 						{Key: "expireAfterSeconds", Value: tt.value},
 					},

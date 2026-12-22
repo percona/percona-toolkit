@@ -20,7 +20,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func baseConfig() AnalysisConfig {
@@ -274,11 +274,11 @@ func TestDifferingIndexOption(t *testing.T) {
 			name: "both partial, same filter - compatible",
 			shorter: collectionIndex{
 				Name:          "a",
-				PartialFilter: primitive.M{"status": "active"},
+				PartialFilter: bson.M{"status": "active"},
 			},
 			longer: collectionIndex{
 				Name:          "b",
-				PartialFilter: primitive.M{"status": "active"},
+				PartialFilter: bson.M{"status": "active"},
 			},
 			expected: "",
 		},
@@ -286,11 +286,11 @@ func TestDifferingIndexOption(t *testing.T) {
 			name: "both partial, different filter - NOT compatible",
 			shorter: collectionIndex{
 				Name:          "a",
-				PartialFilter: primitive.M{"status": "active"},
+				PartialFilter: bson.M{"status": "active"},
 			},
 			longer: collectionIndex{
 				Name:          "b",
-				PartialFilter: primitive.M{"status": "inactive"},
+				PartialFilter: bson.M{"status": "inactive"},
 			},
 			expected: "partialFilterExpression",
 		},
@@ -298,7 +298,7 @@ func TestDifferingIndexOption(t *testing.T) {
 			name: "one partial, one not - NOT compatible",
 			shorter: collectionIndex{
 				Name:          "a",
-				PartialFilter: primitive.M{"status": "active"},
+				PartialFilter: bson.M{"status": "active"},
 			},
 			longer: collectionIndex{
 				Name: "b",
@@ -333,11 +333,11 @@ func TestDifferingIndexOption(t *testing.T) {
 			name: "different collation - NOT compatible",
 			shorter: collectionIndex{
 				Name:      "a",
-				Collation: primitive.M{"locale": "en"},
+				Collation: bson.M{"locale": "en"},
 			},
 			longer: collectionIndex{
 				Name:      "b",
-				Collation: primitive.M{"locale": "fr"},
+				Collation: bson.M{"locale": "fr"},
 			},
 			expected: "collation",
 		},
@@ -345,7 +345,7 @@ func TestDifferingIndexOption(t *testing.T) {
 			name: "one collation, one not - NOT compatible",
 			shorter: collectionIndex{
 				Name:      "a",
-				Collation: primitive.M{"locale": "en"},
+				Collation: bson.M{"locale": "en"},
 			},
 			longer: collectionIndex{
 				Name: "b",
@@ -356,11 +356,11 @@ func TestDifferingIndexOption(t *testing.T) {
 			name: "same collation - compatible",
 			shorter: collectionIndex{
 				Name:      "a",
-				Collation: primitive.M{"locale": "en"},
+				Collation: bson.M{"locale": "en"},
 			},
 			longer: collectionIndex{
 				Name:      "b",
-				Collation: primitive.M{"locale": "en"},
+				Collation: bson.M{"locale": "en"},
 			},
 			expected: "",
 		},
@@ -399,11 +399,11 @@ func TestBuildIndexRecords(t *testing.T) {
 	stats := []IndexStat{
 		{
 			Name: "idx_a",
-			Key:  primitive.D{{Key: "a", Value: int32(1)}},
+			Key:  IndexKey{{Key: "a", Value: int32(1)}},
 		},
 	}
 	stats[0].Accesses.Ops = 100
-	stats[0].Accesses.Since = primitive.NewDateTimeFromTime(now.AddDate(0, 0, -10))
+	stats[0].Accesses.Since = bson.NewDateTimeFromTime(now.AddDate(0, 0, -10))
 
 	meta := map[string]indexMetadata{
 		"idx_a": {
@@ -431,15 +431,15 @@ func TestBuildIndexRecords(t *testing.T) {
 }
 
 func TestAggregateShardStats(t *testing.T) {
-	since1 := primitive.NewDateTimeFromTime(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC))
-	since2 := primitive.NewDateTimeFromTime(time.Date(2024, 1, 5, 0, 0, 0, 0, time.UTC))
-	since3 := primitive.NewDateTimeFromTime(time.Date(2024, 1, 10, 0, 0, 0, 0, time.UTC))
+	since1 := bson.NewDateTimeFromTime(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC))
+	since2 := bson.NewDateTimeFromTime(time.Date(2024, 1, 5, 0, 0, 0, 0, time.UTC))
+	since3 := bson.NewDateTimeFromTime(time.Date(2024, 1, 10, 0, 0, 0, 0, time.UTC))
 
 	stats := []IndexStat{
-		{Name: "idx_a", Key: primitive.D{{Key: "a", Value: int32(1)}}, Host: "shard1:27018"},
-		{Name: "idx_a", Key: primitive.D{{Key: "a", Value: int32(1)}}, Host: "shard2:27018"},
-		{Name: "idx_a", Key: primitive.D{{Key: "a", Value: int32(1)}}, Host: "shard3:27018"},
-		{Name: "idx_b", Key: primitive.D{{Key: "b", Value: int32(1)}}, Host: "shard1:27018"},
+		{Name: "idx_a", Key: IndexKey{{Key: "a", Value: int32(1)}}, Host: "shard1:27018"},
+		{Name: "idx_a", Key: IndexKey{{Key: "a", Value: int32(1)}}, Host: "shard2:27018"},
+		{Name: "idx_a", Key: IndexKey{{Key: "a", Value: int32(1)}}, Host: "shard3:27018"},
+		{Name: "idx_b", Key: IndexKey{{Key: "b", Value: int32(1)}}, Host: "shard1:27018"},
 	}
 	stats[0].Accesses.Ops = 100
 	stats[0].Accesses.Since = since1
@@ -465,10 +465,10 @@ func TestAggregateShardStats(t *testing.T) {
 }
 
 func TestAggregateShardStats_singleShard(t *testing.T) {
-	since := primitive.NewDateTimeFromTime(time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC))
+	since := bson.NewDateTimeFromTime(time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC))
 	stats := []IndexStat{
-		{Name: "idx_x", Key: primitive.D{{Key: "x", Value: int32(1)}}, Host: "primary:27017"},
-		{Name: "idx_y", Key: primitive.D{{Key: "y", Value: int32(-1)}}, Host: "primary:27017"},
+		{Name: "idx_x", Key: IndexKey{{Key: "x", Value: int32(1)}}, Host: "primary:27017"},
+		{Name: "idx_y", Key: IndexKey{{Key: "y", Value: int32(-1)}}, Host: "primary:27017"},
 	}
 	stats[0].Accesses.Ops = 42
 	stats[0].Accesses.Since = since
@@ -487,13 +487,13 @@ func TestAggregateShardStats_singleShard(t *testing.T) {
 func TestComparableKey_hashed(t *testing.T) {
 	idx := collectionIndex{
 		Name: "_id_hashed",
-		Key:  primitive.D{{Key: "_id", Value: "hashed"}},
+		Key:  bson.D{{Key: "_id", Value: "hashed"}},
 	}
 	assert.Equal(t, "hashed:_id", idx.ComparableKey())
 
 	idIdx := collectionIndex{
 		Name: "_id_",
-		Key:  primitive.D{{Key: "_id", Value: int32(1)}},
+		Key:  bson.D{{Key: "_id", Value: int32(1)}},
 	}
 	assert.Equal(t, "+_id", idIdx.ComparableKey())
 	assert.NotEqual(t, idIdx.ComparableKey(), idx.ComparableKey(),
@@ -503,13 +503,13 @@ func TestComparableKey_hashed(t *testing.T) {
 func TestComparableKey_text(t *testing.T) {
 	idx := collectionIndex{
 		Name: "content_text",
-		Key:  primitive.D{{Key: "content", Value: "text"}},
+		Key:  bson.D{{Key: "content", Value: "text"}},
 	}
 	assert.Equal(t, "text:content", idx.ComparableKey())
 
 	btree := collectionIndex{
 		Name: "content_1",
-		Key:  primitive.D{{Key: "content", Value: int32(1)}},
+		Key:  bson.D{{Key: "content", Value: int32(1)}},
 	}
 	assert.NotEqual(t, btree.ComparableKey(), idx.ComparableKey(),
 		"text index must not match B-tree index on same field")
@@ -518,7 +518,7 @@ func TestComparableKey_text(t *testing.T) {
 func TestComparableKey_2dsphere(t *testing.T) {
 	idx := collectionIndex{
 		Name: "location_2dsphere",
-		Key:  primitive.D{{Key: "location", Value: "2dsphere"}},
+		Key:  bson.D{{Key: "location", Value: "2dsphere"}},
 	}
 	assert.Equal(t, "2dsphere:location", idx.ComparableKey())
 }
@@ -526,7 +526,7 @@ func TestComparableKey_2dsphere(t *testing.T) {
 func TestComparableKey_int64Direction(t *testing.T) {
 	idx := collectionIndex{
 		Name: "a_1",
-		Key:  primitive.D{{Key: "a", Value: int64(1)}},
+		Key:  bson.D{{Key: "a", Value: int64(1)}},
 	}
 	assert.Equal(t, "+a", idx.ComparableKey())
 }
@@ -534,10 +534,10 @@ func TestComparableKey_int64Direction(t *testing.T) {
 func TestNormalizeIndexStat(t *testing.T) {
 	s := IndexStat{}
 	s.Spec.Name = "my_idx"
-	s.Spec.Key = primitive.D{{Key: "x", Value: int32(1)}}
+	s.Spec.Key = IndexKey{{Key: "x", Value: int32(1)}}
 	NormalizeIndexStat(&s)
 	assert.Equal(t, "my_idx", s.Name)
-	assert.Equal(t, primitive.D{{Key: "x", Value: int32(1)}}, s.Key)
+	assert.Equal(t, IndexKey{{Key: "x", Value: int32(1)}}, s.Key)
 }
 
 func TestDeduplicateIndexRecords(t *testing.T) {
@@ -557,8 +557,8 @@ func TestDeduplicateIndexRecords(t *testing.T) {
 }
 
 func TestAggregateShardStats_afterNormalize(t *testing.T) {
-	since1 := primitive.NewDateTimeFromTime(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC))
-	since2 := primitive.NewDateTimeFromTime(time.Date(2024, 1, 5, 0, 0, 0, 0, time.UTC))
+	since1 := bson.NewDateTimeFromTime(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC))
+	since2 := bson.NewDateTimeFromTime(time.Date(2024, 1, 5, 0, 0, 0, 0, time.UTC))
 
 	a := IndexStat{Name: "", Host: "s1"}
 	a.Spec.Name = "same_idx"
@@ -582,8 +582,8 @@ func TestAggregateShardStats_afterNormalize(t *testing.T) {
 
 func TestFindDuplicated_skips_id(t *testing.T) {
 	dups, _ := duplicatePairs("db.c", []collectionIndex{
-		{Name: "_id_", Key: primitive.D{{Key: "_id", Value: int32(1)}}},
-		{Name: "id_status", Key: primitive.D{{Key: "_id", Value: int32(1)}, {Key: "status", Value: int32(1)}}},
+		{Name: "_id_", Key: bson.D{{Key: "_id", Value: int32(1)}}},
+		{Name: "id_status", Key: bson.D{{Key: "_id", Value: int32(1)}, {Key: "status", Value: int32(1)}}},
 	})
 
 	assert.Empty(t, dups)
@@ -591,25 +591,25 @@ func TestFindDuplicated_skips_id(t *testing.T) {
 
 func TestFindDuplicated_hashed_not_prefix(t *testing.T) {
 	dups, _ := duplicatePairs("db.c", []collectionIndex{
-		{Name: "field_1", Key: primitive.D{{Key: "field", Value: int32(1)}}},
-		{Name: "field_hashed_x_1", Key: primitive.D{{Key: "field", Value: "hashed"}, {Key: "x", Value: int32(1)}}},
+		{Name: "field_1", Key: bson.D{{Key: "field", Value: int32(1)}}},
+		{Name: "field_hashed_x_1", Key: bson.D{{Key: "field", Value: "hashed"}, {Key: "x", Value: int32(1)}}},
 	})
 
 	assert.Empty(t, dups)
 }
 
 // TestComparableKey_hashedSymbol ensures that a key value encoded as
-// primitive.Symbol("hashed") — as seen on MongoDB 8.x — produces a different
+// bson.Symbol("hashed") — as seen on MongoDB 8.x — produces a different
 // ComparableKey than a plain B-tree ascending key, preventing false positive
 // duplicate detection between {phone:1} and {phone:"hashed"}.
 func TestComparableKey_hashedSymbol(t *testing.T) {
 	btree := collectionIndex{
 		Name: "phone_1",
-		Key:  primitive.D{{Key: "phone", Value: int32(1)}},
+		Key:  bson.D{{Key: "phone", Value: int32(1)}},
 	}
 	hashedSymbol := collectionIndex{
 		Name: "phone_hashed",
-		Key:  primitive.D{{Key: "phone", Value: primitive.Symbol("hashed")}},
+		Key:  bson.D{{Key: "phone", Value: bson.Symbol("hashed")}},
 	}
 
 	assert.Equal(t, "+phone", btree.ComparableKey())
@@ -651,15 +651,15 @@ func TestCrossReferenceDuplicates(t *testing.T) {
 
 func TestMarkShardKeyIndexes(t *testing.T) {
 	records := []IndexRecord{
-		{IndexName: "_id_", IndexKey: primitive.D{{Key: "_id", Value: int32(1)}}},
-		{IndexName: "_id_hashed", IndexKey: primitive.D{{Key: "_id", Value: "hashed"}}},
-		{IndexName: "region_1_date_1", IndexKey: primitive.D{{Key: "region", Value: int32(1)}, {Key: "date", Value: int32(1)}}},
-		{IndexName: "date_1", IndexKey: primitive.D{{Key: "date", Value: int32(1)}}},
+		{IndexName: "_id_", IndexKey: IndexKey{{Key: "_id", Value: int32(1)}}},
+		{IndexName: "_id_hashed", IndexKey: IndexKey{{Key: "_id", Value: "hashed"}}},
+		{IndexName: "region_1_date_1", IndexKey: IndexKey{{Key: "region", Value: int32(1)}, {Key: "date", Value: int32(1)}}},
+		{IndexName: "date_1", IndexKey: IndexKey{{Key: "date", Value: int32(1)}}},
 	}
 
 	MarkShardKeyIndexes(records, nil)
-	MarkShardKeyIndexes(records, primitive.D{{Key: "_id", Value: "hashed"}})
-	MarkShardKeyIndexes(records, primitive.D{{Key: "region", Value: float64(1)}})
+	MarkShardKeyIndexes(records, bson.D{{Key: "_id", Value: "hashed"}})
+	MarkShardKeyIndexes(records, bson.D{{Key: "region", Value: float64(1)}})
 
 	marked := map[string]bool{}
 	for _, r := range records {
