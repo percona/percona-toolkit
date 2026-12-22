@@ -3,7 +3,7 @@
     "ID": "20fe80188ec82c9d3c3dcf3f4817f8f9",
     "Namespace": "test.coll",
     "Operation": "FIND",
-    "Query": "{\"ns\":\"test.coll\",\"op\":\"query\",\"query\":{\"find\":\"coll\",\"filter\":{\"c\":1},\"sort\":{\"b\":-1}}}\n",
+    "Query": "{\"ns\":\"test.coll\",\"op\":\"query\",\"query\":{\"find\":\"coll\",\"filter\":{\"c\":{\"$numberInt\":\"1\"}},\"sort\":{\"b\":{\"$numberInt\":\"-1\"}}}}",
     "Fingerprint": "FIND coll b,c",
     "FirstSeen": "2020-01-01T00:00:00Z",
     "LastSeen": "2020-01-01T00:00:00Z",
@@ -14,14 +14,37 @@
     "NReturned": [
       2
     ],
-    "NScanned": [
-      2
-    ],
     "QueryTime": [
       42
     ],
     "ResponseLength": [
       194
-    ]
+    ],
+    "PlanSummary": "",
+    "CollScanCount": 0,
+    "DocsExamined": [
+      2
+    ],
+    "KeysExamined": [
+      2
+    ],
+    "QueryHash": "",
+    "AppName": "",
+    "Client": "127.0.0.1",
+    "User": "",
+    "Comments": "",
+    "LocksGlobalAcquireCountReadSharedCount": 1,
+    "LocksGlobalAcquireCountReadShared": 2,
+    "LocksGlobalAcquireCountWriteSharedCount": 0,
+    "LocksGlobalAcquireCountWriteShared": 0,
+    "LocksDatabaseAcquireCountReadSharedCount": 1,
+    "LocksDatabaseAcquireCountReadShared": 1,
+    "LocksDatabaseAcquireWaitCountReadSharedCount": 0,
+    "LocksDatabaseAcquireWaitCountReadShared": 0,
+    "LocksDatabaseTimeAcquiringMicrosReadShared": null,
+    "LocksCollectionAcquireCountReadSharedCount": 1,
+    "LocksCollectionAcquireCountReadShared": 1,
+    "StorageBytesRead": null,
+    "StorageTimeReadingMicros": null
   }
 ]
