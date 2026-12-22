@@ -9,6 +9,7 @@ on:
       - 'go.mod'
       - 'go.sum'
       - 'bin/pt-mysql-summary'
+      - 'sandbox-pg/**'
       - '.github/workflows/go.yml'
   pull_request:
     branches:
@@ -18,6 +19,7 @@ on:
       - 'go.mod'
       - 'go.sum'
       - 'bin/pt-mysql-summary'
+      - 'sandbox-pg/**'
       - '.github/workflows/go.yml'
 
 jobs:
@@ -64,6 +66,37 @@ jobs:
         working-directory: src/go
         env:
           PT_TEST_MONGODB_DSN: mongodb://127.0.0.1:27017
+
+  postgresql:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [14, 15, 16, 17, 18]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: ${{ github.workspace }}/go.mod
+
+      - name: Install PostgreSQL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-${{ matrix.version }}
+
+      - name: Run tests
+        run: make test-pg
+        working-directory: src/go
+        env:
+          PT_PG_SANDBOX_BASEDIR: /usr/lib/postgresql/${{ matrix.version }}
 
   k8s:
     runs-on: ubuntu-latest
