@@ -1,6 +1,13 @@
 Release Notes
 ***************
 
+v3.7.3 released <TBD>
+==============================
+
+Improvements
+------------------------------------------------------------
+* :jirabug:`PT-2516`: pt-mongodb-index-check doesn't work (Thanks to Jean da Silva for the contribution). Note that this improvement is an incompatible change. The text reports have a new layout. In the `--json` output format, `Unused` is replaced by `Analysis` with different fields, and empty sections are omitted. The tool now exits with an error if some databases or collections could not be checked.
+
 v3.7.2 released 2026-10-22
 ==============================
 
