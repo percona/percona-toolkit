@@ -65,7 +65,7 @@ type postmaster struct {
 }
 
 func collectHost(dir *samples.Dir, srv ServerInfo, opts Options) (string, int) {
-	procs, pms, listed := listProcesses()
+	procs, pms, patroniProcs, listed := listProcesses()
 	locality, reason := decideLocality(srv, opts, pms, listed)
 	log.Infof("Server locality: %s (%s)", locality, reason)
 	if locality != "local" {
@@ -75,6 +75,7 @@ func collectHost(dir *samples.Dir, srv ServerInfo, opts Options) (string, int) {
 	if err := dir.WriteRows("processes", procs); err != nil {
 		log.Warnf("%s", err)
 	}
+	collectPatroni(dir, patroniProcs)
 	write := func(name string, b []byte) {
 		if err := dir.WriteRaw(name, b); err != nil {
 			log.Warnf("%s", err)
@@ -110,11 +111,11 @@ func collectHost(dir *samples.Dir, srv ServerInfo, opts Options) (string, int) {
 	return locality, pid
 }
 
-func listProcesses() (*samples.Rows, []*postmaster, bool) {
+func listProcesses() (*samples.Rows, []*postmaster, []hostProcess, bool) {
 	procs, err := process.Processes()
 	if err != nil {
 		log.Infof("Cannot list the processes: %s", err)
-		return &samples.Rows{Error: err.Error()}, nil, false
+		return &samples.Rows{Error: err.Error()}, nil, nil, false
 	}
 
 	var found []hostProcess
@@ -141,7 +142,11 @@ func listProcesses() (*samples.Rows, []*postmaster, bool) {
 
 	rows := &samples.Rows{Columns: []string{"pid", "ppid", "cmdline"}}
 	var pms []*postmaster
+	var patroniProcs []hostProcess
 	for _, hp := range found {
+		if isPatroni(hp) {
+			patroniProcs = append(patroniProcs, hp)
+		}
 		pid := strconv.Itoa(int(hp.proc.Pid))
 		ppid := strconv.Itoa(int(hp.ppid))
 		cmd := samples.MaskSecrets(strings.Join(hp.cmdline, " "))
@@ -150,7 +155,7 @@ func listProcesses() (*samples.Rows, []*postmaster, bool) {
 			pms = append(pms, newPostmaster(hp.proc, hp.cmdline))
 		}
 	}
-	return rows, pms, true
+	return rows, pms, patroniProcs, true
 }
 
 func isHostProcess(name string, cmdline []string) bool {

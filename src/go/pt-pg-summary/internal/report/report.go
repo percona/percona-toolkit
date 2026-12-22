@@ -40,6 +40,7 @@ var sections = []func(*Context) string{
 	security,
 	encryption,
 	wal,
+	highAvailability,
 	memoryManagement,
 	theEnd,
 }

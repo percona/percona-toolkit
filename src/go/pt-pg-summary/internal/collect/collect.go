@@ -31,6 +31,7 @@ type Source struct {
 	Query      string
 	MinVersion int
 	PerDB      bool
+	Requires   string
 }
 
 type Options struct {
@@ -146,8 +147,15 @@ func runSources(db *sql.DB, dir *samples.Dir, sources []Source, dbname string) (
 		if s.PerDB {
 			name = samples.FileName(s.Name, dbname)
 		}
+		r := guard(db, s)
+		if r == nil {
+			log.Debugf("Skipping %s", name)
+			continue
+		}
 		log.Debugf("Collecting %s", name)
-		r := QueryRows(db, s.Query)
+		if r.Error == "" {
+			r = QueryRows(db, s.Query)
+		}
 		if r.Error != "" {
 			log.Infof("Cannot collect %s: %s", name, r.Error)
 		}
@@ -157,6 +165,20 @@ func runSources(db *sql.DB, dir *samples.Dir, sources []Source, dbname string) (
 		got[s.Name] = r
 	}
 	return got, nil
+}
+
+func guard(db *sql.DB, s Source) *samples.Rows {
+	if s.Requires == "" {
+		return &samples.Rows{}
+	}
+	r := QueryRows(db, s.Requires)
+	if r.Error != "" {
+		return r
+	}
+	if len(r.Rows) == 0 || len(r.Rows[0]) == 0 || r.Rows[0][0] == nil || *r.Rows[0][0] != "true" {
+		return nil
+	}
+	return &samples.Rows{}
 }
 
 func listDatabases(db *sql.DB) []string {

@@ -215,6 +215,19 @@ var PerDatabase = []Source{
   JOIN pg_am a ON a.oid = c.relam
  WHERE a.amname IN ('tde_heap', 'tde_heap_basic')`,
 	},
+	{
+		Name:       "repmgr",
+		MinVersion: 100000,
+		PerDB:      true,
+		Requires:   "SELECT to_regclass('repmgr.nodes') IS NOT NULL",
+		Query: `SELECT node_id::text AS node_id,
+       node_name::text AS node_name,
+       type::text AS type,
+       upstream_node_id::text AS upstream_node_id,
+       active::text AS active
+  FROM repmgr.nodes
+ ORDER BY node_id`,
+	},
 }
 
 func statDatabase(name string) Source {
