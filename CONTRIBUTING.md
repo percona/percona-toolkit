@@ -204,6 +204,8 @@ For some of MongoDB and PostgreSQL tools, you need to start the sandbox. Run com
 
 cd into the individual tool directory, and run `go test ./...`.
 
+To test the MongoDB tools, run `make test-mongodb`. It needs only Docker: it starts the MongoDB containers, runs the tests and removes the containers. The default image is `mongo:8.0`; set `TEST_MONGODB_IMAGE` to test another version.
+
 #### Stopping the Sandbox
 
 Run `make env-down`.

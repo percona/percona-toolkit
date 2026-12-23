@@ -1,0 +1,3 @@
+#!/bin/sh
+dir=$(cd "$(dirname "$0")/../../../.." && pwd)
+exec docker run --rm --network host -v "$dir:$dir:ro" mongo:8.0 mongosh "$@"

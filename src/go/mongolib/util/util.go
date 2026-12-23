@@ -503,6 +503,10 @@ func MyState(ctx context.Context, client *mongo.Client) (int, error) {
 		return 0, err
 	}
 
+	if ms.Data.Shard.ReplicasetGetStatus.MyState != 0 {
+		return ms.Data.Shard.ReplicasetGetStatus.MyState, nil
+	}
+
 	return ms.Data.ReplicasetGetStatus.MyState, nil
 }
 
