@@ -424,6 +424,25 @@ func TestWalkMembers(t *testing.T) {
 	}, byHost["arb:1"])
 }
 
+func TestNewestConfigWins(t *testing.T) {
+	config := func(version int32, priority float64) map[string]Member {
+		return parseConfig(mustMarshal(t, bson.D{{Key: "config", Value: bson.D{
+			{Key: "version", Value: version},
+			{Key: "members", Value: bson.A{bson.D{{Key: "host", Value: "a:1"}, {Key: "priority", Value: priority}}}},
+		}}}))
+	}
+
+	w := &walker{}
+	w.addFacts("b:1", facts{config: config(3, 1)})
+	w.addFacts("a:1", facts{config: config(5, 2)})
+	w.addFacts("c:1", facts{config: config(4, 0)})
+
+	got := w.members([]Member{{Host: "a:1", Set: "rs"}}, []proto.OplogInfo{{Hostname: "a:1"}})
+
+	require.Len(t, got, 1)
+	assert.Equal(t, float(2), got[0].Priority)
+}
+
 func TestMembersFromReplStatusKeepsStatus(t *testing.T) {
 	doc := mustMarshal(t, bson.D{
 		{Key: "set", Value: "rs"},

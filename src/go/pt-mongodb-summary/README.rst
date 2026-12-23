@@ -173,10 +173,10 @@ Output example
 
    # Instances ##############################################################################################
      PID  Host             Type                ReplSet  Engine      Priority  Votes
-       1  localhost:37018  PRIMARY             rs       wiredTiger         2      1
-       1  localhost:37019  SECONDARY           rs       wiredTiger         1      1
+    2114  localhost:37018  PRIMARY             rs       wiredTiger         2      1
+    2178  localhost:37019  SECONDARY           rs       wiredTiger         1      1
           localhost:37020  ARBITER             rs                          0      1
-       1  localhost:37021  SECONDARY (hidden)  rs       wiredTiger         0      0
+    2305  localhost:37021  SECONDARY (hidden)  rs       wiredTiger         0      0
 
    # This host
    # Report On db-host:37018 ########################################
@@ -477,6 +477,8 @@ Changes to existing keys:
   read (``ID`` used to repeat this host's PID). Members known only from
   ``getShardMap`` or ``isMaster`` have ``Health`` and ``State`` ``0``,
   meaning unknown, and only ``StateStr`` carries the member state.
+  As before, ``StateStr`` starts with ``SHARDSVR/`` or ``CONFIGSVR/`` on shard
+  and config server members.
 * ``MemberDetails`` lists ``{Host, Priority, Votes, Hidden, DelaySecs}`` for
   every member; ``Priority`` and ``Votes`` are ``null`` when
   ``replSetGetConfig`` could not be read.

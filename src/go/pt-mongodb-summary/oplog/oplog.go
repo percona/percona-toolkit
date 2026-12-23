@@ -71,6 +71,8 @@ type Member struct {
 	Hidden      bool
 	DelaySecs   int64
 	Status      bson.Raw
+
+	configVersion int64
 }
 
 type facts struct {
@@ -438,7 +440,7 @@ func (w *walker) addFacts(host string, f facts) {
 		if w.config == nil {
 			w.config = map[string]Member{}
 		}
-		if _, ok := w.config[h]; !ok {
+		if known, ok := w.config[h]; !ok || c.configVersion > known.configVersion {
 			w.config[h] = c
 		}
 	}
@@ -608,8 +610,13 @@ func (r reader) read(ctx context.Context, m Member, row *proto.OplogInfo) (facts
 	return f, err
 }
 
+var heavyServerStatusSections = []string{
+	"wiredTiger", "metrics", "locks", "globalLock", "tcmalloc", "repl", "network", "transactions",
+	"shardingStatistics", "opLatencies", "flowControl", "mirroredReads", "indexStats", "queryAnalyzers",
+}
+
 func readProcess(ctx context.Context, client *mongo.Client, host string) (int64, proto.StorageEngine) {
-	status, err := runCommand(ctx, client, "serverStatus")
+	status, err := runCommand(ctx, client, "serverStatus", heavyServerStatusSections...)
 	if err != nil {
 		log.Debugf("cannot get serverStatus from %s: %s", host, err)
 
@@ -649,6 +656,8 @@ func parseConfig(doc bson.Raw) map[string]Member {
 		return nil
 	}
 
+	version, _ := intValue(cfg, "version")
+
 	out := map[string]Member{}
 	for _, d := range documents(cfg, "members") {
 		host, _ := d.Lookup("host").StringValueOK()
@@ -656,7 +665,7 @@ func parseConfig(doc bson.Raw) map[string]Member {
 			continue
 		}
 
-		m := Member{Host: host}
+		m := Member{Host: host, configVersion: version}
 		if v, ok := number(d.Lookup("priority")); ok {
 			m.Priority = &v
 		}
@@ -897,8 +906,13 @@ func errorCode(err error) int32 {
 	return 0
 }
 
-func runCommand(ctx context.Context, client *mongo.Client, name string) (bson.Raw, error) {
-	raw, err := client.Database("admin").RunCommand(ctx, bson.D{{Key: name, Value: 1}}).Raw()
+func runCommand(ctx context.Context, client *mongo.Client, name string, without ...string) (bson.Raw, error) {
+	cmd := bson.D{{Key: name, Value: 1}}
+	for _, section := range without {
+		cmd = append(cmd, bson.E{Key: section, Value: 0})
+	}
+
+	raw, err := client.Database("admin").RunCommand(ctx, cmd).Raw()
 	if err != nil {
 		return nil, err
 	}
