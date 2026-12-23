@@ -1,0 +1,417 @@
+#!/bin/bash
+
+set -u
+
+SANDBOX_PG_DIR=$(cd "$(dirname "$0")" && pwd)
+TMP_DIR=${TMP_DIR:-/tmp}
+BASE_DIR="$TMP_DIR/pt-pg-sandbox"
+ENV_FILE=${PT_PG_SANDBOX_ENV:-$BASE_DIR/env}
+BASEDIR=${PT_PG_SANDBOX_BASEDIR:-}
+
+MIN_PG_MAJOR=14
+MAX_PG_MAJOR=18
+MAX_SOCKET_PATH=103
+
+PG_HOST=127.0.0.1
+PG_USER=postgres
+PG_PASS=root
+SOURCE_PORT=${PG_SOURCE_PORT:-65432}
+REPLICA_PORT=${PG_REPLICA_PORT:-65433}
+DATABASES="pagila pt_test"
+
+err() {
+    for msg; do
+        echo "$msg" >&2
+    done
+}
+
+usage() {
+    err "Usage: test-env start|stop|restart|status|load|clean|checkconfig|kill|test" \
+        ""                                                                         \
+        "  start           Start a primary and a standby in $BASE_DIR, load data"  \
+        "  stop            Stop the servers and remove $BASE_DIR"                  \
+        "  kill            Force-stop the servers (use if stop fails)"             \
+        "  restart         Stop and start the servers"                             \
+        "  status          Print the status of the servers and their settings"     \
+        "  load [CONNINFO] Load the test databases: $DATABASES"                    \
+        "  clean [CONNINFO] Drop the test databases"                               \
+        "  checkconfig     Check the test environment prerequisites"               \
+        "  test            Run the pt-pg-summary tests, starting and stopping"     \
+        "                  the servers unless they are already running"            \
+        ""                                                                         \
+        "CONNINFO is a libpq connection string or URI of any other server."        \
+        ""
+}
+
+pg_major() {
+    local major
+    major=$("$BASEDIR/bin/postgres" --version 2>/dev/null | awk '{print $3}' | sed 's/[^0-9].*//')
+    [ -n "$major" ] && echo "$major"
+}
+
+missing_binaries() {
+    local bin
+    for bin in initdb pg_basebackup pg_ctl postgres psql pg_isready; do
+        [ -x "$BASEDIR/bin/$bin" ] || echo "$bin"
+    done
+}
+
+checkconfig() {
+    local print_conf=$1 conf_err=0 stat missing major="" socket
+
+    report() {
+        [ -n "$print_conf" ] && echo "$1 - $2"
+        case "$2" in INVALID*) conf_err=1 ;; esac
+    }
+
+    stat="ok"
+    if [ -z "$BASEDIR" ]; then
+        stat="INVALID (not set)"
+    else
+        missing=$(missing_binaries | tr '\n' ' ')
+        [ -n "$missing" ] && stat="INVALID (not in bin/: ${missing% })"
+    fi
+    report "PT_PG_SANDBOX_BASEDIR=$BASEDIR" "$stat"
+
+    [ "$stat" = "ok" ] && major=$(pg_major)
+    if [ -z "$major" ]; then
+        stat="INVALID (cannot detect the version)"
+    elif [ "$major" -lt "$MIN_PG_MAJOR" ]; then
+        stat="INVALID (need $MIN_PG_MAJOR or newer)"
+    elif [ "$major" -gt "$MAX_PG_MAJOR" ]; then
+        stat="ok (newer than $MAX_PG_MAJOR, not tested)"
+    else
+        stat="ok"
+    fi
+    report "PostgreSQL major version=${major:-unknown}" "$stat"
+
+    stat="ok"
+    socket="$BASE_DIR/.s.PGSQL.$REPLICA_PORT"
+    if [ ! -d "$TMP_DIR" ] || [ ! -w "$TMP_DIR" ]; then
+        stat="INVALID (not a writable directory)"
+    elif [ "${#socket}" -gt "$MAX_SOCKET_PATH" ]; then
+        stat="INVALID (too long for a Unix socket path)"
+    fi
+    report "TMP_DIR=$TMP_DIR" "$stat"
+
+    stat="ok"
+    command -v openssl >/dev/null || stat="INVALID (not found)"
+    report "openssl" "$stat"
+
+    stat="ok"
+    [ "$(id -u)" -eq 0 ] && stat="INVALID (PostgreSQL does not run as root)"
+    report "user=$(id -un)" "$stat"
+
+    return $conf_err
+}
+
+require_config() {
+    checkconfig "" && return 0
+    err "bad config, run '$0 checkconfig'"
+    return 1
+}
+
+local_psql() {
+    local port=$1
+    shift
+    PGOPTIONS='' "$BASEDIR/bin/psql" -X -h "$BASE_DIR" -p "$port" -U "$PG_USER" -d postgres "$@"
+}
+
+target_psql() {
+    local conninfo=$1
+    shift
+    if [ -n "$conninfo" ]; then
+        "$BASEDIR/bin/psql" -X -q -v ON_ERROR_STOP=1 -d "$conninfo" "$@"
+    else
+        local_psql "$SOURCE_PORT" -q -v ON_ERROR_STOP=1 "$@"
+    fi
+}
+
+make_certificates() {
+    local dir="$BASE_DIR/ssl"
+
+    mkdir -m 700 "$dir" || return 1
+    (
+        cd "$dir" &&
+        openssl req -new -x509 -days 3650 -nodes -subj "/CN=pt-pg-sandbox CA" \
+            -keyout ca.key -out ca.crt &&
+        openssl req -new -nodes -subj "/CN=$PG_HOST" -keyout server.key -out server.csr &&
+        printf 'subjectAltName=IP:%s,DNS:%s,DNS:localhost\nextendedKeyUsage=serverAuth\n' "$PG_HOST" "$PG_HOST" > server.ext &&
+        openssl x509 -req -days 3650 -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
+            -extfile server.ext -out server.crt &&
+        openssl req -new -nodes -subj "/CN=$PG_USER" -keyout client.key -out client.csr &&
+        printf 'extendedKeyUsage=clientAuth\n' > client.ext &&
+        openssl x509 -req -days 3650 -in client.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
+            -extfile client.ext -out client.crt &&
+        chmod 600 ./*.key
+    ) > "$dir/openssl.log" 2>&1 && return 0
+
+    cat "$dir/openssl.log" >&2
+    return 1
+}
+
+has_ssl() {
+    [ -n "$("$BASEDIR/bin/postgres" -D "$BASE_DIR/primary" -C ssl_library 2>/dev/null)" ]
+}
+
+start_server() {
+    local name=$1
+
+    "$BASEDIR/bin/pg_ctl" -D "$BASE_DIR/$name" -l "$BASE_DIR/$name.log" -w -t 60 start \
+        > "$BASE_DIR/$name.pg_ctl.log" 2>&1 && return 0
+
+    err "cannot start the $name:"
+    tail -n 20 "$BASE_DIR/$name.pg_ctl.log" "$BASE_DIR/$name.log" >&2
+    return 1
+}
+
+make_primary() {
+    local data="$BASE_DIR/primary"
+
+    if ! "$BASEDIR/bin/initdb" -D "$data" -U "$PG_USER" -E UTF8 --locale=C --no-sync \
+            --auth-local=trust --auth-host=scram-sha-256 --pwfile=<(echo "$PG_PASS") \
+            > "$BASE_DIR/initdb.log" 2>&1; then
+        cat "$BASE_DIR/initdb.log" >&2
+        return 1
+    fi
+
+    cat >> "$data/postgresql.conf" <<CONF
+listen_addresses = '$PG_HOST'
+port = $SOURCE_PORT
+unix_socket_directories = '$BASE_DIR'
+shared_buffers = 32MB
+fsync = off
+wal_level = replica
+max_wal_senders = 10
+hot_standby = on
+CONF
+
+    if has_ssl; then
+        make_certificates || return 1
+        cat >> "$data/postgresql.conf" <<CONF
+ssl = on
+ssl_cert_file = '$BASE_DIR/ssl/server.crt'
+ssl_key_file = '$BASE_DIR/ssl/server.key'
+ssl_ca_file = '$BASE_DIR/ssl/ca.crt'
+CONF
+    else
+        echo "PostgreSQL is built without SSL, skipping the SSL setup."
+    fi
+
+    start_server primary
+}
+
+make_standby() {
+    local data="$BASE_DIR/standby"
+
+    if ! PGPASSWORD="$PG_PASS" "$BASEDIR/bin/pg_basebackup" -h "$PG_HOST" -p "$SOURCE_PORT" \
+            -U "$PG_USER" -D "$data" -X stream -R -c fast --no-sync \
+            > "$BASE_DIR/pg_basebackup.log" 2>&1; then
+        cat "$BASE_DIR/pg_basebackup.log" >&2
+        return 1
+    fi
+
+    echo "port = $REPLICA_PORT" >> "$data/postgresql.conf"
+    start_server standby
+}
+
+wait_standby() {
+    local lsn i
+    lsn=$(local_psql "$SOURCE_PORT" -Atc 'SELECT pg_current_wal_lsn()') || return 1
+
+    for ((i = 0; i < 120; i++)); do
+        [ "$(local_psql "$SOURCE_PORT" -Atc "SELECT count(*) FROM pg_stat_replication
+            WHERE state = 'streaming' AND replay_lsn >= '$lsn'")" = 1 ] && return 0
+        sleep 0.5
+    done
+    return 1
+}
+
+write_env_file() {
+    mkdir -p "$(dirname "$ENV_FILE")" || return 1
+    cat > "$ENV_FILE" <<ENV || return 1
+PG_IPV4_HOST=$PG_HOST
+PG_USERNAME=$PG_USER
+PG_PASSWORD=$PG_PASS
+PG_SOURCE_PORT=$SOURCE_PORT
+PG_REPLICA_PORT=$REPLICA_PORT
+PG_SOCKET_DIR=$BASE_DIR
+ENV
+    [ ! -d "$BASE_DIR/ssl" ] || echo "PG_SSL_DIR=$BASE_DIR/ssl" >> "$ENV_FILE"
+}
+
+load() {
+    target_psql "${1:-}" -f "$SANDBOX_PG_DIR/init.sql" > /dev/null
+}
+
+clean() {
+    local db
+    for db in $DATABASES; do
+        target_psql "${1:-}" -c "DROP DATABASE IF EXISTS $db WITH (FORCE)" || return 1
+    done
+}
+
+start() {
+    local step
+
+    require_config || return 1
+    if [ -e "$BASE_DIR" ]; then
+        err "$BASE_DIR exists, run '$0 stop' or '$0 restart' first"
+        return 1
+    fi
+    mkdir -m 700 "$BASE_DIR" || return 1
+
+    for step in make_primary make_standby load wait_standby write_env_file; do
+        if ! "$step"; then
+            err "start failed in $step, left $BASE_DIR for inspection, run '$0 kill' to remove it"
+            return 1
+        fi
+    done
+
+    echo "PostgreSQL $(pg_major) sandbox started."
+    cat "$ENV_FILE"
+}
+
+server_running() {
+    "$BASEDIR/bin/pg_ctl" -D "$BASE_DIR/$1" status > /dev/null 2>&1
+}
+
+remove_files() {
+    rm -rf "${BASE_DIR:?}"
+    rm -f "$ENV_FILE"
+}
+
+require_binaries() {
+    [ -n "$BASEDIR" ] && [ -z "$(missing_binaries)" ] && return 0
+    err "set PT_PG_SANDBOX_BASEDIR, run '$0 checkconfig'"
+    return 1
+}
+
+stop() {
+    local name
+
+    if [ ! -d "$BASE_DIR" ]; then
+        rm -f "$ENV_FILE"
+        echo "PostgreSQL sandbox is not running."
+        return 0
+    fi
+    require_binaries || return 1
+
+    for name in standby primary; do
+        server_running "$name" || continue
+        if ! "$BASEDIR/bin/pg_ctl" -D "$BASE_DIR/$name" -m fast -w -t 60 stop > /dev/null; then
+            err "cannot stop the $name, try '$0 kill'"
+            return 1
+        fi
+    done
+
+    remove_files
+    echo "PostgreSQL sandbox stopped."
+}
+
+kill_servers() {
+    local name pid
+
+    require_binaries || return 1
+    for name in standby primary; do
+        server_running "$name" || continue
+        "$BASEDIR/bin/pg_ctl" -D "$BASE_DIR/$name" -m immediate -w -t 10 stop > /dev/null 2>&1 && continue
+
+        pid=$(head -n 1 "$BASE_DIR/$name/postmaster.pid" 2>/dev/null)
+        case "$(ps -o args= -p "${pid:-0}" 2>/dev/null)" in
+            *"$BASE_DIR/$name"*) kill -9 "$pid" ;;
+        esac
+    done
+
+    remove_files
+    echo "PostgreSQL sandbox killed."
+}
+
+status() {
+    local name port want got db rc=0
+
+    if [ ! -d "$BASE_DIR" ]; then
+        echo "PostgreSQL sandbox is not running."
+        return 1
+    fi
+    require_binaries || return 1
+
+    check() {
+        if [ "$2" = "$3" ]; then
+            echo "  $1 - ok"
+        else
+            echo "  $1 - FAILED"
+            rc=1
+        fi
+    }
+
+    for name in primary standby; do
+        port=$SOURCE_PORT want=f
+        [ "$name" = standby ] && port=$REPLICA_PORT want=t
+        echo "$name on port $port:"
+        got=$(local_psql "$port" -Atc 'SELECT pg_is_in_recovery()' 2>/dev/null)
+        check "answers as a $name" "$got" "$want"
+        for db in $DATABASES; do
+            got=$(local_psql "$port" -Atc "SELECT 1 FROM pg_database WHERE datname = '$db'" 2>/dev/null)
+            check "database $db" "$got" 1
+        done
+    done
+    got=$(local_psql "$SOURCE_PORT" -Atc "SELECT count(*) FROM pg_stat_replication WHERE state = 'streaming'" 2>/dev/null)
+    check "replication is streaming" "$got" 1
+
+    if [ -f "$ENV_FILE" ]; then
+        echo "settings for the tests ($ENV_FILE):"
+        sed 's/^/  /' "$ENV_FILE"
+    else
+        err "$ENV_FILE is missing, run '$0 restart'"
+        rc=1
+    fi
+    return $rc
+}
+
+go_tests() {
+    (
+        cd "$SANDBOX_PG_DIR/../src/go" &&
+        PT_PG_SANDBOX_ENV="$ENV_FILE" PT_PG_SANDBOX_REQUIRED=1 \
+            go test -v -count=1 ./pt-pg-summary/... ./lib/pginfo/...
+    )
+}
+
+run_tests() {
+    local rc
+
+    require_config || return 1
+    if [ -e "$BASE_DIR" ]; then
+        if ! status > /dev/null 2>&1; then
+            err "$BASE_DIR exists but the sandbox is not healthy, run '$0 status'"
+            return 1
+        fi
+        echo "Using the running PostgreSQL sandbox."
+        go_tests
+        return
+    fi
+
+    start || return 1
+    trap 'stop; exit 130' INT TERM
+    go_tests
+    rc=$?
+    trap - INT TERM
+
+    if ! stop && [ "$rc" -eq 0 ]; then
+        rc=1
+    fi
+    return $rc
+}
+
+case "${1:-}" in
+    start)       start ;;
+    stop)        stop ;;
+    restart)     stop && start ;;
+    status)      status ;;
+    load)        require_binaries && load "${2:-}" ;;
+    clean)       require_binaries && clean "${2:-}" ;;
+    kill)        kill_servers ;;
+    checkconfig) checkconfig 1 ;;
+    test)        run_tests ;;
+    *)           usage; exit 1 ;;
+esac
