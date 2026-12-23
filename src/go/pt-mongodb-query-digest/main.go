@@ -31,11 +31,11 @@ import (
 	"text/template"
 	"time"
 
-	"github.com/pborman/getopt"
+	"github.com/alecthomas/kong"
 	log "github.com/sirupsen/logrus"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"golang.org/x/term"
 
 	"github.com/percona/percona-toolkit/src/go/lib/config"
@@ -68,26 +68,123 @@ var (
 )
 
 type cliOptions struct {
-	AuthDB          string
-	Database        string
-	Debug           bool
-	Help            bool
-	Host            string
-	Limit           int
-	LogFiles        []string
-	LogLevel        string
-	NoVersionCheck  bool
-	OrderBy         []string
-	OutputFormat    string
-	Password        string
-	ShowAll         []string
-	Since           time.Time
-	SkipCollections []string
-	SSLCAFile       string
-	SSLPEMKeyFile   string
-	Until           time.Time
-	User            string
-	Version         bool
+	config.ConfigFlag
+	AuthDB           string                    `name:"authenticationDatabase" short:"a" help:"Database to use for optional MongoDB authentication" default:"admin"`
+	Database         string                    `name:"database" short:"d" help:"MongoDB database to profile. With log files, only analyze this database (default: all but admin, local and config)"`
+	Args             []string                  `arg:"" optional:"" name:"host[:port] | logfile" help:"MongoDB host (default: localhost:27017) or log files to read the slow queries from. Use - for the standard input."`
+	Host             string                    `kong:"-"`
+	LogFiles         []string                  `kong:"-"`
+	Limit            int                       `name:"limit" short:"n" help:"Show the first n queries"`
+	LogLevel         string                    `name:"log-level" short:"l" help:"Log level: ${enum}" enum:"panic,fatal,error,warn,info,debug" default:"warn"`
+	OrderBy          []string                  `name:"order-by" short:"o" help:"Comma separated list of order by fields (count, ratio, query-time, docs-scanned (or docs-examined), docs-returned). Prefix '-' for reverse order." default:"-count"`
+	SkipCollections  []string                  `name:"skip-collections" short:"s" help:"A comma separated list of collections (namespaces) to skip." default:"system.profile"`
+	OutputFormat     string                    `name:"output-format" short:"f" help:"Output format: text, json." default:"text"`
+	User             string                    `name:"username" short:"u" help:"Username to use for optional MongoDB authentication"`
+	Password         config.StdinRequestString `name:"password" placeholder:"PASSWORD" short:"p" help:"Password to use for optional MongoDB authentication"`
+	SSLCAFile        string                    `name:"sslCAFile" help:"SSL CA cert file used for authentication"`
+	SSLPEMKeyFile    string                    `name:"sslPEMKeyFile" help:"SSL client PEM file used for authentication"`
+	SinceArg         string                    `name:"since" placeholder:"TIME" help:"Only analyze queries newer than this value. Can be a date/time (e.g. 2026-11-03T10:00:00Z, '2026-11-03 10:00:00', 2026-11-03) or a duration before now (e.g. 30m, 12h, 7d)"`
+	UntilArg         string                    `name:"until" placeholder:"TIME" help:"Only analyze queries older than this value. Same format as --since"`
+	Since            time.Time                 `kong:"-"`
+	Until            time.Time                 `kong:"-"`
+	ShowAll          []string                  `name:"show-all" help:"Comma separated list of attributes for which all values are shown instead of only those fitting in one line: plan-summary,app-name,client,user"`
+	Version          kong.VersionFlag          `name:"version" short:"v" help:"Show version and exit"`
+	SkipVersionCheck bool                      `name:"skip-version-check" short:"c" hidden:""`
+	config.VersionCheckFlag
+}
+
+func (c *cliOptions) AfterApply() error {
+	if len(c.OrderBy) > 0 {
+		validFields := []string{"count", "ratio", "query-time", "docs-scanned", "docs-examined", "docs-returned"}
+		for _, field := range c.OrderBy {
+			valid := false
+			for _, vf := range validFields {
+				if field == vf || field == "-"+vf {
+					valid = true
+				}
+			}
+			if !valid {
+				return fmt.Errorf("invalid sort field '%q'", field)
+			}
+		}
+	}
+
+	if err := c.parseTimeRange(time.Now()); err != nil {
+		return err
+	}
+
+	validShowAll := map[string]bool{"plan-summary": true, "app-name": true, "client": true, "user": true}
+	for _, attr := range c.ShowAll {
+		if !validShowAll[attr] {
+			return fmt.Errorf("invalid --show-all attribute %q", attr)
+		}
+	}
+
+	logFiles, host, err := classifyArgs(c.Args)
+	if err != nil {
+		return err
+	}
+	c.LogFiles = logFiles
+	c.Host = host
+	if c.Host == "" {
+		c.Host = DEFAULT_HOST
+	}
+	if !strings.HasPrefix(c.Host, "mongodb://") {
+		c.Host = "mongodb://" + c.Host
+	}
+
+	if c.Database == "" && len(c.LogFiles) == 0 {
+		return fmt.Errorf("must indicate a database to profile with the --database parameter")
+	}
+
+	err = c.Password.Request(func() (string, error) {
+		print("Password: ")
+		pass, err := term.ReadPassword(0)
+		return string(pass), err
+	})
+	if err != nil {
+		return err
+	}
+
+	if c.OutputFormat != "json" && c.OutputFormat != "text" {
+		log.Infof("Invalid output format '%s'. Using text format", c.OutputFormat)
+		c.OutputFormat = "text"
+	}
+
+	logLevel, err := log.ParseLevel(c.LogLevel)
+	if err != nil {
+		return fmt.Errorf("Cannot set log level: %w", err)
+	}
+	log.SetLevel(logLevel)
+
+	if c.VersionCheck && !c.SkipVersionCheck {
+		advice, err := versioncheck.CheckUpdates(toolname, Version)
+		if err != nil {
+			log.Infof("cannot check version updates: %s", err.Error())
+		} else if advice != "" {
+			log.Warn(advice)
+		}
+	}
+
+	return nil
+}
+
+func (c *cliOptions) parseTimeRange(now time.Time) error {
+	var err error
+	if c.SinceArg != "" {
+		if c.Since, err = parseTimeOption(c.SinceArg, now); err != nil {
+			return fmt.Errorf("invalid --since value: %s", err)
+		}
+	}
+	if c.UntilArg != "" {
+		if c.Until, err = parseTimeOption(c.UntilArg, now); err != nil {
+			return fmt.Errorf("invalid --until value: %s", err)
+		}
+	}
+	if !c.Since.IsZero() && !c.Until.IsZero() && c.Until.Before(c.Since) {
+		return fmt.Errorf("--until cannot be before --since")
+	}
+	return nil
 }
 
 type report struct {
@@ -97,38 +194,21 @@ type report struct {
 }
 
 func main() {
-	opts, err := getOptions()
+	var opts cliOptions
+	_, _, err := config.Setup(
+		toolname,
+		&opts,
+		kong.UsageOnError(),
+		kong.Vars{
+			"version": fmt.Sprintf(
+				"%s\nVersion %s\nBuild: %s using %s\nCommit: %s",
+				toolname, Version, Build, GoVersion, Commit,
+			),
+		},
+	)
 	if err != nil {
-		log.Errorf("error processing command line arguments: %s", err)
+		log.Errorf("cannot get parameters: %s", err.Error())
 		os.Exit(1)
-	}
-	if opts == nil && err == nil {
-		return
-	}
-
-	logLevel, err := log.ParseLevel(opts.LogLevel)
-	if err != nil {
-		fmt.Printf("Cannot set log level: %s", err.Error())
-		os.Exit(1)
-	}
-	log.SetLevel(logLevel)
-
-	if opts.Version {
-		fmt.Println(toolname)
-		fmt.Printf("Version %s\n", Version)
-		fmt.Printf("Build: %s using %s\n", Build, GoVersion)
-		fmt.Printf("Commit: %s\n", Commit)
-		return
-	}
-
-	conf := config.DefaultConfig(toolname)
-	if !conf.GetBool("no-version-check") && !opts.NoVersionCheck {
-		advice, err := versioncheck.CheckUpdates(toolname, Version)
-		if err != nil {
-			log.Infof("cannot check version updates: %s", err.Error())
-		} else if advice != "" {
-			log.Warn(advice)
-		}
 	}
 
 	log.Debugf("Command line options:\n%+v\n", opts)
@@ -138,7 +218,7 @@ func main() {
 	var queries stats.Queries
 
 	if len(opts.LogFiles) > 0 {
-		queries, err = queriesFromLogs(opts)
+		queries, err = queriesFromLogs(&opts)
 		if err != nil {
 			log.Error(err)
 			os.Exit(3)
@@ -147,7 +227,7 @@ func main() {
 			return
 		}
 	} else {
-		queries = queriesFromProfiler(opts)
+		queries = queriesFromProfiler(&opts)
 		if len(queries) == 0 {
 			log.Errorf("No queries found in profiler information for database %q\n", opts.Database)
 			return
@@ -167,7 +247,7 @@ func main() {
 	}
 
 	rep := report{
-		Headers:     getHeaders(opts),
+		Headers:     getHeaders(&opts),
 		QueryTotals: queries.CalcTotalQueriesStats(uptime),
 		QueryStats:  sortedQueryStats,
 	}
@@ -189,23 +269,13 @@ func queriesFromProfiler(opts *cliOptions) stats.Queries {
 		os.Exit(2)
 	}
 
-	if opts.Database == "" {
-		log.Errorln("must indicate a database to profile with the --database parameter")
-		getopt.PrintUsage(os.Stderr)
-		os.Exit(2)
-	}
-
 	ctx := context.Background()
 
 	log.Debugf("Dial Info: %+v\n", clientOptions)
 
-	client, err := mongo.NewClient(clientOptions)
+	client, err := mongo.Connect(clientOptions)
 	if err != nil {
 		log.Fatalf("Cannot create a new MongoDB client: %s", err)
-	}
-
-	if err := client.Connect(ctx); err != nil {
-		log.Fatalf("Cannot connect to MongoDB: %s", err)
 	}
 
 	isProfilerEnabled, err := isProfilerEnabled(ctx, clientOptions, opts.Database)
@@ -267,8 +337,8 @@ func timeSpan(queries stats.Queries) int64 {
 }
 
 // timeRangeFilter returns the system.profile filter for the --since and --until options
-func timeRangeFilter(opts *cliOptions) primitive.M {
-	ts := primitive.M{}
+func timeRangeFilter(opts *cliOptions) bson.M {
+	ts := bson.M{}
 	if !opts.Since.IsZero() {
 		ts["$gte"] = opts.Since
 	}
@@ -276,9 +346,9 @@ func timeRangeFilter(opts *cliOptions) primitive.M {
 		ts["$lte"] = opts.Until
 	}
 	if len(ts) == 0 {
-		return primitive.M{}
+		return bson.M{}
 	}
-	return primitive.M{"ts": ts}
+	return bson.M{"ts": ts}
 }
 
 // queriesFromLogs reads the slow queries from MongoDB log files
@@ -496,128 +566,6 @@ func format(val float64, size float64) string {
 	return fmt.Sprintf("%s%s", fval, unit)
 }
 
-func getOptions() (*cliOptions, error) {
-	opts := &cliOptions{
-		Host:            DEFAULT_HOST,
-		LogLevel:        DEFAULT_LOGLEVEL,
-		OrderBy:         strings.Split(DEFAULT_ORDERBY, ","),
-		SkipCollections: strings.Split(DEFAULT_SKIPCOLLECTIONS, ","),
-		AuthDB:          DEFAULT_AUTHDB,
-		OutputFormat:    "text",
-	}
-
-	gop := getopt.New()
-	gop.BoolVarLong(&opts.Help, "help", '?', "Show help")
-	gop.BoolVarLong(&opts.Version, "version", 'v', "Show version & exit")
-	gop.BoolVarLong(&opts.NoVersionCheck, "no-version-check", 'c', "Default: Don't check for updates")
-
-	gop.IntVarLong(&opts.Limit, "limit", 'n', "Show the first n queries")
-
-	gop.ListVarLong(&opts.OrderBy, "order-by", 'o',
-		"Comma separated list of order by fields (max values): "+
-			"count,ratio,query-time,docs-scanned (or docs-examined),docs-returned. "+
-			"- in front of the field name denotes reverse order. Default: "+DEFAULT_ORDERBY)
-	gop.ListVarLong(&opts.SkipCollections, "skip-collections", 's', "A comma separated list of collections (namespaces) to skip."+
-		"  Default: "+DEFAULT_SKIPCOLLECTIONS)
-
-	gop.StringVarLong(&opts.AuthDB, "authenticationDatabase", 'a', "admin", "Database to use for optional MongoDB authentication. Default: admin")
-	gop.StringVarLong(&opts.Database, "database", 'd', "", "MongoDB database to profile. With log files, only "+
-		"analyze this database (default: all but admin, local and config)")
-	gop.StringVarLong(&opts.LogLevel, "log-level", 'l', "Log level: error", "panic, fatal, error, warn, info, debug. Default: error")
-	gop.StringVarLong(&opts.OutputFormat, "output-format", 'f', "text", "Output format: text, json. Default: text")
-	gop.StringVarLong(&opts.Password, "password", 'p', "", "Password to use for optional MongoDB authentication").SetOptional()
-	gop.StringVarLong(&opts.User, "username", 'u', "Username to use for optional MongoDB authentication")
-	gop.StringVarLong(&opts.SSLCAFile, "sslCAFile", 0, "SSL CA cert file used for authentication")
-	gop.StringVarLong(&opts.SSLPEMKeyFile, "sslPEMKeyFile", 0, "SSL client PEM file used for authentication")
-	since := gop.StringLong("since", 0, "", "Only analyze queries newer than this value. Can be a date/time "+
-		"(e.g. 2026-11-03T10:00:00Z, '2026-11-03 10:00:00', 2026-11-03) or a duration before now (e.g. 30m, 12h, 7d)")
-	until := gop.StringLong("until", 0, "", "Only analyze queries older than this value. Same format as --since")
-	gop.ListVarLong(&opts.ShowAll, "show-all", 0, "Comma separated list of attributes for which all values are shown "+
-		"instead of only those fitting in one line: plan-summary,app-name,client,user")
-
-	gop.SetParameters("[host[:port] | logfile [logfile ...]]")
-
-	// Options are allowed after positional arguments, so keep parsing what is left
-	// after each positional argument (getopt stops at the first one).
-	positional := []string{}
-	gop.Parse(os.Args)
-	for gop.NArgs() > 0 {
-		args := gop.Args()
-		positional = append(positional, args[0])
-		gop.Parse(args)
-	}
-	if opts.Help {
-		gop.PrintUsage(os.Stdout)
-		return nil, nil
-	}
-
-	logFiles, host, err := classifyArgs(positional)
-	if err != nil {
-		return nil, err
-	}
-	opts.LogFiles = logFiles
-	if host != "" {
-		opts.Host = host
-	}
-
-	now := time.Now()
-	if *since != "" {
-		if opts.Since, err = parseTimeOption(*since, now); err != nil {
-			return nil, fmt.Errorf("invalid --since value: %s", err)
-		}
-	}
-	if *until != "" {
-		if opts.Until, err = parseTimeOption(*until, now); err != nil {
-			return nil, fmt.Errorf("invalid --until value: %s", err)
-		}
-	}
-	if !opts.Since.IsZero() && !opts.Until.IsZero() && opts.Until.Before(opts.Since) {
-		return nil, fmt.Errorf("--until cannot be before --since")
-	}
-
-	validShowAll := map[string]bool{"plan-summary": true, "app-name": true, "client": true, "user": true}
-	for _, attr := range opts.ShowAll {
-		if !validShowAll[attr] {
-			return nil, fmt.Errorf("invalid --show-all attribute %q", attr)
-		}
-	}
-
-	if gop.IsSet("order-by") {
-		validFields := []string{"count", "ratio", "query-time", "docs-scanned", "docs-examined", "docs-returned"}
-		for _, field := range opts.OrderBy {
-			valid := false
-			for _, vf := range validFields {
-				if field == vf || field == "-"+vf {
-					valid = true
-				}
-			}
-			if !valid {
-				return nil, fmt.Errorf("invalid sort field '%q'", field)
-			}
-		}
-	}
-
-	if opts.OutputFormat != "json" && opts.OutputFormat != "text" {
-		log.Infof("Invalid output format '%s'. Using text format", opts.OutputFormat)
-		opts.OutputFormat = "text"
-	}
-
-	if gop.IsSet("password") && opts.Password == "" {
-		print("Password: ")
-		pass, err := term.ReadPassword(0)
-		if err != nil {
-			return nil, err
-		}
-		opts.Password = string(pass)
-	}
-
-	if !strings.HasPrefix(opts.Host, "mongodb://") {
-		opts.Host = "mongodb://" + opts.Host
-	}
-
-	return opts, nil
-}
-
 func getClientOptions(opts *cliOptions) (*options.ClientOptions, error) {
 	clientOptions := options.Client().ApplyURI(opts.Host)
 	credential := options.Credential{}
@@ -626,7 +574,7 @@ func getClientOptions(opts *cliOptions) (*options.ClientOptions, error) {
 		clientOptions.SetAuth(credential)
 	}
 	if opts.Password != "" {
-		credential.Password = opts.Password
+		credential.Password = string(opts.Password)
 		credential.PasswordSet = true
 		clientOptions.SetAuth(credential)
 	}
@@ -856,15 +804,12 @@ func isProfilerEnabled(ctx context.Context, clientOptions *options.ClientOptions
 	}
 
 	if len(replicaMembers) == 0 {
-		client, err := mongo.NewClient(clientOptions)
+		client, err := mongo.Connect(clientOptions)
 		if err != nil {
 			return false, err
 		}
-		if err = client.Connect(ctx); err != nil {
-			return false, err
-		}
 
-		client.Database(dbname).RunCommand(ctx, primitive.M{"profile": -1}).Decode(&ps)
+		client.Database(dbname).RunCommand(ctx, bson.M{"profile": -1}).Decode(&ps)
 
 		if ps.Was == 0 {
 			return false, nil
@@ -876,9 +821,6 @@ func isProfilerEnabled(ctx context.Context, clientOptions *options.ClientOptions
 		if err != nil {
 			continue
 		}
-		if err := client.Connect(ctx); err != nil {
-			log.Fatalf("Cannot connect to MongoDB: %s", err)
-		}
 
 		isReplicaEnabled := isReplicasetEnabled(ctx, client)
 
@@ -889,7 +831,7 @@ func isProfilerEnabled(ctx context.Context, clientOptions *options.ClientOptions
 		if isReplicaEnabled && member.State != proto.REPLICA_SET_MEMBER_PRIMARY {
 			continue
 		}
-		if err := client.Database(dbname).RunCommand(ctx, primitive.M{"profile": -1}).Decode(&ps); err != nil {
+		if err := client.Database(dbname).RunCommand(ctx, bson.M{"profile": -1}).Decode(&ps); err != nil {
 			continue
 		}
 
@@ -901,12 +843,12 @@ func isProfilerEnabled(ctx context.Context, clientOptions *options.ClientOptions
 }
 
 func systemProfileDocsCount(ctx context.Context, client *mongo.Client, dbname string) (int64, error) {
-	return client.Database(dbname).Collection("system.profile").CountDocuments(ctx, primitive.M{})
+	return client.Database(dbname).Collection("system.profile").CountDocuments(ctx, bson.M{})
 }
 
 func isReplicasetEnabled(ctx context.Context, client *mongo.Client) bool {
 	rss := proto.ReplicaSetStatus{}
-	if err := client.Database("admin").RunCommand(ctx, primitive.M{"replSetGetStatus": 1}).Decode(&rss); err != nil {
+	if err := client.Database("admin").RunCommand(ctx, bson.M{"replSetGetStatus": 1}).Decode(&rss); err != nil {
 		return false
 	}
 	return true

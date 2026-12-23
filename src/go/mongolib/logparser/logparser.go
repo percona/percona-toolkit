@@ -29,7 +29,7 @@ import (
 	"strings"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/percona/percona-toolkit/src/go/mongolib/proto"
 )
@@ -249,12 +249,12 @@ func (p *Parser) isLoggedWriteBatch(entry *slowQuery) bool {
 		}
 		if last.command == "bulkWrite" {
 			// Drivers may send nsInfo as a separate document sequence omitted from the log.
-			info, ok := doc.Command.Map()["nsInfo"].(bson.A)
+			info, ok := proto.ShallowMap(doc.Command)["nsInfo"].(bson.A)
 			if !ok {
 				return true
 			}
 			for _, item := range info {
-				if ns, ok := item.(bson.D); ok && ns.Map()["ns"] == last.ns {
+				if ns, ok := item.(bson.D); ok && proto.ShallowMap(ns)["ns"] == last.ns {
 					return true
 				}
 			}

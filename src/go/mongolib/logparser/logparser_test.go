@@ -23,8 +23,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/percona/percona-toolkit/src/go/lib/tutil"
 	"github.com/percona/percona-toolkit/src/go/mongolib/fingerprinter"
@@ -145,7 +144,7 @@ func TestParseJSONLine(t *testing.T) {
 	assert.Equal(t, "query", doc.Op)
 	assert.Equal(t, "shop.orders", doc.Ns)
 	assert.Equal(t, "orders-api", doc.AppName)
-	assert.Equal(t, "orders", doc.Command.Map()["find"])
+	assert.Equal(t, "orders", proto.ShallowMap(doc.Command)["find"])
 	assert.Equal(t, "IXSCAN { customerId: 1 }", doc.PlanSummary)
 	assert.Equal(t, 120, doc.KeysExamined)
 	assert.Equal(t, 100, doc.DocsExamined)
@@ -197,11 +196,11 @@ func TestParseLegacyLine(t *testing.T) {
 	assert.Equal(t, "op_msg", doc.Protocol)
 	assert.Equal(t, 103, doc.Millis)
 
-	filter := doc.Command.Map()["filter"].(bson.D).Map()
-	oid, _ := primitive.ObjectIDFromHex("5cd8a1f2e4b0c1a2b3c4d5e6")
+	filter := proto.ShallowMap(proto.ShallowMap(doc.Command)["filter"].(bson.D))
+	oid, _ := bson.ObjectIDFromHex("5cd8a1f2e4b0c1a2b3c4d5e6")
 	assert.Equal(t, oid, filter["_id"])
-	assert.Equal(t, bson.D{{Key: "$gte", Value: primitive.DateTime(1557829351123)}}, filter["ts"])
-	assert.Equal(t, primitive.Regex{Pattern: "^/api/v1", Options: "i"}, filter["name"])
+	assert.Equal(t, bson.D{{Key: "$gte", Value: bson.DateTime(1557829351123)}}, filter["ts"])
+	assert.Equal(t, bson.Regex{Pattern: "^/api/v1", Options: "i"}, filter["name"])
 	assert.Equal(t, bson.D{{Key: "$in", Value: bson.A{int32(1), -2.5, "x"}}}, filter["code"])
 	assert.Equal(t, true, filter["ok"])
 	assert.Nil(t, filter["nothing"])
@@ -471,8 +470,8 @@ func TestParseShellDoc(t *testing.T) {
 			{Key: "a", Value: `say "hi"`},
 			{Key: "b", Value: 1500.0},
 			{Key: "c", Value: math.Inf(-1)},
-			{Key: "d", Value: primitive.MinKey{}},
-			{Key: "e", Value: primitive.Undefined{}},
+			{Key: "d", Value: bson.MinKey{}},
+			{Key: "e", Value: bson.Undefined{}},
 		}},
 		{`{ ts: Timestamp(1557829351, 1), old: Timestamp 1557829351000|1, bin: BinData(0, 4142), n: NumberLong(5), dec: NumberDecimal("1.5") }`, bson.D{
 			{Key: "ts", Value: "Timestamp(1557829351, 1)"},
@@ -490,7 +489,7 @@ func TestParseShellDoc(t *testing.T) {
 		}},
 		{`{ mapreduce: "coll", map: function () { emit(this.a, "\"}"); }, out: { inline: 1 } }`, bson.D{
 			{Key: "mapreduce", Value: "coll"},
-			{Key: "map", Value: primitive.JavaScript(`function () { emit(this.a, "\"}"); }`)},
+			{Key: "map", Value: bson.JavaScript(`function () { emit(this.a, "\"}"); }`)},
 			{Key: "out", Value: bson.D{{Key: "inline", Value: int32(1)}}},
 		}},
 	}
@@ -507,8 +506,8 @@ func TestParseShellDoc(t *testing.T) {
 	}
 }
 
-func mustDecimal(t *testing.T, s string) primitive.Decimal128 {
-	d, err := primitive.ParseDecimal128(s)
+func mustDecimal(t *testing.T, s string) bson.Decimal128 {
+	d, err := bson.ParseDecimal128(s)
 	require.NoError(t, err)
 	return d
 }

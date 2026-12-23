@@ -20,7 +20,7 @@
     "ResponseLength": [
       0
     ],
-    "PlanSummary": "",
+    "PlanSummary": "IXSCAN",
     "CollScanCount": 0,
     "DocsExamined": [
       8
@@ -29,22 +29,26 @@
       8
     ],
     "QueryHash": "",
-    "AppName": "",
+    "AppName": "MongoDB Shell",
     "Client": "127.0.0.1",
     "User": "",
     "Comments": "",
     "SampleTs": "2020-01-01T00:00:00Z",
     "SampleQueryTime": 42,
-    "PlanSummaries": {},
-    "AppNames": {},
+    "PlanSummaries": {
+      "IXSCAN { a: 1 }": 1
+    },
+    "AppNames": {
+      "MongoDB Shell": 1
+    },
     "Clients": {
       "127.0.0.1": 1
     },
     "Users": {},
     "LocksGlobalAcquireCountReadSharedCount": 1,
     "LocksGlobalAcquireCountReadShared": 1,
-    "LocksGlobalAcquireCountWriteSharedCount": 0,
-    "LocksGlobalAcquireCountWriteShared": 0,
+    "LocksGlobalAcquireCountWriteSharedCount": 1,
+    "LocksGlobalAcquireCountWriteShared": 1,
     "LocksDatabaseAcquireCountReadSharedCount": 0,
     "LocksDatabaseAcquireCountReadShared": 0,
     "LocksDatabaseAcquireWaitCountReadSharedCount": 0,

@@ -18,7 +18,9 @@ import (
 	"strconv"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
+
+	"github.com/percona/percona-toolkit/src/go/mongolib/proto"
 )
 
 // Log message ids. See https://www.mongodb.com/docs/manual/reference/log-messages/
@@ -165,7 +167,7 @@ func (p *Parser) parseJSONLine(line []byte) (*slowQuery, error) {
 		}
 	}
 
-	if comment, ok := command.Map()["comment"].(string); ok {
+	if comment, ok := proto.ShallowMap(command)["comment"].(string); ok {
 		doc.Comments = comment
 	}
 

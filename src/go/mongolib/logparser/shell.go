@@ -19,8 +19,7 @@ import (
 	"strconv"
 	"strings"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 // shellParser parses the documents written by MongoDB <= 4.2 in its plain text logs.
@@ -255,7 +254,7 @@ func (p *shellParser) parseRegex() (interface{}, error) {
 			if end == len(p.s) || isDelimiter(p.s[end]) {
 				options := p.s[p.pos:end]
 				p.pos = end
-				return primitive.Regex{Pattern: sb.String(), Options: options}, nil
+				return bson.Regex{Pattern: sb.String(), Options: options}, nil
 			}
 		}
 		sb.WriteByte(c)
@@ -311,11 +310,11 @@ func (p *shellParser) parseIdentValue() (interface{}, error) {
 	case "null":
 		return nil, nil
 	case "undefined":
-		return primitive.Undefined{}, nil
+		return bson.Undefined{}, nil
 	case "MinKey":
-		return primitive.MinKey{}, nil
+		return bson.MinKey{}, nil
 	case "MaxKey":
-		return primitive.MaxKey{}, nil
+		return bson.MaxKey{}, nil
 	case "inf", "Infinity":
 		return math.Inf(1), nil
 	case "nan", "NaN":
@@ -327,7 +326,7 @@ func (p *shellParser) parseIdentValue() (interface{}, error) {
 			if err := p.skipBalanced('{', '}'); err != nil {
 				return nil, err
 			}
-			return primitive.JavaScript(p.s[start:p.pos]), nil
+			return bson.JavaScript(p.s[start:p.pos]), nil
 		}
 		return nil, p.errorf("invalid function")
 	case "Timestamp":
@@ -351,12 +350,12 @@ func (p *shellParser) parseIdentValue() (interface{}, error) {
 
 	switch ident {
 	case "ObjectId":
-		if oid, err := primitive.ObjectIDFromHex(strings.Trim(args, `'"`)); err == nil {
+		if oid, err := bson.ObjectIDFromHex(strings.Trim(args, `'"`)); err == nil {
 			return oid, nil
 		}
 	case "Date":
 		if ms, err := strconv.ParseInt(args, 10, 64); err == nil {
-			return primitive.DateTime(ms), nil
+			return bson.DateTime(ms), nil
 		}
 	case "NumberLong":
 		if i, err := strconv.ParseInt(strings.Trim(args, `'"`), 10, 64); err == nil {
@@ -367,7 +366,7 @@ func (p *shellParser) parseIdentValue() (interface{}, error) {
 			return int32(i), nil
 		}
 	case "NumberDecimal":
-		if d, err := primitive.ParseDecimal128(strings.Trim(args, `'"`)); err == nil {
+		if d, err := bson.ParseDecimal128(strings.Trim(args, `'"`)); err == nil {
 			return d, nil
 		}
 	}

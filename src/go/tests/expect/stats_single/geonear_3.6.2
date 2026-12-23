@@ -20,7 +20,7 @@
     "ResponseLength": [
       1383
     ],
-    "PlanSummary": "",
+    "PlanSummary": "GEO_NEAR_2DSPHERE",
     "CollScanCount": 0,
     "DocsExamined": [
       10
@@ -29,14 +29,18 @@
       82
     ],
     "QueryHash": "",
-    "AppName": "",
+    "AppName": "MongoDB Shell",
     "Client": "127.0.0.1",
     "User": "",
     "Comments": "",
     "SampleTs": "2020-01-01T00:00:00Z",
     "SampleQueryTime": 42,
-    "PlanSummaries": {},
-    "AppNames": {},
+    "PlanSummaries": {
+      "GEO_NEAR_2DSPHERE { loc: \"2dsphere\" }": 1
+    },
+    "AppNames": {
+      "MongoDB Shell": 1
+    },
     "Clients": {
       "127.0.0.1": 1
     },
@@ -50,8 +54,8 @@
     "LocksDatabaseAcquireWaitCountReadSharedCount": 0,
     "LocksDatabaseAcquireWaitCountReadShared": 0,
     "LocksDatabaseTimeAcquiringMicrosReadShared": null,
-    "LocksCollectionAcquireCountReadSharedCount": 0,
-    "LocksCollectionAcquireCountReadShared": 0,
+    "LocksCollectionAcquireCountReadSharedCount": 1,
+    "LocksCollectionAcquireCountReadShared": 2,
     "StorageBytesRead": null,
     "StorageTimeReadingMicros": null
   }

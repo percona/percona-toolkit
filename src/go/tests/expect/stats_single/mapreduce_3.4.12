@@ -20,7 +20,7 @@
     "ResponseLength": [
       218
     ],
-    "PlanSummary": "",
+    "PlanSummary": "IXSCAN",
     "CollScanCount": 0,
     "DocsExamined": [
       3
@@ -29,29 +29,33 @@
       3
     ],
     "QueryHash": "",
-    "AppName": "",
+    "AppName": "MongoDB Shell",
     "Client": "127.0.0.1",
     "User": "",
     "Comments": "",
     "SampleTs": "2020-01-01T00:00:00Z",
     "SampleQueryTime": 42,
-    "PlanSummaries": {},
-    "AppNames": {},
+    "PlanSummaries": {
+      "IXSCAN { a: 1 }": 1
+    },
+    "AppNames": {
+      "MongoDB Shell": 1
+    },
     "Clients": {
       "127.0.0.1": 1
     },
     "Users": {},
     "LocksGlobalAcquireCountReadSharedCount": 1,
     "LocksGlobalAcquireCountReadShared": 11,
-    "LocksGlobalAcquireCountWriteSharedCount": 0,
-    "LocksGlobalAcquireCountWriteShared": 0,
+    "LocksGlobalAcquireCountWriteSharedCount": 1,
+    "LocksGlobalAcquireCountWriteShared": 1,
     "LocksDatabaseAcquireCountReadSharedCount": 1,
     "LocksDatabaseAcquireCountReadShared": 2,
     "LocksDatabaseAcquireWaitCountReadSharedCount": 0,
     "LocksDatabaseAcquireWaitCountReadShared": 0,
     "LocksDatabaseTimeAcquiringMicrosReadShared": null,
-    "LocksCollectionAcquireCountReadSharedCount": 0,
-    "LocksCollectionAcquireCountReadShared": 0,
+    "LocksCollectionAcquireCountReadSharedCount": 1,
+    "LocksCollectionAcquireCountReadShared": 3,
     "StorageBytesRead": null,
     "StorageTimeReadingMicros": null
   }

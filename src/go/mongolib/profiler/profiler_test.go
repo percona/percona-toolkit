@@ -22,8 +22,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson/primitive"
-	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	tu "github.com/percona/percona-toolkit/src/go/internal/testutils"
 	"github.com/percona/percona-toolkit/src/go/lib/tutil"
@@ -59,8 +60,8 @@ func TestMain(m *testing.M) {
 
 func TestMissingProfileFields(t *testing.T) {
 	cursor, err := mongo.NewCursorFromDocuments([]interface{}{
-		primitive.M{"ns": "shop.orders", "op": "query", "command": primitive.M{"find": "orders"}, "planSummary": "COLLSCAN", "appName": "api"},
-		primitive.M{"ns": "shop.orders", "op": "insert", "command": primitive.M{"insert": "orders"}},
+		bson.M{"ns": "shop.orders", "op": "query", "command": bson.M{"find": "orders"}, "planSummary": "COLLSCAN", "appName": "api"},
+		bson.M{"ns": "shop.orders", "op": "insert", "command": bson.M{"insert": "orders"}},
 	}, nil, nil)
 	require.NoError(t, err)
 	s := stats.New(fingerprinter.NewFingerprinter(fingerprinter.DefaultKeyFilters()))
@@ -86,15 +87,17 @@ func TestRegularIterator(t *testing.T) {
 	database := "test"
 	// Disable the profiler and drop the db. This should also remove the system.profile collection
 	// so the stats should be re-initialized
-	res := client.Database("admin").RunCommand(ctx, primitive.M{"profile": 0})
+	res := client.Database("admin").RunCommand(ctx, bson.M{"profile": 0})
 	if res.Err() != nil {
 		t.Fatalf("Cannot enable profiler: %s", res.Err())
 	}
 	err = client.Database(database).Drop(ctx)
 	assert.NoError(t, err)
+	err = client.Database(database).CreateCollection(ctx, "system.profile", options.CreateCollection().SetCapped(true).SetSizeInBytes(4*1024*1024))
+	require.NoError(t, err)
 
 	// re-enable the profiler
-	res = client.Database("test").RunCommand(ctx, primitive.D{{"profile", 2}, {"slowms", 0}})
+	res = client.Database("test").RunCommand(ctx, bson.D{{"profile", 2}, {"slowms", 0}})
 	if res.Err() != nil {
 		t.Fatalf("Cannot enable profiler: %s", res.Err())
 	}
@@ -102,12 +105,12 @@ func TestRegularIterator(t *testing.T) {
 	// run some queries to have something to profile
 	count := 1000
 	for j := 0; j < count; j++ {
-		_, err := client.Database("test").Collection("testc").InsertOne(ctx, primitive.M{"number": j})
+		_, err := client.Database("test").Collection("testc").InsertOne(ctx, bson.M{"number": j})
 		assert.NoError(t, err)
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	cursor, err := client.Database(database).Collection("system.profile").Find(ctx, primitive.M{})
+	cursor, err := client.Database(database).Collection("system.profile").Find(ctx, bson.M{})
 	if err != nil {
 		panic(err)
 	}

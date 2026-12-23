@@ -8,6 +8,9 @@
 by aggregating queries from the MongoDB query profiler
 or from the slow queries written to the MongoDB log files.
 
+.. note:: Reading the profiler requires MongoDB 4.4 or later.
+   Log files of older versions are supported too.
+
 Usage
 =====
 
@@ -123,7 +126,10 @@ Things to keep in mind:
 Options
 -------
 
-``-?``, ``--help``
+``--config``
+  List of Percona Toolkit configuration file(s) separated by a comma without an equal sign. Must be a first flag. Uses default config file locations if not specified.
+
+``-h``, ``--help``
   Show help and exit
 
 ``-a``, ``--authenticationDatabase``
@@ -131,8 +137,11 @@ Options
   with a MongoDB server.
   By default, the ``admin`` database is used.
 
+``--version-check``
+  Check for updates (enabled by default).
+
 ``-c``, ``--no-version-check``
-  Don't check for updates
+  Disable update checks.
 
 ``-d``, ``--database``
   Specifies which database to profile.
@@ -141,13 +150,19 @@ Options
   If not specified, queries on all databases except ``admin``, ``local``
   and ``config`` are analyzed.
 
+``host[:port]``
+  Optional positional host. If no scheme is provided, ``mongodb://`` is prepended automatically.
+
+``logfile [logfile ...]``
+  Log files to read instead of connecting to a host. Don't put options between the files.
+
 ``-f``, ``--output-format``
   Specifies the report output format. Valid options are: ``text``, ``json``.
   The default value is ``text``.
 
 ``-l``, ``--log-level``
   Specifies the log level:
-  ``panic``, ``fatal``, ``error``, ``warn``, ``info``, ``debug error``
+  ``panic``, ``fatal``, ``error``, ``warn``, ``info``, ``debug``
 
 ``-n``, ``--limit``
   Limits the number of queries to show
@@ -205,7 +220,7 @@ Options
 ``--sslPEMKeyFile``
   Specifies SSL client PEM file used for authentication.
 
-``-u``, ``--user``
+``-u``, ``--username``
   Specifies the user name for connecting to a server
   with authentication enabled.
 

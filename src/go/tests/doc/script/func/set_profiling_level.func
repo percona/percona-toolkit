@@ -1,6 +1,5 @@
 #!/bin/sh
 
 set_profiling_level() {
-    mongo --quiet --eval 'db.setProfilingLevel(2)'
+    mongosh --host mongo --quiet --eval 'db.setProfilingLevel(2)'
 }
-

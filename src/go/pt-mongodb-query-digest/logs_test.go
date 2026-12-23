@@ -17,6 +17,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -25,11 +26,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pborman/getopt"
+	"github.com/alecthomas/kong"
 	log "github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/percona/percona-toolkit/src/go/lib/config"
 	"github.com/percona/percona-toolkit/src/go/lib/tutil"
 	"github.com/percona/percona-toolkit/src/go/mongolib/stats"
 )
@@ -41,15 +43,24 @@ func sampleLog(t *testing.T, version string) string {
 }
 
 func parseArgs(t *testing.T, args ...string) (*cliOptions, error) {
-	getopt.Reset()
-	os.Args = append([]string{toolname}, args...)
-	return getOptions()
+	t.Helper()
+	var opts cliOptions
+	var err error
+	var stderr bytes.Buffer
+	exited := false
+	withArgs(append([]string{toolname, "--config", "", "--no-version-check"}, args...), func() {
+		_, _, err = config.Setup(toolname, &opts, kong.Writers(&stderr, &stderr), kong.Exit(func(int) { exited = true }))
+	})
+	if exited {
+		err = errors.New(stderr.String())
+	}
+	return &opts, err
 }
 
 func TestParseArgsLogFiles(t *testing.T) {
 	log42, log60 := sampleLog(t, "4.2"), sampleLog(t, "6.0")
 
-	opts, err := parseArgs(t, log42, "--since=2026-11-04T11:33:00Z", log60, "--until", "2026-11-05 12:00:00",
+	opts, err := parseArgs(t, "--since=2026-11-04T11:33:00Z", log42, log60, "--until", "2026-11-05 12:00:00",
 		"--show-all=client,app-name", "--database=shop")
 	require.NoError(t, err)
 	assert.Equal(t, []string{log42, log60}, opts.LogFiles)
@@ -67,7 +78,7 @@ func TestParseArgsLogFiles(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"-"}, opts.LogFiles)
 
-	opts, err = parseArgs(t, "localhost:27018")
+	opts, err = parseArgs(t, "localhost:27018", "--database=shop")
 	require.NoError(t, err)
 	assert.Nil(t, opts.LogFiles)
 	assert.Equal(t, "mongodb://localhost:27018", opts.Host)
@@ -77,23 +88,26 @@ func TestParseArgsLogFiles(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"/does/not/exist/mongod.log"}, opts.LogFiles)
 
+	_, err = parseArgs(t, "localhost:27018")
+	assert.ErrorContains(t, err, "--database")
+
 	_, err = parseArgs(t, "localhost:27018", log42)
 	assert.ErrorContains(t, err, "cannot combine")
 
 	_, err = parseArgs(t, log42, "--show-all=foo")
-	assert.Error(t, err)
+	assert.ErrorContains(t, err, "invalid --show-all")
 
 	_, err = parseArgs(t, log42, "--since=yesterday")
-	assert.Error(t, err)
+	assert.ErrorContains(t, err, "invalid --since")
 
 	_, err = parseArgs(t, log42, "--since=2026-11-04", "--until=2026-11-03")
-	assert.Error(t, err)
+	assert.ErrorContains(t, err, "--until cannot be before")
 }
 
 func TestHostNamedLikeLocalFile(t *testing.T) {
 	t.Chdir(t.TempDir())
 	require.NoError(t, os.WriteFile("db01", nil, 0600))
-	opts, err := parseArgs(t, "db01")
+	opts, err := parseArgs(t, "db01", "--database=shop")
 	require.NoError(t, err)
 	assert.Equal(t, "mongodb://db01", opts.Host)
 	opts, err = parseArgs(t, "./db01")

@@ -46,8 +46,8 @@
     "LocksDatabaseAcquireWaitCountReadSharedCount": 0,
     "LocksDatabaseAcquireWaitCountReadShared": 0,
     "LocksDatabaseTimeAcquiringMicrosReadShared": null,
-    "LocksCollectionAcquireCountReadSharedCount": 0,
-    "LocksCollectionAcquireCountReadShared": 0,
+    "LocksCollectionAcquireCountReadSharedCount": 1,
+    "LocksCollectionAcquireCountReadShared": 1,
     "StorageBytesRead": null,
     "StorageTimeReadingMicros": null
   }

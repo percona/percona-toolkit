@@ -13,14 +13,16 @@
 
 package proto
 
+import "go.mongodb.org/mongo-driver/v2/bson"
+
 type Repl struct {
-	Rbid       float64  `bson:"rbid"`
-	SetVersion float64  `bson:"setVersion"`
-	ElectionId string   `bson:"electionId"`
-	Primary    string   `bson:"primary"`
-	Me         string   `bson:"me"`
-	Secondary  bool     `bson:"secondary"`
-	SetName    string   `bson:"setName"`
-	Hosts      []string `bson:"hosts"`
-	Ismaster   bool     `bson:"ismaster"`
+	Rbid       float64       `bson:"rbid"`
+	SetVersion float64       `bson:"setVersion"`
+	ElectionId bson.ObjectID `bson:"electionId"`
+	Primary    string        `bson:"primary"`
+	Me         string        `bson:"me"`
+	Secondary  bool          `bson:"secondary"`
+	SetName    string        `bson:"setName"`
+	Hosts      []string      `bson:"hosts"`
+	Ismaster   bool          `bson:"ismaster"`
 }

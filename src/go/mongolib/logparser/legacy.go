@@ -20,7 +20,9 @@ import (
 	"strings"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
+
+	"github.com/percona/percona-toolkit/src/go/mongolib/proto"
 )
 
 // Plain text log format used by MongoDB 4.2 and earlier:
@@ -141,7 +143,7 @@ func (p *Parser) parseLegacyLine(line string) (*slowQuery, error) {
 			return entry, err
 		}
 	}
-	if comment, ok := doc.Command.Map()["comment"].(string); ok {
+	if comment, ok := proto.ShallowMap(doc.Command)["comment"].(string); ok {
 		doc.Comments = comment
 	}
 
