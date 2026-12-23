@@ -177,6 +177,13 @@ func TestStats(t *testing.T) {
 		DocsExamined:   []float64{10000},
 		Client:         "127.0.0.1",
 
+		SampleTs:        parseDate("2017-04-10T16:15:53.532Z"),
+		SampleQueryTime: 7,
+		Clients:         map[string]int{"127.0.0.1": 1},
+		Users:           map[string]int{},
+		PlanSummaries:   map[string]int{},
+		AppNames:        map[string]int{},
+
 		LocksGlobalAcquireCountReadSharedCount:   1,
 		LocksGlobalAcquireCountReadShared:        158,
 		LocksDatabaseAcquireCountReadSharedCount: 1,

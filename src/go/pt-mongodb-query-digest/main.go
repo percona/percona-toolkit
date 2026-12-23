@@ -14,13 +14,19 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"math"
 	"os"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"text/template"
 	"time"
@@ -35,6 +41,7 @@ import (
 	"github.com/percona/percona-toolkit/src/go/lib/config"
 	"github.com/percona/percona-toolkit/src/go/lib/versioncheck"
 	"github.com/percona/percona-toolkit/src/go/mongolib/fingerprinter"
+	"github.com/percona/percona-toolkit/src/go/mongolib/logparser"
 	"github.com/percona/percona-toolkit/src/go/mongolib/profiler"
 	"github.com/percona/percona-toolkit/src/go/mongolib/proto"
 	"github.com/percona/percona-toolkit/src/go/mongolib/stats"
@@ -63,17 +70,24 @@ var (
 type cliOptions struct {
 	config.ConfigFlag
 	AuthDB           string                    `name:"authenticationDatabase" short:"a" help:"Database to use for optional MongoDB authentication" default:"admin"`
-	Database         string                    `name:"database" short:"d" help:"MongoDB database to profile"`
-	Host             string                    `arg:"" name:"host" help:"host[:port]" default:"localhost:27017"`
+	Database         string                    `name:"database" short:"d" help:"MongoDB database to profile. With log files, only analyze this database (default: all but admin, local and config)"`
+	Args             []string                  `arg:"" optional:"" name:"host[:port] | logfile" help:"MongoDB host (default: localhost:27017) or log files to read the slow queries from. Use - for the standard input."`
+	Host             string                    `kong:"-"`
+	LogFiles         []string                  `kong:"-"`
 	Limit            int                       `name:"limit" short:"n" help:"Show the first n queries"`
 	LogLevel         string                    `name:"log-level" short:"l" help:"Log level: ${enum}" enum:"panic,fatal,error,warn,info,debug" default:"warn"`
-	OrderBy          []string                  `name:"order-by" short:"o" help:"Comma separated list of order by fields (count, ratio, query-time, docs-scanned, docs-returned). Prefix '-' for reverse order." default:"-count"`
+	OrderBy          []string                  `name:"order-by" short:"o" help:"Comma separated list of order by fields (count, ratio, query-time, docs-scanned (or docs-examined), docs-returned). Prefix '-' for reverse order." default:"-count"`
 	SkipCollections  []string                  `name:"skip-collections" short:"s" help:"A comma separated list of collections (namespaces) to skip." default:"system.profile"`
 	OutputFormat     string                    `name:"output-format" short:"f" help:"Output format: text, json." default:"text"`
 	User             string                    `name:"username" short:"u" help:"Username to use for optional MongoDB authentication"`
 	Password         config.StdinRequestString `name:"password" placeholder:"PASSWORD" short:"p" help:"Password to use for optional MongoDB authentication"`
 	SSLCAFile        string                    `name:"sslCAFile" help:"SSL CA cert file used for authentication"`
 	SSLPEMKeyFile    string                    `name:"sslPEMKeyFile" help:"SSL client PEM file used for authentication"`
+	SinceArg         string                    `name:"since" placeholder:"TIME" help:"Only analyze queries newer than this value. Can be a date/time (e.g. 2026-11-03T10:00:00Z, '2026-11-03 10:00:00', 2026-11-03) or a duration before now (e.g. 30m, 12h, 7d)"`
+	UntilArg         string                    `name:"until" placeholder:"TIME" help:"Only analyze queries older than this value. Same format as --since"`
+	Since            time.Time                 `kong:"-"`
+	Until            time.Time                 `kong:"-"`
+	ShowAll          []string                  `name:"show-all" help:"Comma separated list of attributes for which all values are shown instead of only those fitting in one line: plan-summary,app-name,client,user"`
 	Version          kong.VersionFlag          `name:"version" short:"v" help:"Show version and exit"`
 	SkipVersionCheck bool                      `name:"skip-version-check" short:"c" hidden:""`
 	config.VersionCheckFlag
@@ -81,7 +95,7 @@ type cliOptions struct {
 
 func (c *cliOptions) AfterApply() error {
 	if len(c.OrderBy) > 0 {
-		validFields := []string{"count", "ratio", "query-time", "docs-scanned", "docs-returned"}
+		validFields := []string{"count", "ratio", "query-time", "docs-scanned", "docs-examined", "docs-returned"}
 		for _, field := range c.OrderBy {
 			valid := false
 			for _, vf := range validFields {
@@ -95,7 +109,35 @@ func (c *cliOptions) AfterApply() error {
 		}
 	}
 
-	err := c.Password.Request(func() (string, error) {
+	if err := c.parseTimeRange(time.Now()); err != nil {
+		return err
+	}
+
+	validShowAll := map[string]bool{"plan-summary": true, "app-name": true, "client": true, "user": true}
+	for _, attr := range c.ShowAll {
+		if !validShowAll[attr] {
+			return fmt.Errorf("invalid --show-all attribute %q", attr)
+		}
+	}
+
+	logFiles, host, err := classifyArgs(c.Args)
+	if err != nil {
+		return err
+	}
+	c.LogFiles = logFiles
+	c.Host = host
+	if c.Host == "" {
+		c.Host = DEFAULT_HOST
+	}
+	if !strings.HasPrefix(c.Host, "mongodb://") {
+		c.Host = "mongodb://" + c.Host
+	}
+
+	if c.Database == "" && len(c.LogFiles) == 0 {
+		return fmt.Errorf("must indicate a database to profile with the --database parameter")
+	}
+
+	err = c.Password.Request(func() (string, error) {
 		print("Password: ")
 		pass, err := term.ReadPassword(0)
 		return string(pass), err
@@ -107,14 +149,6 @@ func (c *cliOptions) AfterApply() error {
 	if c.OutputFormat != "json" && c.OutputFormat != "text" {
 		log.Infof("Invalid output format '%s'. Using text format", c.OutputFormat)
 		c.OutputFormat = "text"
-	}
-
-	if !strings.HasPrefix(c.Host, "mongodb://") {
-		c.Host = "mongodb://" + c.Host
-	}
-
-	if c.Database == "" {
-		return fmt.Errorf("must indicate a database to profile with the --database parameter")
 	}
 
 	logLevel, err := log.ParseLevel(c.LogLevel)
@@ -132,6 +166,24 @@ func (c *cliOptions) AfterApply() error {
 		}
 	}
 
+	return nil
+}
+
+func (c *cliOptions) parseTimeRange(now time.Time) error {
+	var err error
+	if c.SinceArg != "" {
+		if c.Since, err = parseTimeOption(c.SinceArg, now); err != nil {
+			return fmt.Errorf("invalid --since value: %s", err)
+		}
+	}
+	if c.UntilArg != "" {
+		if c.Until, err = parseTimeOption(c.UntilArg, now); err != nil {
+			return fmt.Errorf("invalid --until value: %s", err)
+		}
+	}
+	if !c.Since.IsZero() && !c.Until.IsZero() && c.Until.Before(c.Since) {
+		return fmt.Errorf("--until cannot be before --since")
+	}
 	return nil
 }
 
@@ -161,7 +213,57 @@ func main() {
 
 	log.Debugf("Command line options:\n%+v\n", opts)
 
-	clientOptions, err := getClientOptions(&opts)
+	opts.SkipCollections = sanitizeSkipCollections(opts.SkipCollections)
+
+	var queries stats.Queries
+
+	if len(opts.LogFiles) > 0 {
+		queries, err = queriesFromLogs(&opts)
+		if err != nil {
+			log.Error(err)
+			os.Exit(3)
+		}
+		if len(queries) == 0 {
+			return
+		}
+	} else {
+		queries = queriesFromProfiler(&opts)
+		if len(queries) == 0 {
+			log.Errorf("No queries found in profiler information for database %q\n", opts.Database)
+			return
+		}
+	}
+
+	uptime := timeSpan(queries)
+
+	queriesStats := queries.CalcQueriesStats(uptime)
+	sortedQueryStats := sortQueries(queriesStats, opts.OrderBy)
+
+	if opts.Limit > 0 && len(sortedQueryStats) > opts.Limit {
+		sortedQueryStats = sortedQueryStats[:opts.Limit]
+	}
+	for i := range sortedQueryStats {
+		sortedQueryStats[i].Rank = i + 1
+	}
+
+	rep := report{
+		Headers:     getHeaders(&opts),
+		QueryTotals: queries.CalcTotalQueriesStats(uptime),
+		QueryStats:  sortedQueryStats,
+	}
+
+	out, err := formatResults(rep, opts.OutputFormat, opts.ShowAll)
+	if err != nil {
+		log.Errorf("Cannot parse the report: %s", err.Error())
+		os.Exit(5)
+	}
+
+	fmt.Println(string(out))
+}
+
+// queriesFromProfiler reads the queries from the system.profile collection
+func queriesFromProfiler(opts *cliOptions) stats.Queries {
+	clientOptions, err := getClientOptions(opts)
 	if err != nil {
 		log.Errorf("Cannot get a MongoDB client: %s", err)
 		os.Exit(2)
@@ -193,14 +295,13 @@ func main() {
 		fmt.Println("Using those documents for the stats")
 	}
 
-	opts.SkipCollections = sanitizeSkipCollections(opts.SkipCollections)
 	filters := []filter.Filter{}
 
 	if len(opts.SkipCollections) > 0 {
 		filters = append(filters, filter.NewFilterByCollection(opts.SkipCollections))
 	}
 
-	cursor, err := client.Database(opts.Database).Collection("system.profile").Find(ctx, bson.M{})
+	cursor, err := client.Database(opts.Database).Collection("system.profile").Find(ctx, timeRangeFilter(opts))
 	if err != nil {
 		panic(err)
 	}
@@ -211,35 +312,138 @@ func main() {
 	prof.Start(ctx)
 	queries := <-prof.QueriesChan()
 
-	uptime := uptime(ctx, client)
-
-	queriesStats := queries.CalcQueriesStats(uptime)
-	sortedQueryStats := sortQueries(queriesStats, opts.OrderBy)
-
-	if opts.Limit > 0 && len(sortedQueryStats) > opts.Limit {
-		sortedQueryStats = sortedQueryStats[:opts.Limit]
-	}
-
-	if len(queries) == 0 {
-		log.Errorf("No queries found in profiler information for database %q\n", opts.Database)
-		return
-	}
-	rep := report{
-		Headers:     getHeaders(&opts),
-		QueryTotals: queries.CalcTotalQueriesStats(uptime),
-		QueryStats:  sortedQueryStats,
-	}
-
-	out, err := formatResults(rep, opts.OutputFormat)
-	if err != nil {
-		log.Errorf("Cannot parse the report: %s", err.Error())
-		os.Exit(5)
-	}
-
-	fmt.Println(string(out))
+	return queries
 }
 
-func formatResults(rep report, outputFormat string) ([]byte, error) {
+// timeSpan returns the number of seconds between the first and the last query, used to
+// calculate QPS. Like pt-query-digest, it is the time covered by the data being analyzed:
+// the server uptime is much longer than the time covered by the (capped) system.profile
+// collection or by the log files, and makes QPS values close to 0.
+func timeSpan(queries stats.Queries) int64 {
+	var first, last time.Time
+	for _, q := range queries {
+		if first.IsZero() || (!q.FirstSeen.IsZero() && q.FirstSeen.Before(first)) {
+			first = q.FirstSeen
+		}
+		if q.LastSeen.After(last) {
+			last = q.LastSeen
+		}
+	}
+	span := int64(last.Sub(first).Seconds())
+	if first.IsZero() || span < 1 {
+		return 1
+	}
+	return span
+}
+
+// timeRangeFilter returns the system.profile filter for the --since and --until options
+func timeRangeFilter(opts *cliOptions) bson.M {
+	ts := bson.M{}
+	if !opts.Since.IsZero() {
+		ts["$gte"] = opts.Since
+	}
+	if !opts.Until.IsZero() {
+		ts["$lte"] = opts.Until
+	}
+	if len(ts) == 0 {
+		return bson.M{}
+	}
+	return bson.M{"ts": ts}
+}
+
+// queriesFromLogs reads the slow queries from MongoDB log files
+func queriesFromLogs(opts *cliOptions) (stats.Queries, error) {
+	includeCollection := filter.NewFilterByCollection(opts.SkipCollections)
+	fp := fingerprinter.NewFingerprinter(fingerprinter.DefaultKeyFilters())
+	s := stats.New(fp)
+	currentFile := ""
+	parser := logparser.New(logparser.Options{
+		Since: opts.Since,
+		Until: opts.Until,
+		OnError: func(lineNumber int, err error) {
+			log.Debugf("cannot parse slow query at %s:%d: %s", currentFile, lineNumber, err)
+		},
+	})
+
+	statsErrors := 0
+	skippedInternal := 0
+
+	add := func(doc proto.SystemProfile) error {
+		db, _, _ := strings.Cut(doc.Ns, ".")
+		if opts.Database == "" && internalDatabases[db] {
+			skippedInternal++
+			return nil
+		}
+		if (opts.Database != "" && db != opts.Database) || !includeCollection(doc) {
+			return nil
+		}
+		if err := s.Add(doc); err != nil {
+			statsErrors++
+			log.Debugf("cannot process query %s %s at %s: %s", doc.Op, doc.Ns, doc.Ts, err)
+			return nil
+		}
+		return nil
+	}
+
+	for _, file := range opts.LogFiles {
+		currentFile = file
+		if err := parseLogFile(parser, file, add); err != nil {
+			return nil, err
+		}
+	}
+
+	c := parser.Counters()
+	log.Infof("Read %d lines, found %d slow query entries: %d parsed, %d out of the time range, "+
+		"%d ignored (no query shape), %d could not be parsed", c.Lines, c.SlowQueries, c.Parsed,
+		c.OutOfRange, c.Ignored, c.Unparsable+statsErrors)
+	if skipped := c.Unparsable + statsErrors; skipped > 0 {
+		log.Warnf("%d log entries could not be parsed and were skipped. "+
+			"Use --log-level=debug for details", skipped)
+	}
+
+	queries := s.Queries()
+	if len(queries) == 0 {
+		if skippedInternal > 0 && skippedInternal == c.Parsed {
+			log.Error("All slow queries were skipped because they ran on admin, local or config. Use --database to select one of these databases.")
+		} else {
+			log.Errorf("No slow queries found in the log files %v", opts.LogFiles)
+		}
+	}
+	return queries, nil
+}
+
+func parseLogFile(parser *logparser.Parser, file string, fn func(proto.SystemProfile) error) error {
+	var r io.Reader
+	if file == "-" {
+		r = os.Stdin
+	} else {
+		f, err := os.Open(file)
+		if err != nil {
+			return fmt.Errorf("cannot open log file: %s", err)
+		}
+		defer f.Close()
+		r = f
+	}
+	reader := bufio.NewReader(r)
+	r = reader
+	if magic, _ := reader.Peek(2); bytes.Equal(magic, []byte{0x1f, 0x8b}) {
+		gz, err := gzip.NewReader(reader)
+		if err != nil {
+			return fmt.Errorf("cannot read log file %s: %w", file, err)
+		}
+		defer gz.Close()
+		r = gz
+	}
+	if err := parser.Parse(r, fn); err != nil {
+		return fmt.Errorf("cannot read log file %s: %s", file, err)
+	}
+	return nil
+}
+
+// Databases skipped in log mode unless they are explicitly selected with --database
+var internalDatabases = map[string]bool{"admin": true, "local": true, "config": true}
+
+func formatResults(rep report, outputFormat string, showAll []string) ([]byte, error) {
 	var buf *bytes.Buffer
 
 	switch outputFormat {
@@ -255,18 +459,87 @@ func formatResults(rep report, outputFormat string) ([]byte, error) {
 		tt, _ := template.New("query").Funcs(template.FuncMap{
 			"Format": format,
 		}).Parse(getTotalsTemplate())
-		tt.Execute(buf, rep.QueryTotals)
+		if err := tt.Execute(buf, rep.QueryTotals); err != nil {
+			return nil, fmt.Errorf("cannot format totals: %s", err)
+		}
+
+		show := map[string]bool{}
+		for _, attr := range showAll {
+			show[attr] = true
+		}
 
 		t, _ := template.New("query").Funcs(template.FuncMap{
-			"Format": format,
+			"Format":    format,
+			"FormatQPS": formatQPS,
+			"StringList": func(label, attr string, vals []stats.ValueCount, count int) string {
+				if len(vals) == 0 {
+					return ""
+				}
+				return fmt.Sprintf("# %-19s %s\n", label, formatStringList(vals, count, show[attr]))
+			},
+			"Sample": func(qs stats.QueryStats) string {
+				if qs.SampleTs.IsZero() {
+					return ""
+				}
+				return fmt.Sprintf("# %-19s %s (slowest: %.0f ms)\n", "Sample time", qs.SampleTs, qs.SampleQueryTime)
+			},
 		}).Parse(getQueryTemplate())
 
 		for _, qs := range rep.QueryStats {
-			t.Execute(buf, qs)
+			if err := t.Execute(buf, qs); err != nil {
+				return nil, fmt.Errorf("cannot format query %s: %s", qs.ID, err)
+			}
 		}
 	}
 
 	return buf.Bytes(), nil
+}
+
+// formatQPS formats QPS with 2 decimals. Values below 0.01 (common when analyzing slow
+// queries) are shown with 2 significant digits instead, so they are not shown as 0.00.
+func formatQPS(qps float64) string {
+	if qps <= 0 || qps >= 0.01 {
+		return fmt.Sprintf("% 0.2f", qps)
+	}
+	decimals := 1 - int(math.Floor(math.Log10(qps)))
+	return strings.TrimRight(fmt.Sprintf("% 0.*f", decimals, qps), "0")
+}
+
+// Same limits used by pt-query-digest for string attributes (LINE_LENGTH and the
+// --max-line-length default)
+const maxLineLength = 74
+
+// formatStringList formats the distinct values of a string attribute like pt-query-digest:
+// a single value is printed alone; multiple values are printed with their count and
+// percentage, most frequent first, as many as fit in a line followed by "... N more".
+// Unlike pt-query-digest, values are never cut: a partial plan summary (e.g. an index key
+// pattern) is useless.
+func formatStringList(vals []stats.ValueCount, total int, showAll bool) string {
+	if len(vals) == 1 {
+		return vals[0].Value
+	}
+
+	parts := []string{}
+	length := 0
+	for _, v := range vals {
+		pct := 0
+		if total > 0 {
+			pct = v.Count * 100 / total
+		}
+		s := fmt.Sprintf("%s (%d/%d%%)", v.Value, v.Count, pct)
+		// Unlike pt-query-digest, always show at least the most frequent value
+		if !showAll && len(parts) > 0 && length+len(s) > maxLineLength-27 {
+			break
+		}
+		parts = append(parts, s)
+		length += len(s) + 2
+	}
+
+	line := strings.Join(parts, ", ")
+	if len(parts) < len(vals) {
+		line += fmt.Sprintf("... %d more", len(vals)-len(parts))
+	}
+	return line
 }
 
 // format scales a number and returns a string made of the scaled value and unit (K=Kilo, M=Mega, T=Tera)
@@ -293,18 +566,6 @@ func format(val float64, size float64) string {
 	return fmt.Sprintf("%s%s", fval, unit)
 }
 
-func uptime(ctx context.Context, client *mongo.Client) int64 {
-	res := client.Database("admin").RunCommand(ctx, bson.D{{"serverStatus", 1}, {"recordStats", 1}})
-	if res.Err() != nil {
-		return 0
-	}
-	ss := proto.ServerStatus{}
-	if err := res.Decode(&ss); err != nil {
-		return 0
-	}
-	return ss.Uptime
-}
-
 func getClientOptions(opts *cliOptions) (*options.ClientOptions, error) {
 	clientOptions := options.Client().ApplyURI(opts.Host)
 	credential := options.Credential{}
@@ -320,18 +581,68 @@ func getClientOptions(opts *cliOptions) (*options.ClientOptions, error) {
 	return clientOptions, nil
 }
 
+// classifyArgs decides whether the positional arguments are log files or a host.
+// A bare hostname must work even when a file with that name exists.
+func classifyArgs(args []string) (logFiles []string, host string, err error) {
+	if len(args) == 1 && !isLogFileArg(args[0]) {
+		return nil, args[0], nil
+	}
+	for _, arg := range args {
+		if !isLogFileArg(arg) {
+			return nil, "", fmt.Errorf("cannot combine host %q with other arguments; use ./ for a local log file", arg)
+		}
+		logFiles = append(logFiles, arg)
+	}
+	return logFiles, "", nil
+}
+
+var reLogFileName = regexp.MustCompile(`\.log(\.[0-9T:\-]+)?(\.gz)?$`)
+
+func isLogFileArg(arg string) bool {
+	if strings.Contains(arg, "://") {
+		return false
+	}
+	return arg == "-" || strings.HasPrefix(arg, "./") || strings.HasPrefix(arg, "../") ||
+		strings.HasPrefix(arg, "/") || reLogFileName.MatchString(arg)
+}
+
+var reRelativeTime = regexp.MustCompile(`^(\d+)([smhd])$`)
+
+// parseTimeOption parses the --since and --until values. Values without time zone are
+// interpreted in the local time zone.
+func parseTimeOption(s string, now time.Time) (time.Time, error) {
+	if m := reRelativeTime.FindStringSubmatch(s); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		unit := map[string]time.Duration{"s": time.Second, "m": time.Minute, "h": time.Hour, "d": 24 * time.Hour}[m[2]]
+		return now.Add(-time.Duration(n) * unit), nil
+	}
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t, nil
+	}
+	for _, layout := range []string{"2006-01-02T15:04:05", "2006-01-02 15:04:05", "2006-01-02"} {
+		if t, err := time.ParseInLocation(layout, s, time.Local); err == nil {
+			return t, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("cannot parse %q", s)
+}
+
 func getHeaders(opts *cliOptions) []string {
 	h := []string{
 		fmt.Sprintf("%s - %s\n", toolname, time.Now().Format(time.RFC1123Z)),
-		fmt.Sprintf("Host: %s\n", opts.Host),
-		fmt.Sprintf("Skipping profiled queries on these collections: %v\n", opts.SkipCollections),
 	}
+	if len(opts.LogFiles) > 0 {
+		h = append(h, fmt.Sprintf("Log files: %s\n", strings.Join(opts.LogFiles, ", ")))
+	} else {
+		h = append(h, fmt.Sprintf("Host: %s\n", opts.Host))
+	}
+	h = append(h, fmt.Sprintf("Skipping profiled queries on these collections: %v\n", opts.SkipCollections))
 	return h
 }
 
 func getQueryTemplate() string {
 	t := `
-# Query {{.Rank}}: {{printf "% 0.2f" .QPS}} QPS, ID {{.ID}}
+# Query {{.Rank}}: {{FormatQPS .QPS}} QPS, ID {{.ID}}
 # Ratio {{Format .Ratio 7.2}} (docs scanned/returned)
 # Time range: {{.FirstSeen}} to {{.LastSeen}}
 # Attribute            pct     total        min         max        avg         95%        stddev      median
@@ -345,7 +656,7 @@ func getQueryTemplate() string {
 # Namespace           {{.Namespace}}
 # Operation           {{.Operation}}
 # Fingerprint         {{.Fingerprint}}
-# Query               {{.Query}}
+{{StringList "Plan Summary" "plan-summary" .PlanSummaries .Count}}{{StringList "App Name" "app-name" .AppNames .Count}}{{StringList "Client" "client" .Clients .Count}}{{StringList "User" "user" .Users .Count}}{{Sample .}}# Query               {{.Query}}
 `
 	return t
 }
@@ -458,11 +769,11 @@ func sortQueries(queries []stats.QueryStats, orderby []string) []stats.QueryStat
 			}
 
 		//
-		case "docs-examined":
+		case "docs-scanned", "docs-examined":
 			f = func(c1, c2 *stats.QueryStats) bool {
 				return c1.DocsExamined.Max < c2.DocsExamined.Max
 			}
-		case "-docs-examined":
+		case "-docs-scanned", "-docs-examined":
 			f = func(c1, c2 *stats.QueryStats) bool {
 				return c1.DocsExamined.Max > c2.DocsExamined.Max
 			}
@@ -470,11 +781,11 @@ func sortQueries(queries []stats.QueryStats, orderby []string) []stats.QueryStat
 		//
 		case "docs-returned":
 			f = func(c1, c2 *stats.QueryStats) bool {
-				return c1.Returned.Max < c2.DocsExamined.Max
+				return c1.Returned.Max < c2.Returned.Max
 			}
 		case "-docs-returned":
 			f = func(c1, c2 *stats.QueryStats) bool {
-				return c1.Returned.Max > c2.DocsExamined.Max
+				return c1.Returned.Max > c2.Returned.Max
 			}
 		}
 		// count,query-time,docs-scanned, docs-returned. - in front of the field name denotes reverse order.")

@@ -29,6 +29,14 @@
     "Client": "127.0.0.1",
     "User": "",
     "Comments": "",
+    "SampleTs": "2020-01-01T00:00:00Z",
+    "SampleQueryTime": 42,
+    "PlanSummaries": {},
+    "AppNames": {},
+    "Clients": {
+      "127.0.0.1": 1
+    },
+    "Users": {},
     "LocksGlobalAcquireCountReadSharedCount": 0,
     "LocksGlobalAcquireCountReadShared": 0,
     "LocksGlobalAcquireCountWriteSharedCount": 0,

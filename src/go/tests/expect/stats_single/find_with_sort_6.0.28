@@ -33,6 +33,18 @@
     "Client": "172.23.0.3",
     "User": "",
     "Comments": "",
+    "SampleTs": "2020-01-01T00:00:00Z",
+    "SampleQueryTime": 42,
+    "PlanSummaries": {
+      "IXSCAN { c: 1 }": 1
+    },
+    "AppNames": {
+      "mongosh 2.14.4": 1
+    },
+    "Clients": {
+      "172.23.0.3": 1
+    },
+    "Users": {},
     "LocksGlobalAcquireCountReadSharedCount": 1,
     "LocksGlobalAcquireCountReadShared": 1,
     "LocksGlobalAcquireCountWriteSharedCount": 0,
