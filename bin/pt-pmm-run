@@ -1,0 +1,4415 @@
+#!/usr/bin/env perl
+
+# This program is part of Percona Toolkit: http://www.percona.com/software/
+# See "COPYRIGHT, LICENSE, AND WARRANTY" at the end of this file for legal
+# notices and disclaimers.
+
+use strict;
+use warnings FATAL => 'all';
+
+# This tool is "fat-packed": most of its dependent modules are embedded
+# in this file.  Setting %INC to this file for each module makes Perl aware
+# of this so it will not try to load the module from @INC.  See the tool's
+# documentation for a full list of dependencies.
+BEGIN {
+   $INC{$_} = __FILE__ for map { (my $pkg = "$_.pm") =~ s!::!/!g; $pkg } (qw(
+      Percona::Toolkit
+      OptionParser
+      HTTP::Micro
+      PMMReporter
+      PMMRunReporter
+   ));
+}
+
+# ###########################################################################
+# Percona::Toolkit package
+# This package is a copy without comments from the original.  The original
+# with comments and its test file can be found in the GitHub repository at,
+#   lib/Percona/Toolkit.pm
+#   t/lib/Percona/Toolkit.t
+# See https://github.com/percona/percona-toolkit for more information.
+# ###########################################################################
+{
+package Percona::Toolkit;
+
+our $VERSION = '3.7.2';
+
+use strict;
+use warnings FATAL => 'all';
+use English qw(-no_match_vars);
+use constant PTDEBUG => $ENV{PTDEBUG} || 0;
+
+use Carp qw(carp cluck);
+use Data::Dumper qw();
+
+require Exporter;
+our @ISA         = qw(Exporter);
+our @EXPORT_OK   = qw(
+   have_required_args
+   Dumper
+   _d
+);
+
+sub have_required_args {
+   my ($args, @required_args) = @_;
+   my $have_required_args = 1;
+   foreach my $arg ( @required_args ) {
+      if ( !defined $args->{$arg} ) {
+         $have_required_args = 0;
+         carp "Argument $arg is not defined";
+      }
+   }
+   cluck unless $have_required_args;  # print backtrace
+   return $have_required_args;
+}
+
+sub Dumper {
+   local $Data::Dumper::Indent    = 1;
+   local $Data::Dumper::Sortkeys  = 1;
+   local $Data::Dumper::Quotekeys = 0;
+   Data::Dumper::Dumper(@_);
+}
+
+sub _d {
+   my ($package, undef, $line) = caller 0;
+   @_ = map { (my $temp = $_) =~ s/\n/\n# /g; $temp; }
+        map { defined $_ ? $_ : 'undef' }
+        @_;
+   print STDERR "# $package:$line $PID ", join(' ', @_), "\n";
+}
+
+1;
+}
+# ###########################################################################
+# End Percona::Toolkit package
+# ###########################################################################
+
+# ###########################################################################
+# OptionParser package
+# This package is a copy without comments from the original.  The original
+# with comments and its test file can be found in the GitHub repository at,
+#   lib/OptionParser.pm
+#   t/lib/OptionParser.t
+# See https://github.com/percona/percona-toolkit for more information.
+# ###########################################################################
+{
+package OptionParser;
+
+use strict;
+use warnings FATAL => 'all';
+use English qw(-no_match_vars);
+use constant PTDEBUG => $ENV{PTDEBUG} || 0;
+
+use List::Util qw(max);
+use Getopt::Long;
+use Data::Dumper;
+
+my $POD_link_re = '[LC]<"?([^">]+)"?>';
+
+sub new {
+   my ( $class, %args ) = @_;
+   my @required_args = qw();
+   foreach my $arg ( @required_args ) {
+      die "I need a $arg argument" unless $args{$arg};
+   }
+
+   my ($program_name) = $PROGRAM_NAME =~ m/([.A-Za-z-]+)$/;
+   $program_name ||= $PROGRAM_NAME;
+   my $home = $ENV{HOME} || $ENV{HOMEPATH} || $ENV{USERPROFILE} || '.';
+
+   my %attributes = (
+      'type'       => 1,
+      'short form' => 1,
+      'group'      => 1,
+      'default'    => 1,
+      'cumulative' => 1,
+      'negatable'  => 1,
+      'repeatable' => 1,  # means it can be specified more than once
+   );
+
+   my $self = {
+      head1             => 'OPTIONS',        # These args are used internally
+      skip_rules        => 0,                # to instantiate another Option-
+      item              => '--(.*)',         # Parser obj that parses the
+      attributes        => \%attributes,     # DSN OPTIONS section.  Tools
+      parse_attributes  => \&_parse_attribs, # don't tinker with these args.
+
+      %args,
+
+      strict            => 1,  # disabled by a special rule
+      program_name      => $program_name,
+      opts              => {},
+      got_opts          => 0,
+      short_opts        => {},
+      defaults          => {},
+      groups            => {},
+      allowed_groups    => {},
+      errors            => [],
+      rules             => [],  # desc of rules for --help
+      mutex             => [],  # rule: opts are mutually exclusive
+      atleast1          => [],  # rule: at least one opt is required
+      disables          => {},  # rule: opt disables other opts
+      defaults_to       => {},  # rule: opt defaults to value of other opt
+      DSNParser         => undef,
+      default_files     => [
+         "/etc/percona-toolkit/percona-toolkit.conf",
+         "/etc/percona-toolkit/$program_name.conf",
+         "$home/.percona-toolkit.conf",
+         "$home/.$program_name.conf",
+      ],
+      types             => {
+         string => 's', # standard Getopt type
+         int    => 'i', # standard Getopt type
+         float  => 'f', # standard Getopt type
+         Hash   => 'H', # hash, formed from a comma-separated list
+         hash   => 'h', # hash as above, but only if a value is given
+         Array  => 'A', # array, similar to Hash
+         array  => 'a', # array, similar to hash
+         DSN    => 'd', # DSN
+         size   => 'z', # size with kMG suffix (powers of 2^10)
+         time   => 'm', # time, with an optional suffix of s/h/m/d
+      },
+   };
+
+   return bless $self, $class;
+}
+
+sub get_specs {
+   my ( $self, $file ) = @_;
+   $file ||= $self->{file} || __FILE__;
+   my @specs = $self->_pod_to_specs($file);
+   $self->_parse_specs(@specs);
+
+   open my $fh, "<", $file or die "Cannot open $file: $OS_ERROR";
+   my $contents = do { local $/ = undef; <$fh> };
+   close $fh;
+   if ( $contents =~ m/^=head1 DSN OPTIONS/m ) {
+      PTDEBUG && _d('Parsing DSN OPTIONS');
+      my $dsn_attribs = {
+         dsn  => 1,
+         copy => 1,
+      };
+      my $parse_dsn_attribs = sub {
+         my ( $self, $option, $attribs ) = @_;
+         map {
+            my $val = $attribs->{$_};
+            if ( $val ) {
+               $val    = $val eq 'yes' ? 1
+                       : $val eq 'no'  ? 0
+                       :                 $val;
+               $attribs->{$_} = $val;
+            }
+         } keys %$attribs;
+         return {
+            key => $option,
+            %$attribs,
+         };
+      };
+      my $dsn_o = new OptionParser(
+         description       => 'DSN OPTIONS',
+         head1             => 'DSN OPTIONS',
+         dsn               => 0,         # XXX don't infinitely recurse!
+         item              => '\* (.)',  # key opts are a single character
+         skip_rules        => 1,         # no rules before opts
+         attributes        => $dsn_attribs,
+         parse_attributes  => $parse_dsn_attribs,
+      );
+      my @dsn_opts = map {
+         my $opts = {
+            key  => $_->{spec}->{key},
+            dsn  => $_->{spec}->{dsn},
+            copy => $_->{spec}->{copy},
+            desc => $_->{desc},
+         };
+         $opts;
+      } $dsn_o->_pod_to_specs($file);
+      $self->{DSNParser} = DSNParser->new(opts => \@dsn_opts);
+   }
+
+   if ( $contents =~ m/^=head1 VERSION\n\n^(.+)$/m ) {
+      $self->{version} = $1;
+      PTDEBUG && _d($self->{version});
+   }
+
+   return;
+}
+
+sub DSNParser {
+   my ( $self ) = @_;
+   return $self->{DSNParser};
+};
+
+sub get_defaults_files {
+   my ( $self ) = @_;
+   return @{$self->{default_files}};
+}
+
+sub _pod_to_specs {
+   my ( $self, $file ) = @_;
+   $file ||= $self->{file} || __FILE__;
+   open my $fh, '<', $file or die "Cannot open $file: $OS_ERROR";
+
+   my @specs = ();
+   my @rules = ();
+   my $para;
+
+   local $INPUT_RECORD_SEPARATOR = '';
+   while ( $para = <$fh> ) {
+      next unless $para =~ m/^=head1 $self->{head1}/;
+      last;
+   }
+
+   while ( $para = <$fh> ) {
+      last if $para =~ m/^=over/;
+      next if $self->{skip_rules};
+      chomp $para;
+      $para =~ s/\s+/ /g;
+      $para =~ s/$POD_link_re/$1/go;
+      PTDEBUG && _d('Option rule:', $para);
+      push @rules, $para;
+   }
+
+   die "POD has no $self->{head1} section" unless $para;
+
+   do {
+      if ( my ($option) = $para =~ m/^=item $self->{item}/ ) {
+         chomp $para;
+         PTDEBUG && _d($para);
+         my %attribs;
+
+         $para = <$fh>; # read next paragraph, possibly attributes
+
+         if ( $para =~ m/: / ) { # attributes
+            $para =~ s/\s+\Z//g;
+            %attribs = map {
+                  my ( $attrib, $val) = split(/: /, $_);
+                  die "Unrecognized attribute for --$option: $attrib"
+                     unless $self->{attributes}->{$attrib};
+                  ($attrib, $val);
+               } split(/; /, $para);
+            if ( $attribs{'short form'} ) {
+               $attribs{'short form'} =~ s/-//;
+            }
+            $para = <$fh>; # read next paragraph, probably short help desc
+         }
+         else {
+            PTDEBUG && _d('Option has no attributes');
+         }
+
+         $para =~ s/\s+\Z//g;
+         $para =~ s/\s+/ /g;
+         $para =~ s/$POD_link_re/$1/go;
+
+         $para =~ s/\.(?:\n.*| [A-Z].*|\Z)//s;
+         PTDEBUG && _d('Short help:', $para);
+
+         die "No description after option spec $option" if $para =~ m/^=item/;
+
+         if ( my ($base_option) =  $option =~ m/^\[no\](.*)/ ) {
+            $option = $base_option;
+            $attribs{'negatable'} = 1;
+         }
+
+         push @specs, {
+            spec  => $self->{parse_attributes}->($self, $option, \%attribs),
+            desc  => $para
+               . (defined $attribs{default} ? " (default $attribs{default})" : ''),
+            group => ($attribs{'group'} ? $attribs{'group'} : 'default'),
+            attributes => \%attribs
+         };
+      }
+      while ( $para = <$fh> ) {
+         last unless $para;
+         if ( $para =~ m/^=head1/ ) {
+            $para = undef; # Can't 'last' out of a do {} block.
+            last;
+         }
+         last if $para =~ m/^=item /;
+      }
+   } while ( $para );
+
+   die "No valid specs in $self->{head1}" unless @specs;
+
+   close $fh;
+   return @specs, @rules;
+}
+
+sub _parse_specs {
+   my ( $self, @specs ) = @_;
+   my %disables; # special rule that requires deferred checking
+
+   foreach my $opt ( @specs ) {
+      if ( ref $opt ) { # It's an option spec, not a rule.
+         PTDEBUG && _d('Parsing opt spec:',
+            map { ($_, '=>', $opt->{$_}) } keys %$opt);
+
+         my ( $long, $short ) = $opt->{spec} =~ m/^([\w-]+)(?:\|([^!+=]*))?/;
+         if ( !$long ) {
+            die "Cannot parse long option from spec $opt->{spec}";
+         }
+         $opt->{long} = $long;
+
+         die "Duplicate long option --$long" if exists $self->{opts}->{$long};
+         $self->{opts}->{$long} = $opt;
+
+         if ( length $long == 1 ) {
+            PTDEBUG && _d('Long opt', $long, 'looks like short opt');
+            $self->{short_opts}->{$long} = $long;
+         }
+
+         if ( $short ) {
+            die "Duplicate short option -$short"
+               if exists $self->{short_opts}->{$short};
+            $self->{short_opts}->{$short} = $long;
+            $opt->{short} = $short;
+         }
+         else {
+            $opt->{short} = undef;
+         }
+
+         $opt->{is_negatable}  = $opt->{spec} =~ m/!/        ? 1 : 0;
+         $opt->{is_cumulative} = $opt->{spec} =~ m/\+/       ? 1 : 0;
+         $opt->{is_repeatable} = $opt->{attributes}->{repeatable} ? 1 : 0;
+         $opt->{is_required}   = $opt->{desc} =~ m/required/ ? 1 : 0;
+
+         $opt->{group} ||= 'default';
+         $self->{groups}->{ $opt->{group} }->{$long} = 1;
+
+         $opt->{value} = undef;
+         $opt->{got}   = 0;
+
+         my ( $type ) = $opt->{spec} =~ m/=(.)/;
+         $opt->{type} = $type;
+         PTDEBUG && _d($long, 'type:', $type);
+
+
+         $opt->{spec} =~ s/=./=s/ if ( $type && $type =~ m/[HhAadzm]/ );
+
+         if ( (my ($def) = $opt->{desc} =~ m/default\b(?: ([^)]+))?/) ) {
+            $def = defined $def ? $def : 1;
+            $def = $def eq 'yes' ? 1 : $def eq 'no' ? 0 : $def;
+            $self->{defaults}->{$long} = $def;
+            PTDEBUG && _d($long, 'default:', $def);
+         }
+
+         if ( $long eq 'config' ) {
+            $self->{defaults}->{$long} = join(',', $self->get_defaults_files());
+         }
+
+         if ( (my ($dis) = $opt->{desc} =~ m/(disables .*)/) ) {
+            $disables{$long} = $dis;
+            PTDEBUG && _d('Deferring check of disables rule for', $opt, $dis);
+         }
+
+         $self->{opts}->{$long} = $opt;
+      }
+      else { # It's an option rule, not a spec.
+         PTDEBUG && _d('Parsing rule:', $opt);
+         push @{$self->{rules}}, $opt;
+         my @participants = $self->_get_participants($opt);
+         my $rule_ok = 0;
+
+         if ( $opt =~ m/mutually exclusive|one and only one/ ) {
+            $rule_ok = 1;
+            push @{$self->{mutex}}, \@participants;
+            PTDEBUG && _d(@participants, 'are mutually exclusive');
+         }
+         if ( $opt =~ m/at least one|one and only one/ ) {
+            $rule_ok = 1;
+            push @{$self->{atleast1}}, \@participants;
+            PTDEBUG && _d(@participants, 'require at least one');
+         }
+         if ( $opt =~ m/default to/ ) {
+            $rule_ok = 1;
+            $self->{defaults_to}->{$participants[0]} = $participants[1];
+            PTDEBUG && _d($participants[0], 'defaults to', $participants[1]);
+         }
+         if ( $opt =~ m/restricted to option groups/ ) {
+            $rule_ok = 1;
+            my ($groups) = $opt =~ m/groups ([\w\s\,]+)/;
+            my @groups = split(',', $groups);
+            %{$self->{allowed_groups}->{$participants[0]}} = map {
+               s/\s+//;
+               $_ => 1;
+            } @groups;
+         }
+         if( $opt =~ m/accepts additional command-line arguments/ ) {
+            $rule_ok = 1;
+            $self->{strict} = 0;
+            PTDEBUG && _d("Strict mode disabled by rule");
+         }
+
+         die "Unrecognized option rule: $opt" unless $rule_ok;
+      }
+   }
+
+   foreach my $long ( keys %disables ) {
+      my @participants = $self->_get_participants($disables{$long});
+      $self->{disables}->{$long} = \@participants;
+      PTDEBUG && _d('Option', $long, 'disables', @participants);
+   }
+
+   return;
+}
+
+sub _get_participants {
+   my ( $self, $str ) = @_;
+   my @participants;
+   foreach my $long ( $str =~ m/--(?:\[no\])?([\w-]+)/g ) {
+      die "Option --$long does not exist while processing rule $str"
+         unless exists $self->{opts}->{$long};
+      push @participants, $long;
+   }
+   PTDEBUG && _d('Participants for', $str, ':', @participants);
+   return @participants;
+}
+
+sub opts {
+   my ( $self ) = @_;
+   my %opts = %{$self->{opts}};
+   return %opts;
+}
+
+sub short_opts {
+   my ( $self ) = @_;
+   my %short_opts = %{$self->{short_opts}};
+   return %short_opts;
+}
+
+sub set_defaults {
+   my ( $self, %defaults ) = @_;
+   $self->{defaults} = {};
+   foreach my $long ( keys %defaults ) {
+      die "Cannot set default for nonexistent option $long"
+         unless exists $self->{opts}->{$long};
+      $self->{defaults}->{$long} = $defaults{$long};
+      PTDEBUG && _d('Default val for', $long, ':', $defaults{$long});
+   }
+   return;
+}
+
+sub get_defaults {
+   my ( $self ) = @_;
+   return $self->{defaults};
+}
+
+sub get_groups {
+   my ( $self ) = @_;
+   return $self->{groups};
+}
+
+sub _set_option {
+   my ( $self, $opt, $val ) = @_;
+   my $long = exists $self->{opts}->{$opt}       ? $opt
+            : exists $self->{short_opts}->{$opt} ? $self->{short_opts}->{$opt}
+            : die "Getopt::Long gave a nonexistent option: $opt";
+   $opt = $self->{opts}->{$long};
+   if ( $opt->{is_cumulative} ) {
+      $opt->{value}++;
+   }
+   elsif ( ($opt->{type} || '') eq 's' && $val =~ m/^--?(.+)/ ) {
+      my $next_opt = $1;
+      if (    exists $self->{opts}->{$next_opt}
+           || exists $self->{short_opts}->{$next_opt} ) {
+         $self->save_error("--$long requires a string value");
+         return;
+      }
+      else {
+         if ($opt->{is_repeatable}) {
+            push @{$opt->{value}} , $val;
+         }
+         else {
+            $opt->{value} = $val;
+         }
+      }
+   }
+   else {
+      if ($opt->{is_repeatable}) {
+         push @{$opt->{value}} , $val;
+      }
+      else {
+         $opt->{value} = $val;
+      }
+   }
+   $opt->{got} = 1;
+   PTDEBUG && _d('Got option', $long, '=', $val);
+}
+
+sub get_opts {
+   my ( $self ) = @_;
+
+   foreach my $long ( keys %{$self->{opts}} ) {
+      $self->{opts}->{$long}->{got} = 0;
+      $self->{opts}->{$long}->{value}
+         = exists $self->{defaults}->{$long}       ? $self->{defaults}->{$long}
+         : $self->{opts}->{$long}->{is_cumulative} ? 0
+         : undef;
+   }
+   $self->{got_opts} = 0;
+
+   $self->{errors} = [];
+
+   if ( @ARGV && $ARGV[0] =~/^--config=/ ) {
+      $ARGV[0] = substr($ARGV[0],9);
+      $ARGV[0] =~ s/^'(.*)'$/$1/;
+      $ARGV[0] =~ s/^"(.*)"$/$1/;
+      $self->_set_option('config', shift @ARGV);
+   }
+   if ( @ARGV && $ARGV[0] eq "--config" ) {
+      shift @ARGV;
+      $self->_set_option('config', shift @ARGV);
+   }
+   if ( $self->has('config') ) {
+      my @extra_args;
+      foreach my $filename ( split(',', $self->get('config')) ) {
+         eval {
+            push @extra_args, $self->_read_config_file($filename);
+         };
+         if ( $EVAL_ERROR ) {
+            if ( $self->got('config') ) {
+               die $EVAL_ERROR;
+            }
+            elsif ( PTDEBUG ) {
+               _d($EVAL_ERROR);
+            }
+         }
+      }
+      unshift @ARGV, @extra_args;
+   }
+
+   Getopt::Long::Configure('no_ignore_case', 'bundling');
+   GetOptions(
+      map    { $_->{spec} => sub { $self->_set_option(@_); } }
+      grep   { $_->{long} ne 'config' } # --config is handled specially above.
+      values %{$self->{opts}}
+   ) or $self->save_error('Error parsing options');
+
+   if ( exists $self->{opts}->{version} && $self->{opts}->{version}->{got} ) {
+      if ( $self->{version} ) {
+         print $self->{version}, "\n";
+         exit 0;
+      }
+      else {
+         print "Error parsing version.  See the VERSION section of the tool's documentation.\n";
+         exit 1;
+      }
+   }
+
+   if ( exists $self->{opts}->{'buffer-stdout'} && $self->{opts}->{'buffer-stdout'}->{got} ) {
+      STDOUT->autoflush(1 - $self->{opts}->{'buffer-stdout'}->{value});
+   }
+
+   if ( @ARGV && $self->{strict} ) {
+      $self->save_error("Unrecognized command-line options @ARGV");
+   }
+
+   foreach my $mutex ( @{$self->{mutex}} ) {
+      my @set = grep { $self->{opts}->{$_}->{got} } @$mutex;
+      if ( @set > 1 ) {
+         my $err = join(', ', map { "--$self->{opts}->{$_}->{long}" }
+                      @{$mutex}[ 0 .. scalar(@$mutex) - 2] )
+                 . ' and --'.$self->{opts}->{$mutex->[-1]}->{long}
+                 . ' are mutually exclusive.';
+         $self->save_error($err);
+      }
+   }
+
+   foreach my $required ( @{$self->{atleast1}} ) {
+      my @set = grep { $self->{opts}->{$_}->{got} } @$required;
+      if ( @set == 0 ) {
+         my $err = join(', ', map { "--$self->{opts}->{$_}->{long}" }
+                      @{$required}[ 0 .. scalar(@$required) - 2] )
+                 .' or --'.$self->{opts}->{$required->[-1]}->{long};
+         $self->save_error("Specify at least one of $err");
+      }
+   }
+
+   $self->_check_opts( keys %{$self->{opts}} );
+   $self->{got_opts} = 1;
+   return;
+}
+
+sub _check_opts {
+   my ( $self, @long ) = @_;
+   my $long_last = scalar @long;
+   while ( @long ) {
+      foreach my $i ( 0..$#long ) {
+         my $long = $long[$i];
+         next unless $long;
+         my $opt  = $self->{opts}->{$long};
+         if ( $opt->{got} ) {
+            if ( exists $self->{disables}->{$long} ) {
+               my @disable_opts = @{$self->{disables}->{$long}};
+               map { $self->{opts}->{$_}->{value} = undef; } @disable_opts;
+               PTDEBUG && _d('Unset options', @disable_opts,
+                  'because', $long,'disables them');
+            }
+
+            if ( exists $self->{allowed_groups}->{$long} ) {
+
+               my @restricted_groups = grep {
+                  !exists $self->{allowed_groups}->{$long}->{$_}
+               } keys %{$self->{groups}};
+
+               my @restricted_opts;
+               foreach my $restricted_group ( @restricted_groups ) {
+                  RESTRICTED_OPT:
+                  foreach my $restricted_opt (
+                     keys %{$self->{groups}->{$restricted_group}} )
+                  {
+                     next RESTRICTED_OPT if $restricted_opt eq $long;
+                     push @restricted_opts, $restricted_opt
+                        if $self->{opts}->{$restricted_opt}->{got};
+                  }
+               }
+
+               if ( @restricted_opts ) {
+                  my $err;
+                  if ( @restricted_opts == 1 ) {
+                     $err = "--$restricted_opts[0]";
+                  }
+                  else {
+                     $err = join(', ',
+                               map { "--$self->{opts}->{$_}->{long}" }
+                               grep { $_ }
+                               @restricted_opts[0..scalar(@restricted_opts) - 2]
+                            )
+                          . ' or --'.$self->{opts}->{$restricted_opts[-1]}->{long};
+                  }
+                  $self->save_error("--$long is not allowed with $err");
+               }
+            }
+
+         }
+         elsif ( $opt->{is_required} ) {
+            $self->save_error("Required option --$long must be specified");
+         }
+
+         $self->_validate_type($opt);
+         if ( $opt->{parsed} ) {
+            delete $long[$i];
+         }
+         else {
+            PTDEBUG && _d('Temporarily failed to parse', $long);
+         }
+      }
+
+      die "Failed to parse options, possibly due to circular dependencies"
+         if @long == $long_last;
+      $long_last = @long;
+   }
+
+   return;
+}
+
+sub _validate_type {
+   my ( $self, $opt ) = @_;
+   return unless $opt;
+
+   if ( !$opt->{type} ) {
+      $opt->{parsed} = 1;
+      return;
+   }
+
+   my $val = $opt->{value};
+
+   if ( $val && $opt->{type} eq 'm' ) {  # type time
+      PTDEBUG && _d('Parsing option', $opt->{long}, 'as a time value');
+      my ( $prefix, $num, $suffix ) = $val =~ m/([+-]?)(\d+)([a-z])?$/;
+      if ( !$suffix ) {
+         my ( $s ) = $opt->{desc} =~ m/\(suffix (.)\)/;
+         $suffix = $s || 's';
+         PTDEBUG && _d('No suffix given; using', $suffix, 'for',
+            $opt->{long}, '(value:', $val, ')');
+      }
+      if ( $suffix =~ m/[smhd]/ ) {
+         $val = $suffix eq 's' ? $num            # Seconds
+              : $suffix eq 'm' ? $num * 60       # Minutes
+              : $suffix eq 'h' ? $num * 3600     # Hours
+              :                  $num * 86400;   # Days
+         $opt->{value} = ($prefix || '') . $val;
+         PTDEBUG && _d('Setting option', $opt->{long}, 'to', $val);
+      }
+      else {
+         $self->save_error("Invalid time suffix for --$opt->{long}");
+      }
+   }
+   elsif ( $val && $opt->{type} eq 'd' ) {  # type DSN
+      PTDEBUG && _d('Parsing option', $opt->{long}, 'as a DSN');
+      my $prev = {};
+      my $from_key = $self->{defaults_to}->{ $opt->{long} };
+      if ( $from_key ) {
+         PTDEBUG && _d($opt->{long}, 'DSN copies from', $from_key, 'DSN');
+         if ( $self->{opts}->{$from_key}->{parsed} ) {
+            $prev = $self->{opts}->{$from_key}->{value};
+         }
+         else {
+            PTDEBUG && _d('Cannot parse', $opt->{long}, 'until',
+               $from_key, 'parsed');
+            return;
+         }
+      }
+      my $defaults = $self->{DSNParser}->parse_options($self);
+      if (!$opt->{attributes}->{repeatable}) {
+          $opt->{value} = $self->{DSNParser}->parse($val, $prev, $defaults);
+      } else {
+          my $values = [];
+          for my $dsn_string (@$val) {
+              push @$values, $self->{DSNParser}->parse($dsn_string, $prev, $defaults);
+          }
+          $opt->{value} = $values;
+      }
+   }
+   elsif ( $val && $opt->{type} eq 'z' ) {  # type size
+      PTDEBUG && _d('Parsing option', $opt->{long}, 'as a size value');
+      $self->_parse_size($opt, $val);
+   }
+   elsif ( $opt->{type} eq 'H' || (defined $val && $opt->{type} eq 'h') ) {
+      $opt->{value} = { map { $_ => 1 } split(/(?<!\\),\s*/, ($val || '')) };
+   }
+   elsif ( $opt->{type} eq 'A' || (defined $val && $opt->{type} eq 'a') ) {
+      $opt->{value} = [ split(/(?<!\\),\s*/, ($val || '')) ];
+   }
+   else {
+      PTDEBUG && _d('Nothing to validate for option',
+         $opt->{long}, 'type', $opt->{type}, 'value', $val);
+   }
+
+   $opt->{parsed} = 1;
+   return;
+}
+
+sub get {
+   my ( $self, $opt ) = @_;
+   my $long = (length $opt == 1 ? $self->{short_opts}->{$opt} : $opt);
+   die "Option $opt does not exist"
+      unless $long && exists $self->{opts}->{$long};
+   return $self->{opts}->{$long}->{value};
+}
+
+sub got {
+   my ( $self, $opt ) = @_;
+   my $long = (length $opt == 1 ? $self->{short_opts}->{$opt} : $opt);
+   die "Option $opt does not exist"
+      unless $long && exists $self->{opts}->{$long};
+   return $self->{opts}->{$long}->{got};
+}
+
+sub has {
+   my ( $self, $opt ) = @_;
+   my $long = (length $opt == 1 ? $self->{short_opts}->{$opt} : $opt);
+   return defined $long ? exists $self->{opts}->{$long} : 0;
+}
+
+sub set {
+   my ( $self, $opt, $val ) = @_;
+   my $long = (length $opt == 1 ? $self->{short_opts}->{$opt} : $opt);
+   die "Option $opt does not exist"
+      unless $long && exists $self->{opts}->{$long};
+   $self->{opts}->{$long}->{value} = $val;
+   return;
+}
+
+sub save_error {
+   my ( $self, $error ) = @_;
+   push @{$self->{errors}}, $error;
+   return;
+}
+
+sub errors {
+   my ( $self ) = @_;
+   return $self->{errors};
+}
+
+sub usage {
+   my ( $self ) = @_;
+   warn "No usage string is set" unless $self->{usage}; # XXX
+   return "Usage: " . ($self->{usage} || '') . "\n";
+}
+
+sub descr {
+   my ( $self ) = @_;
+   warn "No description string is set" unless $self->{description}; # XXX
+   my $descr  = ($self->{description} || $self->{program_name} || '')
+              . "  For more details, please use the --help option, "
+              . "or try 'perldoc $PROGRAM_NAME' "
+              . "for complete documentation.";
+   $descr = join("\n", $descr =~ m/(.{0,80})(?:\s+|$)/g)
+      unless $ENV{DONT_BREAK_LINES};
+   $descr =~ s/ +$//mg;
+   return $descr;
+}
+
+sub usage_or_errors {
+   my ( $self, $file, $return ) = @_;
+   $file ||= $self->{file} || __FILE__;
+
+   if ( !$self->{description} || !$self->{usage} ) {
+      PTDEBUG && _d("Getting description and usage from SYNOPSIS in", $file);
+      my %synop = $self->_parse_synopsis($file);
+      $self->{description} ||= $synop{description};
+      $self->{usage}       ||= $synop{usage};
+      PTDEBUG && _d("Description:", $self->{description},
+         "\nUsage:", $self->{usage});
+   }
+
+   if ( $self->{opts}->{help}->{got} ) {
+      print $self->print_usage() or die "Cannot print usage: $OS_ERROR";
+      exit 0 unless $return;
+   }
+   elsif ( scalar @{$self->{errors}} ) {
+      print $self->print_errors() or die "Cannot print errors: $OS_ERROR";
+      exit 1 unless $return;
+   }
+
+   return;
+}
+
+sub print_errors {
+   my ( $self ) = @_;
+   my $usage = $self->usage() . "\n";
+   if ( (my @errors = @{$self->{errors}}) ) {
+      $usage .= join("\n  * ", 'Errors in command-line arguments:', @errors)
+              . "\n";
+   }
+   return $usage . "\n" . $self->descr();
+}
+
+sub print_usage {
+   my ( $self ) = @_;
+   die "Run get_opts() before print_usage()" unless $self->{got_opts};
+   my @opts = values %{$self->{opts}};
+
+   my $maxl = max(
+      map {
+         length($_->{long})               # option long name
+         + ($_->{is_negatable} ? 4 : 0)   # "[no]" if opt is negatable
+         + ($_->{type} ? 2 : 0)           # "=x" where x is the opt type
+      }
+      @opts);
+
+   my $maxs = max(0,
+      map {
+         length($_)
+         + ($self->{opts}->{$_}->{is_negatable} ? 4 : 0)
+         + ($self->{opts}->{$_}->{type} ? 2 : 0)
+      }
+      values %{$self->{short_opts}});
+
+   my $lcol = max($maxl, ($maxs + 3));
+   my $rcol = 80 - $lcol - 6;
+   my $rpad = ' ' x ( 80 - $rcol );
+
+   $maxs = max($lcol - 3, $maxs);
+
+   my $usage = $self->descr() . "\n" . $self->usage();
+
+   my @groups = reverse sort grep { $_ ne 'default'; } keys %{$self->{groups}};
+   push @groups, 'default';
+
+   foreach my $group ( reverse @groups ) {
+      $usage .= "\n".($group eq 'default' ? 'Options' : $group).":\n\n";
+      foreach my $opt (
+         sort { $a->{long} cmp $b->{long} }
+         grep { $_->{group} eq $group }
+         @opts )
+      {
+         my $long  = $opt->{is_negatable} ? "[no]$opt->{long}" : $opt->{long};
+         my $short = $opt->{short};
+         my $desc  = $opt->{desc};
+
+         $long .= $opt->{type} ? "=$opt->{type}" : "";
+
+         if ( $opt->{type} && $opt->{type} eq 'm' ) {
+            my ($s) = $desc =~ m/\(suffix (.)\)/;
+            $s    ||= 's';
+            $desc =~ s/\s+\(suffix .\)//;
+            $desc .= ".  Optional suffix s=seconds, m=minutes, h=hours, "
+                   . "d=days; if no suffix, $s is used.";
+         }
+         $desc = join("\n$rpad", grep { $_ } $desc =~ m/(.{0,$rcol}(?!\W))(?:\s+|(?<=\W)|$)/g);
+         $desc =~ s/ +$//mg;
+         if ( $short ) {
+            $usage .= sprintf("  --%-${maxs}s -%s  %s\n", $long, $short, $desc);
+         }
+         else {
+            $usage .= sprintf("  --%-${lcol}s  %s\n", $long, $desc);
+         }
+      }
+   }
+
+   $usage .= "\nOption types: s=string, i=integer, f=float, h/H/a/A=comma-separated list, d=DSN, z=size, m=time\n";
+
+   if ( (my @rules = @{$self->{rules}}) ) {
+      $usage .= "\nRules:\n\n";
+      $usage .= join("\n", map { "  $_" } @rules) . "\n";
+   }
+   if ( $self->{DSNParser} ) {
+      $usage .= "\n" . $self->{DSNParser}->usage();
+   }
+   $usage .= "\nOptions and values after processing arguments:\n\n";
+   foreach my $opt ( sort { $a->{long} cmp $b->{long} } @opts ) {
+      my $val   = $opt->{value};
+      my $type  = $opt->{type} || '';
+      my $bool  = $opt->{spec} =~ m/^[\w-]+(?:\|[\w-])?!?$/;
+      $val      = $bool              ? ( $val ? 'TRUE' : 'FALSE' )
+                : !defined $val      ? '(No value)'
+                : $type eq 'd'       ? $self->{DSNParser}->as_string($val)
+                : $type =~ m/H|h/    ? join(',', sort keys %$val)
+                : $type =~ m/A|a/    ? join(',', @$val)
+                :                    $val;
+      $usage .= sprintf("  --%-${lcol}s  %s\n", $opt->{long}, $val);
+   }
+   return $usage;
+}
+
+sub prompt_noecho {
+   shift @_ if ref $_[0] eq __PACKAGE__;
+   my ( $prompt ) = @_;
+   local $OUTPUT_AUTOFLUSH = 1;
+   print STDERR $prompt
+      or die "Cannot print: $OS_ERROR";
+   my $response;
+   eval {
+      require Term::ReadKey;
+      Term::ReadKey::ReadMode('noecho');
+      chomp($response = <STDIN>);
+      Term::ReadKey::ReadMode('normal');
+      print "\n"
+         or die "Cannot print: $OS_ERROR";
+   };
+   if ( $EVAL_ERROR ) {
+      die "Cannot read response; is Term::ReadKey installed? $EVAL_ERROR";
+   }
+   return $response;
+}
+
+sub _read_config_file {
+   my ( $self, $filename ) = @_;
+   open my $fh, "<", $filename or die "Cannot open $filename: $OS_ERROR\n";
+   my @args;
+   my $prefix = '--';
+   my $parse  = 1;
+
+   LINE:
+   while ( my $line = <$fh> ) {
+      chomp $line;
+      next LINE if $line =~ m/^\s*(?:\#|\;|$)/;
+      $line =~ s/\s+#.*$//g;
+      $line =~ s/^\s+|\s+$//g;
+      if ( $line eq '--' ) {
+         $prefix = '';
+         $parse  = 0;
+         next LINE;
+      }
+
+      if (  $parse
+            && !$self->has('version-check')
+            && $line =~ /version-check/
+      ) {
+         next LINE;
+      }
+
+      if ( $parse
+         && (my($opt, $arg) = $line =~ m/^\s*([^=\s]+?)(?:\s*=\s*(.*?)\s*)?$/)
+      ) {
+         push @args, grep { defined $_ } ("$prefix$opt", $arg);
+      }
+      elsif ( $line =~ m/./ ) {
+         push @args, $line;
+      }
+      else {
+         die "Syntax error in file $filename at line $INPUT_LINE_NUMBER";
+      }
+   }
+   close $fh;
+   return @args;
+}
+
+sub read_para_after {
+   my ( $self, $file, $regex ) = @_;
+   open my $fh, "<", $file or die "Can't open $file: $OS_ERROR";
+   local $INPUT_RECORD_SEPARATOR = '';
+   my $para;
+   while ( $para = <$fh> ) {
+      next unless $para =~ m/^=pod$/m;
+      last;
+   }
+   while ( $para = <$fh> ) {
+      next unless $para =~ m/$regex/;
+      last;
+   }
+   $para = <$fh>;
+   chomp($para);
+   close $fh or die "Can't close $file: $OS_ERROR";
+   return $para;
+}
+
+sub clone {
+   my ( $self ) = @_;
+
+   my %clone = map {
+      my $hashref  = $self->{$_};
+      my $val_copy = {};
+      foreach my $key ( keys %$hashref ) {
+         my $ref = ref $hashref->{$key};
+         $val_copy->{$key} = !$ref           ? $hashref->{$key}
+                           : $ref eq 'HASH'  ? { %{$hashref->{$key}} }
+                           : $ref eq 'ARRAY' ? [ @{$hashref->{$key}} ]
+                           : $hashref->{$key};
+      }
+      $_ => $val_copy;
+   } qw(opts short_opts defaults);
+
+   foreach my $scalar ( qw(got_opts) ) {
+      $clone{$scalar} = $self->{$scalar};
+   }
+
+   return bless \%clone;
+}
+
+sub _parse_size {
+   my ( $self, $opt, $val ) = @_;
+
+   if ( lc($val || '') eq 'null' ) {
+      PTDEBUG && _d('NULL size for', $opt->{long});
+      $opt->{value} = 'null';
+      return;
+   }
+
+   my %factor_for = (k => 1_024, M => 1_048_576, G => 1_073_741_824);
+   my ($pre, $num, $factor) = $val =~ m/^([+-])?(\d+)([kMG])?$/;
+   if ( defined $num ) {
+      if ( $factor ) {
+         $num *= $factor_for{$factor};
+         PTDEBUG && _d('Setting option', $opt->{y},
+            'to num', $num, '* factor', $factor);
+      }
+      $opt->{value} = ($pre || '') . $num;
+   }
+   else {
+      $self->save_error("Invalid size for --$opt->{long}: $val");
+   }
+   return;
+}
+
+sub _parse_attribs {
+   my ( $self, $option, $attribs ) = @_;
+   my $types = $self->{types};
+   return $option
+      . ($attribs->{'short form'} ? '|' . $attribs->{'short form'}   : '' )
+      . ($attribs->{'negatable'}  ? '!'                              : '' )
+      . ($attribs->{'cumulative'} ? '+'                              : '' )
+      . ($attribs->{'type'}       ? '=' . $types->{$attribs->{type}} : '' );
+}
+
+sub _parse_synopsis {
+   my ( $self, $file ) = @_;
+   $file ||= $self->{file} || __FILE__;
+   PTDEBUG && _d("Parsing SYNOPSIS in", $file);
+
+   local $INPUT_RECORD_SEPARATOR = '';  # read paragraphs
+   open my $fh, "<", $file or die "Cannot open $file: $OS_ERROR";
+   my $para;
+   1 while defined($para = <$fh>) && $para !~ m/^=head1 SYNOPSIS/;
+   die "$file does not contain a SYNOPSIS section" unless $para;
+   my @synop;
+   for ( 1..2 ) {  # 1 for the usage, 2 for the description
+      my $para = <$fh>;
+      push @synop, $para;
+   }
+   close $fh;
+   PTDEBUG && _d("Raw SYNOPSIS text:", @synop);
+   my ($usage, $desc) = @synop;
+   die "The SYNOPSIS section in $file is not formatted properly"
+      unless $usage && $desc;
+
+   $usage =~ s/^\s*Usage:\s+(.+)/$1/;
+   chomp $usage;
+
+   $desc =~ s/\n/ /g;
+   $desc =~ s/\s{2,}/ /g;
+   $desc =~ s/\. ([A-Z][a-z])/.  $1/g;
+   $desc =~ s/\s+$//;
+
+   return (
+      description => $desc,
+      usage       => $usage,
+   );
+};
+
+sub set_vars {
+   my ($self, $file) = @_;
+   $file ||= $self->{file} || __FILE__;
+
+   my %user_vars;
+   my $user_vars = $self->has('set-vars') ? $self->get('set-vars') : undef;
+   if ( $user_vars ) {
+      foreach my $var_val ( @$user_vars ) {
+         my ($var, $val) = $var_val =~ m/([^\s=]+)=(\S+)/;
+         die "Invalid --set-vars value: $var_val\n" unless $var && defined $val;
+         $user_vars{$var} = {
+            val     => $val,
+            default => 0,
+         };
+      }
+   }
+
+   my %default_vars;
+   my $default_vars = $self->read_para_after($file, qr/MAGIC_set_vars/);
+   if ( $default_vars ) {
+      %default_vars = map {
+         my $var_val = $_;
+         my ($var, $val) = $var_val =~ m/([^\s=]+)=(\S+)/;
+         die "Invalid --set-vars value: $var_val\n" unless $var && defined $val;
+         $var => {
+            val     => $val,
+            default => 1,
+         };
+      } split("\n", $default_vars);
+   }
+
+   my %vars = (
+      %default_vars, # first the tool's defaults
+      %user_vars,    # then the user's which overwrite the defaults
+   );
+   PTDEBUG && _d('--set-vars:', Dumper(\%vars));
+   return \%vars;
+}
+
+sub _d {
+   my ($package, undef, $line) = caller 0;
+   @_ = map { (my $temp = $_) =~ s/\n/\n# /g; $temp; }
+        map { defined $_ ? $_ : 'undef' }
+        @_;
+   print STDERR "# $package:$line $PID ", join(' ', @_), "\n";
+}
+
+if ( PTDEBUG ) {
+   print STDERR '# ', $^X, ' ', $], "\n";
+   if ( my $uname = `uname -a` ) {
+      $uname =~ s/\s+/ /g;
+      print STDERR "# $uname\n";
+   }
+   print STDERR '# Arguments: ',
+      join(' ', map { my $a = "_[$_]_"; $a =~ s/\n/\n# /g; $a; } @ARGV), "\n";
+}
+
+1;
+}
+# ###########################################################################
+# End OptionParser package
+# ###########################################################################
+
+# ###########################################################################
+# HTTP::Micro package
+# This package is a copy without comments from the original.  The original
+# with comments and its test file can be found in the GitHub repository at,
+#   lib/HTTP/Micro.pm
+#   t/lib/HTTP/Micro.t
+# See https://github.com/percona/percona-toolkit for more information.
+# ###########################################################################
+{
+package HTTP::Micro;
+
+our $VERSION = '0.01';
+
+use strict;
+use warnings FATAL => 'all';
+use English qw(-no_match_vars);
+use Carp ();
+
+my @attributes;
+BEGIN {
+    @attributes = qw(agent timeout);
+    no strict 'refs';
+    for my $accessor ( @attributes ) {
+        *{$accessor} = sub {
+            @_ > 1 ? $_[0]->{$accessor} = $_[1] : $_[0]->{$accessor};
+        };
+    }
+}
+
+sub new {
+    my($class, %args) = @_;
+    (my $agent = $class) =~ s{::}{-}g;
+    my $self = {
+        agent        => $agent . "/" . ($class->VERSION || 0),
+        timeout      => 60,
+    };
+    for my $key ( @attributes ) {
+        $self->{$key} = $args{$key} if exists $args{$key}
+    }
+    return bless $self, $class;
+}
+
+my %DefaultPort = (
+    http => 80,
+    https => 443,
+);
+
+sub request {
+    my ($self, $method, $url, $args) = @_;
+    @_ == 3 || (@_ == 4 && ref $args eq 'HASH')
+      or Carp::croak(q/Usage: $http->request(METHOD, URL, [HASHREF])/);
+    $args ||= {}; # we keep some state in this during _request
+
+    my $response;
+    for ( 0 .. 1 ) {
+        $response = eval { $self->_request($method, $url, $args) };
+        last unless $@ && $method eq 'GET'
+            && $@ =~ m{^(?:Socket closed|Unexpected end)};
+    }
+
+    if (my $e = "$@") {
+        $response = {
+            success => q{},
+            status  => 599,
+            reason  => 'Internal Exception',
+            content => $e,
+            headers => {
+                'content-type'   => 'text/plain',
+                'content-length' => length $e,
+            }
+        };
+    }
+    return $response;
+}
+
+sub _request {
+    my ($self, $method, $url, $args) = @_;
+
+    my ($scheme, $host, $port, $path_query) = $self->_split_url($url);
+
+    my $request = {
+        method    => $method,
+        scheme    => $scheme,
+        host_port => ($port == $DefaultPort{$scheme} ? $host : "$host:$port"),
+        uri       => $path_query,
+        headers   => {},
+    };
+
+    my $handle  = HTTP::Micro::Handle->new(timeout => $self->{timeout});
+
+    $handle->connect($scheme, $host, $port);
+
+    $self->_prepare_headers_and_cb($request, $args);
+    $handle->write_request_header(@{$request}{qw/method uri headers/});
+    $handle->write_content_body($request) if $request->{content};
+
+    my $response;
+    do { $response = $handle->read_response_header }
+        until (substr($response->{status},0,1) ne '1');
+
+    if (!($method eq 'HEAD' || $response->{status} =~ /^[23]04/)) {
+        $response->{content} = '';
+        $handle->read_content_body(sub { $_[1]->{content} .= $_[0] }, $response);
+    }
+
+    $handle->close;
+    $response->{success} = substr($response->{status},0,1) eq '2';
+    return $response;
+}
+
+sub _prepare_headers_and_cb {
+    my ($self, $request, $args) = @_;
+
+    for ($args->{headers}) {
+        next unless defined;
+        while (my ($k, $v) = each %$_) {
+            $request->{headers}{lc $k} = $v;
+        }
+    }
+    $request->{headers}{'host'}         = $request->{host_port};
+    $request->{headers}{'connection'}   = "close";
+    $request->{headers}{'user-agent'} ||= $self->{agent};
+
+    if (defined $args->{content}) {
+        $request->{headers}{'content-type'} ||= "application/octet-stream";
+        utf8::downgrade($args->{content}, 1)
+            or Carp::croak(q/Wide character in request message body/);
+        $request->{headers}{'content-length'} = length $args->{content};
+        $request->{content} = $args->{content};
+    }
+    return;
+}
+
+sub _split_url {
+    my $url = pop;
+
+    my ($scheme, $authority, $path_query) = $url =~ m<\A([^:/?#]+)://([^/?#]*)([^#]*)>
+      or Carp::croak(qq/Cannot parse URL: '$url'/);
+
+    $scheme     = lc $scheme;
+    $path_query = "/$path_query" unless $path_query =~ m<\A/>;
+
+    my $host = (length($authority)) ? lc $authority : 'localhost';
+       $host =~ s/\A[^@]*@//;   # userinfo
+    my $port = do {
+       $host =~ s/:([0-9]*)\z// && length $1
+         ? $1
+         : $DefaultPort{$scheme}
+    };
+
+    return ($scheme, $host, $port, $path_query);
+}
+
+} # HTTP::Micro
+
+{
+   package HTTP::Micro::Handle;
+
+   use strict;
+   use warnings FATAL => 'all';
+   use English qw(-no_match_vars);
+
+   use Carp       qw(croak);
+   use Errno      qw(EINTR EPIPE);
+   use IO::Socket qw(SOCK_STREAM);
+
+   sub BUFSIZE () { 32768 }
+
+   my $Printable = sub {
+       local $_ = shift;
+       s/\r/\\r/g;
+       s/\n/\\n/g;
+       s/\t/\\t/g;
+       s/([^\x20-\x7E])/sprintf('\\x%.2X', ord($1))/ge;
+       $_;
+   };
+
+   sub new {
+       my ($class, %args) = @_;
+       return bless {
+           rbuf          => '',
+           timeout       => 60,
+           max_line_size => 16384,
+           %args
+       }, $class;
+   }
+
+   my $ssl_verify_args = {
+       check_cn         => "when_only",
+       wildcards_in_alt => "anywhere",
+       wildcards_in_cn  => "anywhere"
+   };
+
+   sub connect {
+       @_ == 4 || croak(q/Usage: $handle->connect(scheme, host, port)/);
+       my ($self, $scheme, $host, $port) = @_;
+
+       if ( $scheme eq 'https' ) {
+           eval "require IO::Socket::SSL"
+               unless exists $INC{'IO/Socket/SSL.pm'};
+           croak(qq/IO::Socket::SSL must be installed for https support\n/)
+               unless $INC{'IO/Socket/SSL.pm'};
+       }
+       elsif ( $scheme ne 'http' ) {
+         croak(qq/Unsupported URL scheme '$scheme'\n/);
+       }
+
+       $self->{fh} = IO::Socket::INET->new(
+           PeerHost  => $host,
+           PeerPort  => $port,
+           Proto     => 'tcp',
+           Type      => SOCK_STREAM,
+           Timeout   => $self->{timeout}
+       ) or croak(qq/Could not connect to '$host:$port': $@/);
+
+       binmode($self->{fh})
+         or croak(qq/Could not binmode() socket: '$!'/);
+
+       if ( $scheme eq 'https') {
+           IO::Socket::SSL->start_SSL(
+              $self->{fh},
+              SSL_verifycn_name => $host,
+           );
+           ref($self->{fh}) eq 'IO::Socket::SSL'
+               or die(qq/SSL connection failed for $host\n/);
+           if ( $self->{fh}->can("verify_hostname") ) {
+               $self->{fh}->verify_hostname( $host, $ssl_verify_args )
+                  or die(qq/SSL certificate not valid for $host\n/);
+           }
+           else {
+            my $fh = $self->{fh};
+            _verify_hostname_of_cert($host, _peer_certificate($fh), $ssl_verify_args)
+                  or die(qq/SSL certificate not valid for $host\n/);
+            }
+       }
+
+       $self->{host} = $host;
+       $self->{port} = $port;
+
+       return $self;
+   }
+
+   sub close {
+       @_ == 1 || croak(q/Usage: $handle->close()/);
+       my ($self) = @_;
+       CORE::close($self->{fh})
+         or croak(qq/Could not close socket: '$!'/);
+   }
+
+   sub write {
+       @_ == 2 || croak(q/Usage: $handle->write(buf)/);
+       my ($self, $buf) = @_;
+
+       my $len = length $buf;
+       my $off = 0;
+
+       local $SIG{PIPE} = 'IGNORE';
+
+       while () {
+           $self->can_write
+             or croak(q/Timed out while waiting for socket to become ready for writing/);
+           my $r = syswrite($self->{fh}, $buf, $len, $off);
+           if (defined $r) {
+               $len -= $r;
+               $off += $r;
+               last unless $len > 0;
+           }
+           elsif ($! == EPIPE) {
+               croak(qq/Socket closed by remote server: $!/);
+           }
+           elsif ($! != EINTR) {
+               croak(qq/Could not write to socket: '$!'/);
+           }
+       }
+       return $off;
+   }
+
+   sub read {
+       @_ == 2 || @_ == 3 || croak(q/Usage: $handle->read(len)/);
+       my ($self, $len) = @_;
+
+       my $buf  = '';
+       my $got = length $self->{rbuf};
+
+       if ($got) {
+           my $take = ($got < $len) ? $got : $len;
+           $buf  = substr($self->{rbuf}, 0, $take, '');
+           $len -= $take;
+       }
+
+       while ($len > 0) {
+           $self->can_read
+             or croak(q/Timed out while waiting for socket to become ready for reading/);
+           my $r = sysread($self->{fh}, $buf, $len, length $buf);
+           if (defined $r) {
+               last unless $r;
+               $len -= $r;
+           }
+           elsif ($! != EINTR) {
+               croak(qq/Could not read from socket: '$!'/);
+           }
+       }
+       if ($len) {
+           croak(q/Unexpected end of stream/);
+       }
+       return $buf;
+   }
+
+   sub readline {
+       @_ == 1 || croak(q/Usage: $handle->readline()/);
+       my ($self) = @_;
+
+       while () {
+           if ($self->{rbuf} =~ s/\A ([^\x0D\x0A]* \x0D?\x0A)//x) {
+               return $1;
+           }
+           $self->can_read
+             or croak(q/Timed out while waiting for socket to become ready for reading/);
+           my $r = sysread($self->{fh}, $self->{rbuf}, BUFSIZE, length $self->{rbuf});
+           if (defined $r) {
+               last unless $r;
+           }
+           elsif ($! != EINTR) {
+               croak(qq/Could not read from socket: '$!'/);
+           }
+       }
+       croak(q/Unexpected end of stream while looking for line/);
+   }
+
+   sub read_header_lines {
+       @_ == 1 || @_ == 2 || croak(q/Usage: $handle->read_header_lines([headers])/);
+       my ($self, $headers) = @_;
+       $headers ||= {};
+       my $lines   = 0;
+       my $val;
+
+       while () {
+            my $line = $self->readline;
+
+            if ($line =~ /\A ([^\x00-\x1F\x7F:]+) : [\x09\x20]* ([^\x0D\x0A]*)/x) {
+                my ($field_name) = lc $1;
+                $val = \($headers->{$field_name} = $2);
+            }
+            elsif ($line =~ /\A [\x09\x20]+ ([^\x0D\x0A]*)/x) {
+                $val
+                  or croak(q/Unexpected header continuation line/);
+                next unless length $1;
+                $$val .= ' ' if length $$val;
+                $$val .= $1;
+            }
+            elsif ($line =~ /\A \x0D?\x0A \z/x) {
+               last;
+            }
+            else {
+               croak(q/Malformed header line: / . $Printable->($line));
+            }
+       }
+       return $headers;
+   }
+
+   sub write_header_lines {
+       (@_ == 2 && ref $_[1] eq 'HASH') || croak(q/Usage: $handle->write_header_lines(headers)/);
+       my($self, $headers) = @_;
+
+       my $buf = '';
+       while (my ($k, $v) = each %$headers) {
+           my $field_name = lc $k;
+            $field_name =~ /\A [\x21\x23-\x27\x2A\x2B\x2D\x2E\x30-\x39\x41-\x5A\x5E-\x7A\x7C\x7E]+ \z/x
+               or croak(q/Invalid HTTP header field name: / . $Printable->($field_name));
+            $field_name =~ s/\b(\w)/\u$1/g;
+            $buf .= "$field_name: $v\x0D\x0A";
+       }
+       $buf .= "\x0D\x0A";
+       return $self->write($buf);
+   }
+
+   sub read_content_body {
+       @_ == 3 || @_ == 4 || croak(q/Usage: $handle->read_content_body(callback, response, [read_length])/);
+       my ($self, $cb, $response, $len) = @_;
+       $len ||= $response->{headers}{'content-length'};
+
+       croak("No content-length in the returned response, and this "
+           . "UA doesn't implement chunking") unless defined $len;
+
+       while ($len > 0) {
+           my $read = ($len > BUFSIZE) ? BUFSIZE : $len;
+           $cb->($self->read($read), $response);
+           $len -= $read;
+       }
+
+       return;
+   }
+
+   sub write_content_body {
+       @_ == 2 || croak(q/Usage: $handle->write_content_body(request)/);
+       my ($self, $request) = @_;
+       my ($len, $content_length) = (0, $request->{headers}{'content-length'});
+
+       $len += $self->write($request->{content});
+
+       $len == $content_length
+         or croak(qq/Content-Length mismatch (got: $len expected: $content_length)/);
+
+       return $len;
+   }
+
+   sub read_response_header {
+       @_ == 1 || croak(q/Usage: $handle->read_response_header()/);
+       my ($self) = @_;
+
+       my $line = $self->readline;
+
+       $line =~ /\A (HTTP\/(0*\d+\.0*\d+)) [\x09\x20]+ ([0-9]{3}) [\x09\x20]+ ([^\x0D\x0A]*) \x0D?\x0A/x
+         or croak(q/Malformed Status-Line: / . $Printable->($line));
+
+       my ($protocol, $version, $status, $reason) = ($1, $2, $3, $4);
+
+       return {
+           status   => $status,
+           reason   => $reason,
+           headers  => $self->read_header_lines,
+           protocol => $protocol,
+       };
+   }
+
+   sub write_request_header {
+       @_ == 4 || croak(q/Usage: $handle->write_request_header(method, request_uri, headers)/);
+       my ($self, $method, $request_uri, $headers) = @_;
+
+       return $self->write("$method $request_uri HTTP/1.1\x0D\x0A")
+            + $self->write_header_lines($headers);
+   }
+
+   sub _do_timeout {
+       my ($self, $type, $timeout) = @_;
+       $timeout = $self->{timeout}
+           unless defined $timeout && $timeout >= 0;
+
+       my $fd = fileno $self->{fh};
+       defined $fd && $fd >= 0
+         or croak(q/select(2): 'Bad file descriptor'/);
+
+       my $initial = time;
+       my $pending = $timeout;
+       my $nfound;
+
+       vec(my $fdset = '', $fd, 1) = 1;
+
+       while () {
+           $nfound = ($type eq 'read')
+               ? select($fdset, undef, undef, $pending)
+               : select(undef, $fdset, undef, $pending) ;
+           if ($nfound == -1) {
+               $! == EINTR
+                 or croak(qq/select(2): '$!'/);
+               redo if !$timeout || ($pending = $timeout - (time - $initial)) > 0;
+               $nfound = 0;
+           }
+           last;
+       }
+       $! = 0;
+       return $nfound;
+   }
+
+   sub can_read {
+       @_ == 1 || @_ == 2 || croak(q/Usage: $handle->can_read([timeout])/);
+       my $self = shift;
+       return $self->_do_timeout('read', @_)
+   }
+
+   sub can_write {
+       @_ == 1 || @_ == 2 || croak(q/Usage: $handle->can_write([timeout])/);
+       my $self = shift;
+       return $self->_do_timeout('write', @_)
+   }
+}  # HTTP::Micro::Handle
+
+my $prog = <<'EOP';
+BEGIN {
+   if ( defined &IO::Socket::SSL::CAN_IPV6 ) {
+      *CAN_IPV6 = \*IO::Socket::SSL::CAN_IPV6;
+   }
+   else {
+      constant->import( CAN_IPV6 => '' );
+   }
+   my %const = (
+      NID_CommonName => 13,
+      GEN_DNS => 2,
+      GEN_IPADD => 7,
+   );
+   while ( my ($name,$value) = each %const ) {
+      no strict 'refs';
+      *{$name} = UNIVERSAL::can( 'Net::SSLeay', $name ) || sub { $value };
+   }
+}
+{
+   use Carp qw(croak);
+   my %dispatcher = (
+      issuer =>  sub { Net::SSLeay::X509_NAME_oneline( Net::SSLeay::X509_get_issuer_name( shift )) },
+      subject => sub { Net::SSLeay::X509_NAME_oneline( Net::SSLeay::X509_get_subject_name( shift )) },
+   );
+   if ( $Net::SSLeay::VERSION >= 1.30 ) {
+      $dispatcher{commonName} = sub {
+         my $cn = Net::SSLeay::X509_NAME_get_text_by_NID(
+            Net::SSLeay::X509_get_subject_name( shift ), NID_CommonName);
+         $cn =~s{\0$}{}; # work around Bug in Net::SSLeay <1.33
+         $cn;
+      }
+   } else {
+      $dispatcher{commonName} = sub {
+         croak "you need at least Net::SSLeay version 1.30 for getting commonName"
+      }
+   }
+
+   if ( $Net::SSLeay::VERSION >= 1.33 ) {
+      $dispatcher{subjectAltNames} = sub { Net::SSLeay::X509_get_subjectAltNames( shift ) };
+   } else {
+      $dispatcher{subjectAltNames} = sub {
+         return;
+      };
+   }
+
+   $dispatcher{authority} = $dispatcher{issuer};
+   $dispatcher{owner}     = $dispatcher{subject};
+   $dispatcher{cn}        = $dispatcher{commonName};
+
+   sub _peer_certificate {
+      my ($self, $field) = @_;
+      my $ssl = $self->_get_ssl_object or return;
+
+      my $cert = ${*$self}{_SSL_certificate}
+         ||= Net::SSLeay::get_peer_certificate($ssl)
+         or return $self->error("Could not retrieve peer certificate");
+
+      if ($field) {
+         my $sub = $dispatcher{$field} or croak
+            "invalid argument for peer_certificate, valid are: ".join( " ",keys %dispatcher ).
+            "\nMaybe you need to upgrade your Net::SSLeay";
+         return $sub->($cert);
+      } else {
+         return $cert
+      }
+   }
+
+
+   my %scheme = (
+      ldap => {
+         wildcards_in_cn    => 0,
+         wildcards_in_alt => 'leftmost',
+         check_cn         => 'always',
+      },
+      http => {
+         wildcards_in_cn    => 'anywhere',
+         wildcards_in_alt => 'anywhere',
+         check_cn         => 'when_only',
+      },
+      smtp => {
+         wildcards_in_cn    => 0,
+         wildcards_in_alt => 0,
+         check_cn         => 'always'
+      },
+      none => {}, # do not check
+   );
+
+   $scheme{www}  = $scheme{http}; # alias
+   $scheme{xmpp} = $scheme{http}; # rfc 3920
+   $scheme{pop3} = $scheme{ldap}; # rfc 2595
+   $scheme{imap} = $scheme{ldap}; # rfc 2595
+   $scheme{acap} = $scheme{ldap}; # rfc 2595
+   $scheme{nntp} = $scheme{ldap}; # rfc 4642
+   $scheme{ftp}  = $scheme{http}; # rfc 4217
+
+
+   sub _verify_hostname_of_cert {
+      my $identity = shift;
+      my $cert = shift;
+      my $scheme = shift || 'none';
+      if ( ! ref($scheme) ) {
+         $scheme = $scheme{$scheme} or croak "scheme $scheme not defined";
+      }
+
+      return 1 if ! %$scheme; # 'none'
+
+      my $commonName = $dispatcher{cn}->($cert);
+      my @altNames   = $dispatcher{subjectAltNames}->($cert);
+
+      if ( my $sub = $scheme->{callback} ) {
+         return $sub->($identity,$commonName,@altNames);
+      }
+
+
+      my $ipn;
+      if ( CAN_IPV6 and $identity =~m{:} ) {
+         $ipn = IO::Socket::SSL::inet_pton(IO::Socket::SSL::AF_INET6,$identity)
+            or croak "'$identity' is not IPv6, but neither IPv4 nor hostname";
+      } elsif ( $identity =~m{^\d+\.\d+\.\d+\.\d+$} ) {
+         $ipn = IO::Socket::SSL::inet_aton( $identity ) or croak "'$identity' is not IPv4, but neither IPv6 nor hostname";
+      } else {
+         if ( $identity =~m{[^a-zA-Z0-9_.\-]} ) {
+            $identity =~m{\0} and croak("name '$identity' has \\0 byte");
+            $identity = IO::Socket::SSL::idn_to_ascii($identity) or
+               croak "Warning: Given name '$identity' could not be converted to IDNA!";
+         }
+      }
+
+      my $check_name = sub {
+         my ($name,$identity,$wtyp) = @_;
+         $wtyp ||= '';
+         my $pattern;
+         if ( $wtyp eq 'anywhere' and $name =~m{^([a-zA-Z0-9_\-]*)\*(.+)} ) {
+            $pattern = qr{^\Q$1\E[a-zA-Z0-9_\-]*\Q$2\E$}i;
+         } elsif ( $wtyp eq 'leftmost' and $name =~m{^\*(\..+)$} ) {
+            $pattern = qr{^[a-zA-Z0-9_\-]*\Q$1\E$}i;
+         } else {
+            $pattern = qr{^\Q$name\E$}i;
+         }
+         return $identity =~ $pattern;
+      };
+
+      my $alt_dnsNames = 0;
+      while (@altNames) {
+         my ($type, $name) = splice (@altNames, 0, 2);
+         if ( $ipn and $type == GEN_IPADD ) {
+            return 1 if $ipn eq $name;
+
+         } elsif ( ! $ipn and $type == GEN_DNS ) {
+            $name =~s/\s+$//; $name =~s/^\s+//;
+            $alt_dnsNames++;
+            $check_name->($name,$identity,$scheme->{wildcards_in_alt})
+               and return 1;
+         }
+      }
+
+      if ( ! $ipn and (
+         $scheme->{check_cn} eq 'always' or
+         $scheme->{check_cn} eq 'when_only' and !$alt_dnsNames)) {
+         $check_name->($commonName,$identity,$scheme->{wildcards_in_cn})
+            and return 1;
+      }
+
+      return 0; # no match
+   }
+}
+EOP
+
+eval { require IO::Socket::SSL };
+if ( $INC{"IO/Socket/SSL.pm"} ) {
+   eval $prog;
+   die $@ if $@;
+}
+
+1;
+# ###########################################################################
+# End HTTP::Micro package
+# ###########################################################################
+
+# ###########################################################################
+# PMMReporter package
+# This package is a copy without comments from the original.  The original
+# with comments and its test file can be found in the GitHub repository at,
+#   lib/PMMReporter.pm
+#   t/lib/PMMReporter.t
+# See https://github.com/percona/percona-toolkit for more information.
+# ###########################################################################
+{
+package PMMReporter;
+
+use strict;
+use warnings FATAL => 'all';
+use English qw(-no_match_vars);
+use constant PTDEBUG => $ENV{PTDEBUG} || 0;
+
+use POSIX ();
+use Socket ();
+use IO::Handle;
+use Time::HiRes ();
+use Sys::Hostname ();
+
+use constant MAX_LABEL_LENGTH => 1024;
+
+use constant MAX_EVENT_LABEL_SETS => 100;
+
+sub new {
+   my ( $class, %args ) = @_;
+   foreach my $arg ( qw(tool) ) {
+      die "I need a $arg argument" unless $args{$arg};
+   }
+   my $command = $args{command};
+   if ( defined $command && length $command > MAX_LABEL_LENGTH ) {
+      $command = substr($command, 0, MAX_LABEL_LENGTH - 3) . '...';
+   }
+   my $self = {
+      tool       => $args{tool},
+      version    => $args{version},
+      agent_url  => $args{agent_url} || 'http://127.0.0.1:7777',
+      push_url   => $args{push_url},
+      service    => $args{service},
+      target     => $args{target},
+      db         => $args{db},
+      table      => $args{table},
+      command    => $command,
+      dry_run    => $args{dry_run} ? 1 : 0,
+      heartbeat  => $args{heartbeat} || 15,
+      timeout    => $args{timeout}   || 3,
+      fork       => exists $args{fork} ? $args{fork} : 1,
+      user       => $args{user} || _os_user(),
+      node_name  => $args{node_name},
+      start_time => $args{start_time} || Time::HiRes::time(),
+      run_id     => $args{run_id},
+      info       => _info_labels($args{info}),
+      enabled    => 0,
+      finished   => 0,
+      rows_sent_at => 0,
+      counts_sent_at => 0,
+   };
+   bless $self, $class;
+   $self->{run_id} ||= _make_run_id($self->{start_time});
+   $self->{state} = {
+      stage        => undef,
+      stage_start  => undef,
+      stage_order  => [],
+      stage_secs   => {},
+      stale_stages => [],
+      rows         => undef,
+      estimate     => undef,
+      ended        => 0,
+      outcome      => undef,
+      exit_status  => undef,
+      end_time     => undef,
+      reason       => undef,
+      counts       => {},
+      count_order  => [],
+   };
+   return $self;
+}
+
+sub run_id  { return $_[0]->{run_id};  }
+sub enabled { return $_[0]->{enabled}; }
+
+sub start {
+   my ( $self ) = @_;
+   $self->{owner_pid} = $PID;
+   my $ok = eval {
+      my ($found, $msg) = $self->detect();
+      if ( !$found ) {
+         warn "PMM: $msg. This run will not be reported to PMM.\n";
+         return 0;
+      }
+      print "PMM: reporting run $self->{run_id} to PMM through the PMM "
+         . "client on this host (node $self->{node_name}).\n";
+      $self->{enabled} = 1;
+      $self->_apply_line(_line('stage', 'prepare'));
+      if ( !($self->{fork} && $self->_spawn()) ) {
+         PTDEBUG && _d('Reporting without a child process');
+         $self->_push_live();
+      }
+      return 1;
+   };
+   if ( $EVAL_ERROR ) {
+      warn "PMM: cannot start reporting to PMM: $EVAL_ERROR";
+      $self->{enabled} = 0;
+      return 0;
+   }
+   return $ok;
+}
+
+sub detect {
+   my ( $self ) = @_;
+   my ($status, $error) = $self->_agent_status();
+   if ( $status && $status->{node_name} ) {
+      $self->{node_name} ||= $status->{node_name};
+   }
+   if ( !$self->{push_url} ) {
+      if ( !$status ) {
+         return (0, "no PMM client found on this host (cannot reach "
+            . "pmm-agent at $self->{agent_url}: $error)");
+      }
+      if ( !$status->{vmagent_port} ) {
+         return (0, "the PMM client on this host has no vmagent");
+      }
+      if ( ($status->{vmagent_status} || '') !~ m/RUNNING/ ) {
+         return (0, "the vmagent of the PMM client on this host is not "
+            . "running (status " . ($status->{vmagent_status} || 'unknown')
+            . ")");
+      }
+      my ($host) = $self->{agent_url} =~ m{^https?://([^:/]+)};
+      $host ||= '127.0.0.1';
+      $self->{push_url} = "http://$host:$status->{vmagent_port}"
+                        . "/api/v1/import/prometheus";
+   }
+   $self->{node_name} ||= Sys::Hostname::hostname();
+
+   my ($base) = $self->{push_url} =~ m{^(https?://[^/]+)};
+   if ( !$base ) {
+      return (0, "invalid PMM push URL $self->{push_url}");
+   }
+   my $res = $self->_http('GET', "$base/health");
+   if ( !$res->{success} ) {
+      return (0, "cannot reach the PMM client's vmagent at $base: "
+         . _reason($res));
+   }
+   PTDEBUG && _d('Pushing to', $self->{push_url}, 'node', $self->{node_name});
+   return (1, 'ok');
+}
+
+sub stage {
+   my ( $self, $name ) = @_;
+   return unless $self->_owner() && !$self->{finished} && $name;
+   my $current = $self->{state}->{stage};
+   return if defined $current && $current eq $name;
+   eval { $self->_event('stage', $name) };
+   PTDEBUG && $EVAL_ERROR && _d($EVAL_ERROR);
+   return;
+}
+
+sub rows_estimate {
+   my ( $self, $n ) = @_;
+   return unless $self->_owner() && !$self->{finished} && defined $n;
+   eval { $self->_event('estimate', int($n)) };
+   PTDEBUG && $EVAL_ERROR && _d($EVAL_ERROR);
+   return;
+}
+
+sub rows_copied {
+   my ( $self, $n ) = @_;
+   return unless $self->_owner() && !$self->{finished} && defined $n;
+   $self->{rows_pending} = int($n);
+   my $now = Time::HiRes::time();
+   return if $now - $self->{rows_sent_at} < $self->_min_interval();
+   eval { $self->_flush_rows($now) };
+   PTDEBUG && $EVAL_ERROR && _d($EVAL_ERROR);
+   return;
+}
+
+sub event_count {
+   my ( $self, $event, $labels, $n ) = @_;
+   return unless $self->_owner() && !$self->{finished} && $event;
+   $n = 1 unless defined $n;
+   return unless $n =~ m/^\d+$/ && $n > 0;
+   eval {
+      my @pairs = map { [ $_->[0], defined $_->[1] ? $_->[1] : '' ] }
+                  @{$labels || []};
+      my $key = join("\t", $event, map { "$_->[0]=$_->[1]" } @pairs);
+      if ( !exists $self->{counts_total}->{$key} ) {
+         if ( ++$self->{label_sets}->{$event} > MAX_EVENT_LABEL_SETS ) {
+            $key = "$event\toverflow=yes";
+         }
+      }
+      $n = $self->{counts_total}->{$key} += $n;
+      my $now = Time::HiRes::time();
+      $self->{counts_pending}->{$key} = [ $n, $now ];
+      if ( $self->{writer}
+           || $now - $self->{counts_sent_at} >= $self->_min_interval() ) {
+         $self->_flush_counts($now);
+      }
+   };
+   PTDEBUG && $EVAL_ERROR && _d($EVAL_ERROR);
+   return;
+}
+
+sub note_reason {
+   my ( $self, $reason ) = @_;
+   return unless defined $reason && length $reason;
+   $reason =~ s/\s+/ /g;
+   $reason =~ s/^ | $//g;
+   $reason = substr($reason, 0, 197) . '...' if length $reason > 200;
+   $self->{reason} = $reason;
+   return;
+}
+
+sub note_signal {
+   my ( $self, $signal ) = @_;
+   $self->{signal} = $signal || 'unknown';
+   return;
+}
+
+sub exit_on_signals {
+   my ( $self, @signals ) = @_;
+   return 0 unless $self->_owner() && !$self->{finished} && $self->{writer};
+   @signals = qw(HUP INT TERM) unless @signals;
+   my $ok = eval {
+      my $writer = $self->{writer};
+      foreach my $name ( @signals ) {
+         my $num = _signal_number($name) or die "unknown signal $name\n";
+         my $line    = "\n0\tsignal\t$name\n";
+         my $default = POSIX::SigAction->new('DEFAULT');
+         my $unblock = POSIX::SigSet->new($num);
+         my $action  = POSIX::SigAction->new(sub {
+            if ( $PID == $self->{owner_pid}
+                 && $self->{writer} && $self->{writer} == $writer ) {
+               _send($writer, $line);
+            }
+            POSIX::sigaction($num, $default);
+            kill $num, $PID;
+            POSIX::sigprocmask(POSIX::SIG_UNBLOCK(), $unblock);
+            POSIX::_exit(128 + $num);  # not reached
+         }, POSIX::SigSet->new(), 0);
+         $action->safe(0);
+         my $old = POSIX::SigAction->new();
+         POSIX::sigaction($num, $action, $old)
+            or die "cannot catch SIG$name: $OS_ERROR\n";
+         $self->{old_signal_actions}->{$num} = $old;
+      }
+      1;
+   };
+   if ( !$ok ) {
+      PTDEBUG && _d('Cannot install signal handlers:', $EVAL_ERROR);
+      $self->_restore_signals();
+      return 0;
+   }
+   return 1;
+}
+
+sub finish {
+   my ( $self, %args ) = @_;
+   return unless $self->_owner();
+   return if $self->{finished};
+   local $?;
+   local $EVAL_ERROR;
+   $self->_restore_signals();
+   eval {
+      my $exit_status = defined $args{exit_status} ? $args{exit_status} : 0;
+      my $outcome     = $args{outcome}
+                     || ( $self->{signal}  ? 'interrupted'
+                        : $exit_status     ? 'failed'
+                        : $self->{dry_run} ? 'dry-run'
+                        :                    'ok' );
+      $self->note_reason($args{reason}) if defined $args{reason};
+      my $reason = $self->{reason};
+      $reason = "signal $self->{signal}" if !defined $reason && $self->{signal};
+      if ( defined $self->{rows_pending} ) {
+         $self->_flush_rows(Time::HiRes::time());
+      }
+      $self->_flush_counts(Time::HiRes::time()) if $self->{counts_pending};
+      $self->_event('end', $outcome, $exit_status, $reason);
+      $self->{finished} = 1;
+
+      if ( my $w = $self->{writer} ) {
+         close $w;
+         delete $self->{writer};
+         my $child_ok = $self->_wait_child(3 * $self->{timeout} + 3);
+         if ( defined $child_ok && $child_ok ) {
+            print "PMM: run $self->{run_id} recorded in PMM: $outcome, "
+               . _duration($self->{state}->{end_time} - $self->{start_time})
+               . ".\n";
+         }
+      }
+      elsif ( $self->{last_push_ok} ) {
+         print "PMM: run $self->{run_id} recorded in PMM: $outcome, "
+            . _duration($self->{state}->{end_time} - $self->{start_time})
+            . ".\n";
+      }
+   };
+   if ( $EVAL_ERROR ) {
+      warn "PMM: cannot record the end of run $self->{run_id} in PMM: "
+         . $EVAL_ERROR;
+   }
+   $self->{finished} = 1;
+   return;
+}
+
+
+sub labels {
+   my ( $self ) = @_;
+   my @pairs = (
+      [ tool         => $self->{tool}      ],
+      [ run_id       => $self->{run_id}    ],
+      [ node_name    => $self->{node_name} ],
+      [ target       => $self->{target}    ],
+      [ service_name => $self->{service}   ],
+      [ db           => $self->{db}        ],
+      [ table        => $self->{table}     ],
+      [ user         => $self->{user}      ],
+   );
+   return [ grep { defined $_->[1] && length $_->[1] } @pairs ];
+}
+
+sub live_payload {
+   my ( $self ) = @_;
+   my $s   = $self->{state};
+   my $l   = $self->labels();
+   my $out = '';
+   foreach my $old ( @{$s->{stale_stages}} ) {
+      $out .= format_sample('pt_run_active', $l, [[stage => $old]], 0);
+   }
+   $out .= format_sample('pt_run_active', $l, [[stage => $s->{stage}]],
+      $s->{ended} ? 0 : 1);
+   $out .= format_sample('pt_run_live_start_time_seconds', $l, [],
+      $self->{start_time});
+   if ( defined $s->{rows} ) {
+      $out .= format_sample('pt_run_live_rows_copied', $l, [], $s->{rows});
+   }
+   if ( defined $s->{estimate} ) {
+      $out .= format_sample('pt_run_live_rows_estimate', $l, [],
+         $s->{estimate});
+      if ( $s->{estimate} > 0 && defined $s->{rows} ) {
+         my $ratio = $s->{rows} / $s->{estimate};
+         $ratio = 1 if $ratio > 1;
+         $out .= format_sample('pt_run_live_progress_ratio', $l, [], $ratio);
+      }
+   }
+   $out .= $self->_events_payload('pt_run_live_', []);
+   return $out;
+}
+
+sub final_payload {
+   my ( $self ) = @_;
+   my $s   = $self->{state};
+   my $l   = $self->labels();
+   my $o   = [[ outcome => $s->{outcome} || 'unknown' ]];
+   my $end = defined $s->{end_time} ? $s->{end_time} : Time::HiRes::time();
+   my $out = '';
+   foreach my $old ( @{$s->{stale_stages}} ) {
+      $out .= format_sample('pt_run_active', $l, [[stage => $old]], 0);
+   }
+   $out .= format_sample('pt_run_active', $l, [[stage => $s->{stage}]], 0)
+      if $s->{stage};
+   $out .= format_sample('pt_run_start_time_seconds', $l, $o,
+      $self->{start_time});
+   $out .= format_sample('pt_run_end_time_seconds', $l, $o, $end);
+   $out .= format_sample('pt_run_duration_seconds', $l, $o,
+      $end - $self->{start_time});
+   if ( defined $s->{exit_status} && $s->{exit_status} =~ m/^-?\d+$/ ) {
+      $out .= format_sample('pt_run_exit_status', $l, $o, $s->{exit_status});
+   }
+   if ( defined $s->{rows} ) {
+      $out .= format_sample('pt_run_rows_copied', $l, $o, $s->{rows});
+   }
+   if ( defined $s->{estimate} ) {
+      $out .= format_sample('pt_run_rows_estimate', $l, $o, $s->{estimate});
+   }
+   foreach my $stage ( @{$s->{stage_order}} ) {
+      $out .= format_sample('pt_run_stage_seconds', $l,
+         [ @$o, [stage => $stage] ], $s->{stage_secs}->{$stage});
+   }
+   $out .= $self->_events_payload('pt_run_', $o);
+   my @info = (
+      @$o,
+      [ version    => $self->{version} ],
+      [ last_stage => $s->{stage}      ],
+      [ dry_run    => $self->{dry_run} ? 'yes' : 'no' ],
+      [ reason     => $s->{reason}     ],
+   );
+   push @info, @{$self->{info}};
+   push @info, [ command => $self->{command} ] if defined $self->{command};
+   $out .= format_sample('pt_run_info', $l,
+      [ grep { defined $_->[1] && length $_->[1] } @info ], 1);
+   return $out;
+}
+
+sub _events_payload {
+   my ( $self, $prefix, $extra ) = @_;
+   my $s   = $self->{state};
+   my $l   = $self->labels();
+   my $out = '';
+   my (%last, @events);
+   foreach my $key ( @{$s->{count_order}} ) {
+      my $c = $s->{counts}->{$key};
+      $out .= format_sample($prefix . 'events', $l,
+         [ @$extra, [event => $c->{event}], @{$c->{labels}} ], $c->{n});
+      push @events, $c->{event} unless exists $last{$c->{event}};
+      $last{$c->{event}} = $c->{last}
+         if !defined $last{$c->{event}} || $c->{last} > $last{$c->{event}};
+   }
+   foreach my $event ( @events ) {
+      $out .= format_sample($prefix . 'last_event_time_seconds', $l,
+         [ @$extra, [event => $event] ], $last{$event});
+   }
+   return $out;
+}
+
+sub format_sample {
+   my ( $name, $labels, $extra, $value ) = @_;
+   my (@pairs, %pos);
+   foreach my $p ( @{$labels || []}, @{$extra || []} ) {
+      next unless defined $p->[1];
+      if ( exists $pos{$p->[0]} ) {
+         $pairs[ $pos{$p->[0]} ] = $p;
+      }
+      else {
+         $pos{$p->[0]} = scalar @pairs;
+         push @pairs, $p;
+      }
+   }
+   my $l = join(',',
+      map  { $_->[0] . '="' . escape_label_value($_->[1]) . '"' } @pairs);
+   return $name . ($l ? "{$l}" : '') . ' ' . _number($value) . "\n";
+}
+
+sub escape_label_value {
+   my ( $v ) = @_;
+   $v = '' unless defined $v;
+   $v =~ s/\\/\\\\/g;
+   $v =~ s/"/\\"/g;
+   $v =~ s/\n/\\n/g;
+   $v =~ s/\r//g;
+   return $v;
+}
+
+
+sub redact_command {
+   my ( $tool, @args ) = @_;
+   return join(' ', $tool, map { _shell_quote($_) } redact_args(@args));
+}
+
+sub redact_args {
+   my ( @args ) = @_;
+   my @out;
+   my $redact_next = 0;
+   foreach my $arg ( @args ) {
+      my $v = defined $arg ? $arg : '';
+      if ( $redact_next ) {
+         push @out, '***';
+         $redact_next = 0;
+         next;
+      }
+      if ( $v =~ m/^(--?[\w-]*password[\w-]*)=/i ) {
+         push @out, "$1=***";
+         next;
+      }
+      if ( $v =~ m/^--?[\w-]*password[\w-]*$/i || $v eq '-p' ) {
+         push @out, $v;
+         $redact_next = 1;
+         next;
+      }
+      if ( $v =~ m/^-p./ ) {
+         push @out, '-p***';
+         next;
+      }
+      if ( $v =~ m/^(--[\w-]+=)(.*)\z/s ) {
+         push @out, $1 . _redact_dsn($2);
+         next;
+      }
+      push @out, _redact_dsn($v);
+   }
+   return @out;
+}
+
+sub _redact_dsn {
+   my ( $s ) = @_;
+   my $part = qr/[A-Za-z]=(?:\\.|[^,\\])*/;
+   return $s unless $s =~ m/\A$part(?:,$part)*\z/s;
+   $s =~ s/(\A|,)p=(?:\\.|[^,\\])*/$1p=***/g;
+   return $s;
+}
+
+sub _shell_quote {
+   my ( $s ) = @_;
+   return "''" unless length $s;
+   return $s if $s =~ m{\A[\w@%+=:,./*-]+\z};
+   $s =~ s/'/'\\''/g;
+   return "'$s'";
+}
+
+sub dsn_target {
+   my ( $dsn ) = @_;
+   return unless $dsn && ref $dsn;
+   my ($host, $port, $socket) = @{$dsn}{qw(h P S)};
+   if ( (!$host || !$port) && $dsn->{F} ) {
+      my $cnf = _read_client_cnf($dsn->{F});
+      $host   ||= $cnf->{host};
+      $port   ||= $cnf->{port};
+      $socket ||= $cnf->{socket};
+   }
+   if ( $host && $host ne 'localhost' ) {
+      return $host . ':' . ($port || 3306);
+   }
+   return $socket ? "localhost:$socket" : 'localhost';
+}
+
+sub _read_client_cnf {
+   my ( $file ) = @_;
+   my %cnf;
+   $file =~ s{^~(?=/)}{$ENV{HOME} || ''}e;
+   open my $fh, '<', $file or return \%cnf;
+   my $in_client = 0;
+   while ( my $line = <$fh> ) {
+      if ( $line =~ m/^\s*\[\s*([\w-]+)\s*\]/ ) {
+         $in_client = lc($1) eq 'client' ? 1 : 0;
+         next;
+      }
+      next unless $in_client;
+      if ( $line =~ m/^\s*(host|port|socket)\s*=\s*(.*?)\s*$/i ) {
+         my ($k, $v) = (lc $1, $2);
+         $v =~ s/^(["'])(.*)\1$/$2/;
+         $cnf{$k} = $v;
+      }
+   }
+   close $fh;
+   return \%cnf;
+}
+
+sub parse_agent_status {
+   my ( $json ) = @_;
+   return unless defined $json && length $json;
+   my %st;
+   my $data = eval { require JSON::PP; JSON::PP->new->decode($json) };
+   if ( $data && ref $data eq 'HASH' ) {
+      $st{node_name} = $data->{node_name} || $data->{nodeName};
+      my $agents = $data->{agents_info} || $data->{agentsInfo} || [];
+      foreach my $agent ( ref $agents eq 'ARRAY' ? @$agents : () ) {
+         next unless ref $agent eq 'HASH';
+         my $type = $agent->{agent_type} || $agent->{agentType} || '';
+         next unless $type eq 'AGENT_TYPE_VM_AGENT';
+         $st{vmagent_port}   = $agent->{listen_port} || $agent->{listenPort};
+         $st{vmagent_status} = $agent->{status};
+      }
+   }
+   else {
+      ($st{node_name}) = $json =~ m/"node_?[nN]ame"\s*:\s*"((?:[^"\\]|\\.)*)"/;
+      if ( $json =~ m/(\{[^{}]*"AGENT_TYPE_VM_AGENT"[^{}]*\})/ ) {
+         my $agent = $1;
+         ($st{vmagent_port})   = $agent =~ m/"listen_?[pP]ort"\s*:\s*(\d+)/;
+         ($st{vmagent_status}) = $agent =~ m/"status"\s*:\s*"([^"]*)"/;
+      }
+   }
+   return unless $st{node_name} || $st{vmagent_port};
+   return \%st;
+}
+
+
+sub _line {
+   my ( $verb, @args ) = @_;
+   return join("\t", sprintf('%.3f', Time::HiRes::time()), $verb,
+      map { my $v = defined $_ ? $_ : ''; $v =~ s/[\t\r\n]/ /g; $v } @args);
+}
+
+sub _apply_line {
+   my ( $self, $line ) = @_;
+   my ($t, $verb, @args) = split(/\t/, $line, -1);
+   return 0 unless $verb;
+   my $s = $self->{state};
+   if ( $verb eq 'stage' ) {
+      my $name = $args[0];
+      return 0 if !$name || ($s->{stage} && $s->{stage} eq $name);
+      $self->_close_stage($t);
+      my $again = exists $s->{stage_secs}->{$name};
+      my @stale = grep { $_ ne $name } @{$s->{stale_stages}};
+      push @stale, $s->{stage}
+         if $s->{stage} && !grep { $_ eq $s->{stage} } @stale;
+      $s->{stale_stages} = \@stale;
+      $s->{stage}        = $name;
+      $s->{stage_start}  = $t;
+      return $again ? 2 : 1;
+   }
+   elsif ( $verb eq 'rows' ) {
+      $s->{rows} = $args[0];
+      return 1;
+   }
+   elsif ( $verb eq 'estimate' ) {
+      $s->{estimate} = $args[0];
+      return 1;
+   }
+   elsif ( $verb eq 'count' ) {
+      my ($n, $last, $event, @pairs) = @args;
+      return 0 unless $event;
+      my $key = join("\t", $event, @pairs);
+      my $c   = $s->{counts}->{$key};
+      if ( !$c ) {
+         $c = $s->{counts}->{$key} = {
+            event  => $event,
+            labels => [ map { [ split(/=/, $_, 2) ] } @pairs ],
+         };
+         push @{$s->{count_order}}, $key;
+      }
+      $c->{n}    = $n;
+      $c->{last} = $last;
+      return 2;
+   }
+   elsif ( $verb eq 'signal' ) {
+      $s->{signal} = $args[0];
+      return 0;
+   }
+   elsif ( $verb eq 'end' ) {
+      return 0 if $s->{ended};
+      $self->_close_stage($t);
+      $s->{ended}       = 1;
+      $s->{outcome}     = $args[0];
+      $s->{exit_status} = $args[1];
+      $s->{reason}      = defined $args[2] && length $args[2] ? $args[2] : undef;
+      $s->{end_time}    = $t;
+      return 1;
+   }
+   return 0;
+}
+
+sub _gone_line {
+   my ( $self ) = @_;
+   my $signal = $self->{state}->{signal};
+   if ( $signal ) {
+      return _line('end', 'interrupted', 128 + (_signal_number($signal) || 0),
+         "signal $signal");
+   }
+   return _line('end', 'killed', '');
+}
+
+my %taken_label = map { $_ => 1 } qw(tool run_id node_name target
+   service_name db table user outcome version last_stage dry_run reason
+   command stage event overflow);
+sub _info_labels {
+   my ( $pairs ) = @_;
+   my @labels;
+   foreach my $p ( @{$pairs || []} ) {
+      my ($name, $value) = @$p;
+      next unless defined $name && $name =~ m/^[a-z_][a-z0-9_]*$/
+               && !$taken_label{$name} && defined $value && length $value;
+      $value = substr($value, 0, MAX_LABEL_LENGTH - 3) . '...'
+         if length $value > MAX_LABEL_LENGTH;
+      push @labels, [ $name => $value ];
+   }
+   return \@labels;
+}
+
+sub _signal_number {
+   my ( $name ) = @_;
+   return unless $name && $name =~ m/^[A-Z][A-Z0-9]*$/;
+   my $num = eval { no strict 'refs'; &{"POSIX::SIG$name"}() };
+   return $num;
+}
+
+sub _restore_signals {
+   my ( $self ) = @_;
+   my $old = delete $self->{old_signal_actions} or return;
+   foreach my $num ( keys %$old ) {
+      eval { POSIX::sigaction($num, $old->{$num}) };
+   }
+   return;
+}
+
+use constant MSG_NOSIGNAL => eval { Socket::MSG_NOSIGNAL() } || 0;
+sub _send {
+   my ( $sock, $data ) = @_;
+   return send($sock, $data, MSG_NOSIGNAL) if MSG_NOSIGNAL;
+   local $SIG{PIPE} = 'IGNORE';  # only where MSG_NOSIGNAL is missing
+   return syswrite($sock, $data);
+}
+
+sub _owner {
+   my ( $self ) = @_;
+   return $self->{enabled} && $self->{owner_pid} && $self->{owner_pid} == $PID;
+}
+
+sub _min_interval {
+   my ( $self ) = @_;
+   return $self->{heartbeat} < 5 ? $self->{heartbeat} : 5;
+}
+
+sub _close_stage {
+   my ( $self, $t ) = @_;
+   my $s = $self->{state};
+   return unless $s->{stage} && defined $s->{stage_start};
+   my $secs = $t - $s->{stage_start};
+   $secs = 0 if $secs < 0;
+   if ( !exists $s->{stage_secs}->{$s->{stage}} ) {
+      push @{$s->{stage_order}}, $s->{stage};
+      $s->{stage_secs}->{$s->{stage}} = 0;
+   }
+   $s->{stage_secs}->{$s->{stage}} += $secs;
+   $s->{stage_start} = undef;
+   return;
+}
+
+sub _event {
+   my ( $self, @msg ) = @_;
+   my $line = _line(@msg);
+   my $push = $self->_apply_line($line);
+   if ( my $w = $self->{writer} ) {
+      return if _send($w, "$line\n");
+      PTDEBUG && _d('PMM reporter child is gone:', $OS_ERROR);
+      close $w;
+      delete $self->{writer};
+      $self->_wait_child(0);
+   }
+   return unless $push;
+   if ( $self->{state}->{ended} ) {
+      $self->{last_push_ok} = $self->_push_final();
+   }
+   else {
+      $self->_push_live();
+   }
+   return;
+}
+
+sub _flush_rows {
+   my ( $self, $now ) = @_;
+   my $n = delete $self->{rows_pending};
+   return unless defined $n;
+   $self->{rows_sent_at} = $now;
+   $self->_event('rows', $n);
+   return;
+}
+
+sub _flush_counts {
+   my ( $self, $now ) = @_;
+   my $pending = delete $self->{counts_pending};
+   return unless $pending;
+   $self->{counts_sent_at} = $now;
+   foreach my $key ( sort keys %$pending ) {
+      my ($n, $last) = @{$pending->{$key}};
+      $self->_event('count', $n, sprintf('%.3f', $last), split(/\t/, $key));
+   }
+   return;
+}
+
+sub _push_live {
+   my ( $self ) = @_;
+   my $ok = $self->_push($self->live_payload());
+   if ( $ok ) {
+      $self->{state}->{stale_stages} = [];
+   }
+   elsif ( !$self->{warned}++ ) {
+      warn "PMM: cannot send run metrics to PMM: $self->{last_error}\n";
+   }
+   return $ok;
+}
+
+sub _push_final {
+   my ( $self ) = @_;
+   my $body = $self->final_payload();
+   foreach my $try ( 1..3 ) {
+      return 1 if $self->_push($body);
+      Time::HiRes::sleep(0.5 * $try) if $try < 3;
+   }
+   warn "PMM: cannot record the end of run $self->{run_id} in PMM: "
+      . "$self->{last_error}\n";
+   return 0;
+}
+
+sub _push {
+   my ( $self, $body ) = @_;
+   PTDEBUG && _d('Push to', $self->{push_url}, $body);
+   utf8::encode($body) if utf8::is_utf8($body);
+   my $res = $self->_http('POST', $self->{push_url}, $body);
+   return 1 if $res->{success};
+   $self->{last_error} = _reason($res);
+   return 0;
+}
+
+sub _http {
+   my ( $self, $method, $url, $body ) = @_;
+   my $agent = $self->{tool} . '/' . ($self->{version} || '0');
+   if ( $url =~ m{^https://}i ) {
+      my $http = HTTP::Micro->new(timeout => $self->{timeout}, agent => $agent);
+      my %args;
+      if ( defined $body ) {
+         $args{content} = $body;
+         $args{headers} = { 'content-type' => 'text/plain' };
+      }
+      my $res = eval { $http->request($method, $url, \%args) };
+      return $res if $res && ref $res eq 'HASH';
+      return _http_error($EVAL_ERROR);
+   }
+   my $res = eval { $self->_http10($method, $url, $body, $agent) };
+   return $res if $res && ref $res eq 'HASH';
+   return _http_error($EVAL_ERROR);
+}
+
+sub _http_error {
+   my ( $msg ) = @_;
+   $msg = 'unknown error' unless defined $msg && length $msg;
+   return { success => '', status => 599, reason => 'Internal Exception',
+            content => $msg };
+}
+
+sub _http10 {
+   my ( $self, $method, $url, $body, $agent ) = @_;
+   my ($host, $port, $path) = $url =~ m{^http://([^/:?#]+)(?::(\d+))?([^#]*)}i
+      or die "Cannot parse URL $url\n";
+   $port ||= 80;
+   $path = '/' unless length $path;
+   my $timeout  = $self->{timeout};
+   my $deadline = Time::HiRes::time() + $timeout;
+
+   require IO::Socket::INET;
+   my $sock = IO::Socket::INET->new(
+      PeerAddr => $host,
+      PeerPort => $port,
+      Proto    => 'tcp',
+      Timeout  => $timeout,
+   ) or die "Could not connect to '$host:$port': "
+          . ($EVAL_ERROR || $OS_ERROR || 'error') . "\n";
+   binmode $sock;
+
+   my $req = "$method $path HTTP/1.0\r\n"
+           . "Host: $host:$port\r\n"
+           . "User-Agent: $agent\r\n"
+           . "Connection: close\r\n";
+   if ( defined $body ) {
+      $req .= "Content-Type: text/plain\r\n"
+            . "Content-Length: " . length($body) . "\r\n";
+   }
+   $req .= "\r\n" . (defined $body ? $body : '');
+
+   my $off = 0;
+   while ( $off < length $req ) {
+      _wait_io($sock, 1, $deadline) or die "Timeout sending to $host:$port\n";
+      my $n = _send($sock, substr($req, $off));
+      if ( !defined $n ) {
+         next if $OS_ERROR == POSIX::EINTR();
+         die "Cannot send to $host:$port: $OS_ERROR\n";
+      }
+      $off += $n;
+   }
+
+   my $resp = '';
+   while ( 1 ) {
+      _wait_io($sock, 0, $deadline) or die "Timeout reading from $host:$port\n";
+      my $n = sysread($sock, my $buf, 65536);
+      if ( !defined $n ) {
+         next if $OS_ERROR == POSIX::EINTR();
+         die "Cannot read from $host:$port: $OS_ERROR\n";
+      }
+      last if $n == 0;
+      $resp .= $buf;
+   }
+   close $sock;
+
+   my ($head, $content) = split(/\r?\n\r?\n/, $resp, 2);
+   $content = '' unless defined $content;
+   my ($status, $reason) = ($head || '') =~ m{\AHTTP/\d+\.\d+\s+(\d{3})\s*([^\r\n]*)}
+      or die "Bad HTTP response from $host:$port\n";
+   if ( $head =~ m/^Transfer-Encoding:\s*chunked/mi ) {
+      $content = _dechunk($content);
+   }
+   elsif ( $head =~ m/^Content-Length:\s*(\d+)/mi ) {
+      $content = substr($content, 0, $1);
+   }
+   return {
+      success => ($status =~ m/^2/ ? 1 : ''),
+      status  => $status,
+      reason  => $reason,
+      content => $content,
+   };
+}
+
+sub _wait_io {
+   my ( $fh, $write, $deadline ) = @_;
+   while ( 1 ) {
+      my $left = $deadline - Time::HiRes::time();
+      return 0 if $left <= 0;
+      my $v = '';
+      vec($v, fileno($fh), 1) = 1;
+      my $n = $write ? select(undef, my $w = $v, undef, $left)
+                     : select(my $r = $v, undef, undef, $left);
+      return 1 if $n > 0;
+      next if $n < 0 && $OS_ERROR == POSIX::EINTR();
+      return 0 if $n == 0;
+      die "select: $OS_ERROR\n";
+   }
+}
+
+sub _dechunk {
+   my ( $s ) = @_;
+   my $out = '';
+   while ( $s =~ s/\A([0-9a-fA-F]+)[^\r\n]*\r?\n// ) {
+      my $len = hex $1;
+      last if $len == 0;
+      $out .= substr($s, 0, $len, '');
+      $s =~ s/\A\r?\n//;
+   }
+   return $out;
+}
+
+sub _agent_status {
+   my ( $self ) = @_;
+   my $url = $self->{agent_url};
+   $url =~ s{/+$}{};
+   my $res = $self->_http('GET', "$url/local/Status");
+   return (undef, _reason($res)) unless $res->{success};
+   my $st = parse_agent_status($res->{content});
+   return (undef, 'the answer is not a pmm-agent status') unless $st;
+   return ($st, undef);
+}
+
+sub _spawn {
+   my ( $self ) = @_;
+   my ($reader, $writer);
+   socketpair($reader, $writer, Socket::AF_UNIX(), Socket::SOCK_STREAM(),
+      Socket::PF_UNSPEC()) or return 0;
+   my $pid = fork();
+   if ( !defined $pid ) {
+      close $reader;
+      close $writer;
+      return 0;
+   }
+   if ( $pid == 0 ) {
+      my $rc = 1;
+      eval {
+         close $writer;
+         $SIG{INT}  = 'IGNORE';
+         $SIG{HUP}  = 'IGNORE';
+         $SIG{QUIT} = 'IGNORE';
+         $SIG{PIPE} = 'IGNORE';
+         $SIG{TERM} = 'DEFAULT';
+         $SIG{ALRM} = 'DEFAULT';
+         $SIG{__DIE__}  = 'DEFAULT';
+         $SIG{__WARN__} = 'DEFAULT';
+         open STDIN, '<', '/dev/null';
+         $PROGRAM_NAME = "$self->{tool} (PMM reporter)";
+         $rc = $self->_child_loop($reader) ? 0 : 1;
+      };
+      if ( $EVAL_ERROR ) {
+         warn "PMM: reporter error: $EVAL_ERROR";
+      }
+      POSIX::_exit($rc);
+   }
+   close $reader;
+   $writer->autoflush(1);
+   $self->{writer}    = $writer;
+   $self->{child_pid} = $pid;
+   PTDEBUG && _d('PMM reporter child', $pid);
+   return 1;
+}
+
+sub _child_loop {
+   my ( $self, $reader ) = @_;
+   my $s   = $self->{state};
+   my $hb  = $self->{heartbeat};
+   my $min = $self->_min_interval();
+   $self->_push_live();
+   my $last  = Time::HiRes::time();
+   my $next  = $last + $hb;   # next heartbeat
+   my $dirty = 0;             # a throttled change is waiting to be sent
+   my $buf   = '';
+   while ( !$s->{ended} ) {
+      my $now  = Time::HiRes::time();
+      my $due  = $dirty && $last + $min < $next ? $last + $min : $next;
+      if ( $now >= $due ) {
+         $self->_push_live();
+         $last  = Time::HiRes::time();
+         $next  = $last + $hb;
+         $dirty = 0;
+         next;
+      }
+      my $want_read = '';
+      vec($want_read, fileno($reader), 1) = 1;
+      my $n = select(my $can_read = $want_read, undef, undef, $due - $now);
+      if ( $n < 0 ) {
+         next if $OS_ERROR == POSIX::EINTR();
+         $self->_apply_line($self->_gone_line());
+         last;
+      }
+      next if $n == 0;
+      my $chunk;
+      my $got = sysread($reader, $chunk, 65536);
+      if ( !defined $got ) {
+         next if $OS_ERROR == POSIX::EINTR();
+         $got = 0;
+      }
+      if ( !$got ) {
+         $self->_apply_line($self->_gone_line());
+         last;
+      }
+      $buf .= $chunk;
+      my $change = 0;
+      while ( $buf =~ s/\A([^\n]*)\n// ) {
+         my $c = $self->_apply_line($1);
+         $change = $c if $c && ($change == 0 || $c < $change);
+      }
+      next if !$change || $s->{ended};
+      if ( $change == 1 || Time::HiRes::time() >= $last + $min ) {
+         $self->_push_live();
+         $last  = Time::HiRes::time();
+         $next  = $last + $hb;
+         $dirty = 0;
+      }
+      else {
+         $dirty = 1;
+      }
+   }
+   return $self->_push_final();
+}
+
+sub _wait_child {
+   my ( $self, $secs ) = @_;
+   my $pid = $self->{child_pid};
+   return 1 unless $pid;
+   local $?;
+   my $deadline = Time::HiRes::time() + $secs;
+   while ( 1 ) {
+      my $r = waitpid($pid, POSIX::WNOHANG());
+      if ( $r == $pid || $r == -1 ) {
+         delete $self->{child_pid};
+         return $r == $pid && $? == 0 ? 1 : 0;
+      }
+      return undef if Time::HiRes::time() >= $deadline;
+      Time::HiRes::sleep(0.05);
+   }
+}
+
+sub _reason {
+   my ( $res ) = @_;
+   return 'no response' unless $res;
+   if ( ($res->{status} || 0) == 599 ) {
+      my $msg = $res->{content} || $res->{reason} || 'error';
+      $msg =~ s/\s+at \S+ line \d+.*//s;
+      $msg =~ s/\s+$//;
+      return $msg;
+   }
+   return "HTTP " . ($res->{status} || '?') . ' ' . ($res->{reason} || '');
+}
+
+sub _number {
+   my ( $v ) = @_;
+   return 0 unless defined $v && $v =~ m/^-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/;
+   return $v =~ m/^-?\d+$/ ? $v : sprintf('%.3f', $v);
+}
+
+sub _duration {
+   my ( $secs ) = @_;
+   $secs = 0 unless defined $secs && $secs > 0;
+   $secs = int($secs + 0.5);
+   my $h = int($secs / 3600);
+   my $m = int(($secs % 3600) / 60);
+   my $s = $secs % 60;
+   return $h ? sprintf('%dh%02dm%02ds', $h, $m, $s)
+        : $m ? sprintf('%dm%02ds', $m, $s)
+        :      "${s}s";
+}
+
+sub _os_user {
+   return $ENV{SUDO_USER} if $ENV{SUDO_USER};
+   my $name = eval { scalar getpwuid($REAL_USER_ID) };
+   return $name || $ENV{USER} || $ENV{LOGNAME} || 'unknown';
+}
+
+sub _make_run_id {
+   my ( $time ) = @_;
+   return POSIX::strftime('%Y%m%dT%H%M%SZ', gmtime(int $time)) . "-$PID";
+}
+
+sub _d {
+   my ($package, undef, $line) = caller 0;
+   @_ = map { (my $temp = $_) =~ s/\n/\n# /g; $temp; }
+        map { defined $_ ? $_ : 'undef' }
+        @_;
+   print STDERR "# $package:$line $PID ", join(' ', @_), "\n";
+}
+
+1;
+}
+# ###########################################################################
+# End PMMReporter package
+# ###########################################################################
+
+# ###########################################################################
+# PMMRunReporter package
+# A PMMReporter that also sends what pt-pmm-run measures of the command it
+# runs: CPU time, memory and I/O.  It is part of this tool only.  It adds a
+# message "res" (name=value pairs) to PMMReporter's messages and adds its
+# values to the heartbeat and to the run record.
+# ###########################################################################
+{
+package PMMRunReporter;
+
+use strict;
+use warnings FATAL => 'all';
+use English qw(-no_match_vars);
+use constant PTDEBUG => $ENV{PTDEBUG} || 0;
+
+our @ISA = ('PMMReporter');
+
+# Metric (after pt_run_ or pt_run_live_) and label of each value.
+my %metric = (
+   cpu_user   => [ 'cpu_seconds',   [ mode      => 'user'   ] ],
+   cpu_system => [ 'cpu_seconds',   [ mode      => 'system' ] ],
+   rss        => [ 'rss_bytes'                                ],
+   max_rss    => [ 'max_rss_bytes'                            ],
+   io_read    => [ 'io_bytes',      [ direction => 'read'   ] ],
+   io_write   => [ 'io_bytes',      [ direction => 'write'  ] ],
+);
+my @live_values  = qw(cpu_user cpu_system rss io_read io_write);
+my @final_values = qw(cpu_user cpu_system max_rss io_read io_write);
+
+# Sub: resources
+#   Record the latest values of the command: cpu_user, cpu_system (seconds),
+#   rss, max_rss, io_read, io_write (bytes).  They are sent with the next
+#   heartbeat, and the last ones with the run record.
+sub resources {
+   my ( $self, %values ) = @_;
+   return unless $self->_owner() && !$self->{finished};
+   eval {
+      my @pairs = map  { "$_=$values{$_}" }
+                  grep { $metric{$_} && defined $values{$_}
+                         && $values{$_} =~ m/^\d+(?:\.\d+)?$/ }
+                  sort keys %values;
+      $self->_event('res', @pairs) if @pairs;
+   };
+   PTDEBUG && $EVAL_ERROR && PMMReporter::_d($EVAL_ERROR);
+   return;
+}
+
+sub _apply_line {
+   my ( $self, $line ) = @_;
+   my (undef, $verb, @args) = split(/\t/, $line, -1);
+   if ( $verb && $verb eq 'res' ) {
+      foreach my $pair ( @args ) {
+         my ($name, $value) = split(/=/, $pair, 2);
+         $self->{state}->{res}->{$name} = $value
+            if $name && $metric{$name} && defined $value;
+      }
+      return 0;  # sent with the next heartbeat
+   }
+   return $self->SUPER::_apply_line($line);
+}
+
+sub live_payload {
+   my ( $self ) = @_;
+   my $out = $self->SUPER::live_payload();
+   $out .= _samples('pt_run_live_', $self->labels(), [],
+      $self->{state}->{res}, @live_values);
+   return $out;
+}
+
+sub final_payload {
+   my ( $self ) = @_;
+   my $s   = $self->{state};
+   my $out = $self->SUPER::final_payload();
+   $out .= _samples('pt_run_', $self->labels(),
+      [[ outcome => $s->{outcome} || 'unknown' ]], $s->{res}, @final_values);
+   return $out;
+}
+
+sub _samples {
+   my ( $prefix, $labels, $extra, $values, @names ) = @_;
+   return '' unless $values;
+   my $out = '';
+   foreach my $name ( @names ) {
+      next unless defined $values->{$name};
+      my ($metric, $label) = @{$metric{$name}};
+      $out .= PMMReporter::format_sample($prefix . $metric, $labels,
+         [ @$extra, ($label ? $label : ()) ], $values->{$name});
+   }
+   return $out;
+}
+
+1;
+}
+# ###########################################################################
+# End PMMRunReporter package
+# ###########################################################################
+
+# ###########################################################################
+# This is a combination of modules and programs in one -- a runnable module.
+# http://www.perl.com/pub/a/2006/07/13/lightning-articles.html?page=last
+# Or, look it up in the Camel book on pages 642 and 643 in the 3rd edition.
+#
+# Check at the end of this package for the call to main() which actually runs
+# the program.
+# ###########################################################################
+package pt_pmm_run;
+
+use strict;
+use warnings FATAL => 'all';
+use English qw(-no_match_vars);
+use constant PTDEBUG => $ENV{PTDEBUG} || 0;
+
+use Config;
+use POSIX ();
+use Getopt::Long ();
+use Time::HiRes ();
+
+# Signals sent to pt-pmm-run that it passes on to the command.  INT and
+# QUIT are not passed on: they come from the terminal (Ctrl-C, Ctrl-\),
+# which sends them to the command too.
+my @pass_on   = qw(HUP TERM USR1 USR2);
+my @from_tty  = qw(INT QUIT);
+
+# Signals that stop a run: a command that ends after one of them was
+# interrupted.
+my %stop_signal = map { $_ => 1 } qw(HUP INT QUIT TERM);
+
+# A command killed by one of these was interrupted; by KILL, killed; by
+# any other (SEGV, ABRT, ...), it failed.
+my %interrupt_signal = map { $_ => 1 } qw(HUP INT QUIT TERM PIPE ALRM USR1 USR2);
+
+# Signals that pt-pmm-run sends itself when the command was killed by
+# them, so that its own exit is the same as the command's.  For the
+# others (which would dump core), it exits with status 128 + signal.
+my %raise_again = map { $_ => 1 } qw(HUP INT PIPE ALRM TERM USR1 USR2 KILL);
+
+# Seconds between two looks at the command's CPU, memory and I/O.
+use constant SAMPLE_INTERVAL => 0.5;
+
+my @sig_names = split(' ', $Config{sig_name} || '');
+
+sub main {
+   local @ARGV = @_;
+
+   # ########################################################################
+   # Get configuration information.
+   # ########################################################################
+   my $o = new OptionParser();
+   # Only this tool's own configuration files: percona-toolkit.conf has
+   # options of the other tools, which this tool does not have.
+   my $home = $ENV{HOME} || $ENV{HOMEPATH} || $ENV{USERPROFILE} || '.';
+   $o->{default_files} = [
+      '/etc/percona-toolkit/pt-pmm-run.conf',
+      "$home/.pt-pmm-run.conf",
+   ];
+   $o->get_specs();
+   # Options end at the command: everything after it is the command's.
+   Getopt::Long::Configure('require_order');
+   eval { $o->get_opts() };
+   my $error = $EVAL_ERROR;
+   Getopt::Long::Configure('permute');
+   die $error if $error;
+
+   my @cmd = @ARGV;
+   if ( !@cmd ) {
+      $o->save_error("No command given");
+   }
+   if ( ($o->get('pmm-command') || '') !~ m/^(?:redacted|none)$/ ) {
+      $o->save_error("--pmm-command must be redacted or none");
+   }
+   if ( ($o->get('pmm-heartbeat') || 0) < 1 ) {
+      $o->save_error("--pmm-heartbeat must be 1 or more");
+   }
+   my %ok_code;
+   foreach my $code ( split(m/\s*,\s*/, $o->get('ok-exit-codes')) ) {
+      if ( $code !~ m/^\d+$/ || $code > 255 ) {
+         $o->save_error("--ok-exit-codes: $code is not an exit status");
+      }
+      $ok_code{$code} = 1;
+   }
+   $o->usage_or_errors();
+
+   # ########################################################################
+   # Without --pmm-push, just run the command.
+   # ########################################################################
+   if ( !$o->get('pmm-push') ) {
+      { no warnings; exec { $cmd[0] } @cmd; }
+      warn "pt-pmm-run: cannot run $cmd[0]: $OS_ERROR\n";
+      return $OS_ERROR == POSIX::ENOENT() ? 127 : 126;
+   }
+
+   my $name = $cmd[0];
+   $name =~ s{.*/}{};
+   my $tool = $o->get('pmm-tool');
+   $tool = $name unless defined $tool && length $tool;
+   if ( grep { $_ eq '--pmm-push' } @cmd ) {
+      warn "pt-pmm-run: $name reports this run to PMM itself too "
+         . "(--pmm-push): PMM will show it twice.\n";
+   }
+   # Where PMM messages go: STDERR, or nowhere with --quiet.  A new handle:
+   # STDERR itself, which the command gets, is not touched.
+   my $msg_fh = \*STDERR;
+   if ( $o->get('quiet') && open my $null, '>', '/dev/null' ) {
+      $msg_fh = $null;
+   }
+
+   # ########################################################################
+   # Start the command.
+   # ########################################################################
+   my ($pid, $start, $exec_error, $times0) = start_command(@cmd);
+
+   # Signals: pass some on to the command, note the others.  Blocked by
+   # start_command() until these are installed.
+   my $main_pid = $PID;
+   my %got_signal;
+   foreach my $name ( @pass_on ) {
+      $SIG{$name} = sub {
+         return unless $PID == $main_pid;
+         $got_signal{$name}++;
+         kill $name, $pid;
+      };
+   }
+   foreach my $name ( @from_tty ) {
+      $SIG{$name} = sub {
+         return unless $PID == $main_pid;
+         $got_signal{$name}++;
+      };
+   }
+   $SIG{CHLD} = sub { };  # wakes the loop below when the command ends
+   unblock_signals();
+
+   # ########################################################################
+   # Report the run to PMM.  Started after the command so that it does not
+   # wait for PMM.  This never changes how the command runs.
+   # ########################################################################
+   my $where = target_from_args($name, @cmd[1..$#cmd]) || {};
+   my $path  = find_command($cmd[0]);
+   my $pmm   = new PMMRunReporter(
+      tool       => $tool,
+      version    => scalar(command_version($path, $name)),
+      agent_url  => $o->get('pmm-agent-url'),
+      push_url   => $o->get('pmm-push-url'),
+      service    => $o->get('pmm-target'),
+      target     => $where->{target},
+      db         => $where->{db},
+      table      => $where->{table},
+      command    => ($o->get('pmm-command') eq 'none' ? undef
+                    : redact_command($name, @cmd)),
+      dry_run    => (grep { $_ eq '--dry-run' } @cmd) ? 1 : 0,
+      heartbeat  => $o->get('pmm-heartbeat'),
+      start_time => $start,
+      info       => [
+         [ wrapper        => "pt-pmm-run $Percona::Toolkit::VERSION" ],
+         [ pid            => $pid ],
+         [ interactive    => (-t STDIN ? 'yes' : 'no') ],
+         [ parent_process => scalar(parent_process()) ],
+      ],
+   );
+   {
+      my $old_fh = select($msg_fh);
+      $pmm->start();
+      $pmm->stage($exec_error ? 'start' : 'running');
+      select($old_fh);
+   }
+
+   # ########################################################################
+   # Wait for the command, and look at its CPU, memory and I/O meanwhile.
+   # ########################################################################
+   my $every  = $pmm->{heartbeat} < 5 ? $pmm->{heartbeat} : 5;
+   my $sent   = 0;
+   my %sample;
+   my $status;
+   while ( 1 ) {
+      sample_process($pid, \%sample);
+      my $r = waitpid($pid, POSIX::WNOHANG());
+      if ( $r == $pid ) {
+         $status = $CHILD_ERROR;
+         last;
+      }
+      if ( $r == -1 ) {  # cannot happen: someone else waited for it
+         PTDEBUG && _d('waitpid:', $OS_ERROR);
+         last;
+      }
+      my $now = Time::HiRes::time();
+      if ( %sample && $now - $sent >= $every ) {
+         $pmm->resources(%sample);
+         $sent = $now;
+      }
+      Time::HiRes::sleep(SAMPLE_INTERVAL);
+   }
+   my $end = Time::HiRes::time();
+
+   # CPU time, memory and I/O of the command and of every process it
+   # waited for: exact from getrusage() where it can be called, else CPU
+   # time from times() and the last values read in /proc.
+   my %final = children_usage();
+   if ( !%final ) {
+      my @times1 = times();
+      %final = (
+         cpu_user   => sprintf('%.2f', $times1[2] - $times0->[2]),
+         cpu_system => sprintf('%.2f', $times1[3] - $times0->[3]),
+      );
+      foreach my $name ( qw(max_rss io_read io_write) ) {
+         $final{$name} = $sample{$name} if defined $sample{$name};
+      }
+   }
+   $pmm->resources(%final);
+
+   # ########################################################################
+   # How did it end?
+   # ########################################################################
+   my ($exit_status, $signal, $core) = decode_status($status);
+   my ($outcome, @why);
+   if ( $exec_error ) {
+      $outcome = 'failed';
+      push @why, "cannot run $cmd[0]: $exec_error";
+   }
+   elsif ( $signal ) {
+      $outcome = $signal eq 'KILL'            ? 'killed'
+               : $interrupt_signal{$signal}   ? 'interrupted'
+               :                                'failed';
+      push @why, "signal $signal" . ($core ? ' (core dumped)' : '');
+   }
+   else {
+      my ($stopped_by) = grep { $got_signal{$_} } sort keys %stop_signal;
+      $outcome = $stopped_by               ? 'interrupted'
+               : !$ok_code{$exit_status}   ? 'failed'
+               : $pmm->{dry_run}           ? 'dry-run'
+               :                             'ok';
+      push @why, "signal $stopped_by" if $stopped_by;
+      push @why, "exit status $exit_status" if $exit_status;
+   }
+   {
+      my $old_fh = select($msg_fh);
+      $pmm->finish(
+         exit_status => $exit_status,
+         outcome     => $outcome,
+         reason      => (@why ? join('; ', @why) : undef),
+      );
+      select($old_fh);
+   }
+
+   # ########################################################################
+   # Exit as the command did.
+   # ########################################################################
+   if ( $signal && $raise_again{$signal} ) {
+      $SIG{$signal} = 'DEFAULT' unless $signal eq 'KILL';
+      my $num = signal_number($signal);
+      POSIX::sigprocmask(POSIX::SIG_UNBLOCK(), POSIX::SigSet->new($num));
+      kill $signal, $PID;
+   }
+   return $exit_status;
+}
+
+# ############################################################################
+# Subroutines
+# ############################################################################
+
+# Start the command in a child process, with the signals of @pass_on and
+# @from_tty blocked in this process until main() handles them.  Returns its
+# PID, the start time, the error if it could not be run, and times().
+my $blocked;
+sub start_command {
+   my ( @cmd ) = @_;
+   $blocked = POSIX::SigSet->new(
+      grep { defined } map { signal_number($_) } @pass_on, @from_tty);
+   my $old = POSIX::SigSet->new();
+   POSIX::sigprocmask(POSIX::SIG_BLOCK(), $blocked, $old);
+
+   # A close-on-exec pipe: if exec works, the parent reads EOF; if not,
+   # it reads errno.
+   pipe(my $err_r, my $err_w) or die "Cannot create a pipe: $OS_ERROR\n";
+   STDOUT->flush();
+   STDERR->flush();
+   my @times0 = times();
+   my $start  = Time::HiRes::time();
+   my $pid    = fork();
+   die "Cannot fork: $OS_ERROR\n" unless defined $pid;
+   if ( $pid == 0 ) {
+      close $err_r;
+      POSIX::sigprocmask(POSIX::SIG_SETMASK(), $old);
+      { no warnings; exec { $cmd[0] } @cmd; }
+      my $errno = $OS_ERROR + 0;
+      syswrite($err_w, "$errno");
+      POSIX::_exit($errno == POSIX::ENOENT() ? 127 : 126);
+   }
+   close $err_w;
+   my $exec_error;
+   my $got = sysread($err_r, my $errno, 16);
+   if ( $got ) {
+      local $OS_ERROR = $errno + 0;
+      $exec_error = "$OS_ERROR";
+      warn "pt-pmm-run: cannot run $cmd[0]: $exec_error\n";
+   }
+   close $err_r;
+   return ($pid, $start, $exec_error, \@times0);
+}
+
+sub unblock_signals {
+   POSIX::sigprocmask(POSIX::SIG_UNBLOCK(), $blocked) if $blocked;
+   return;
+}
+
+# Exit status, signal name and core dump flag from a wait status.
+sub decode_status {
+   my ( $status ) = @_;
+   return (255, undef, 0) unless defined $status;
+   if ( POSIX::WIFSIGNALED($status) ) {
+      my $num = POSIX::WTERMSIG($status);
+      return (128 + $num, $sig_names[$num] || $num, $status & 128 ? 1 : 0);
+   }
+   return (POSIX::WEXITSTATUS($status), undef, 0);
+}
+
+sub signal_number {
+   my ( $name ) = @_;
+   for my $i ( 0..$#sig_names ) {
+      return $i if $sig_names[$i] eq $name;
+   }
+   return;
+}
+
+# Sub: sample_process
+#   Look at the CPU time, memory and I/O of a process in /proc (Linux).
+#   Does nothing where there is no /proc, and keeps the last values it
+#   read when it cannot read them any more (when the process has exited).
+#
+# Parameters:
+#   $pid    - Process ID
+#   $sample - Hashref updated with cpu_user and cpu_system (seconds), rss,
+#             max_rss, io_read and io_write (bytes)
+# Sub: children_usage
+#   getrusage(RUSAGE_CHILDREN): CPU time, most memory and I/O of the
+#   processes this one has waited for, here the command and the processes
+#   it waited for.  Perl has no getrusage(), so it is called through
+#   syscall(), on 64-bit Linux on x86_64 and aarch64 only.  The PMM
+#   reporter's child process is not counted: it is waited for later.
+#
+# Returns:
+#   Hash with cpu_user, cpu_system (seconds), max_rss, io_read and io_write
+#   (bytes), or an empty list where it cannot be called
+my %getrusage_nr = ( x86_64 => 98, aarch64 => 165 );
+sub children_usage {
+   return unless $OSNAME eq 'linux' && ($Config{longsize} || 0) == 8;
+   my ($arch) = ($Config{archname} || '') =~ m/^([^-]+)/;
+   my $nr = $arch && $getrusage_nr{$arch} or return;
+   my $buf = "\0" x 256;   # struct rusage is 144 bytes
+   my $rc  = eval { syscall($nr, -1, $buf) };  # -1 is RUSAGE_CHILDREN
+   return unless defined $rc && $rc == 0;
+   # ru_utime, ru_stime (seconds and microseconds), then ru_maxrss (KiB),
+   # ru_ixrss, ru_idrss, ru_isrss, ru_minflt, ru_majflt, ru_nswap,
+   # ru_inblock, ru_oublock (512-byte blocks), ...
+   my @f = unpack('q18', $buf);
+   return (
+      cpu_user   => sprintf('%.2f', $f[0] + $f[1] / 1_000_000),
+      cpu_system => sprintf('%.2f', $f[2] + $f[3] / 1_000_000),
+      max_rss    => $f[4]  * 1024,
+      io_read    => $f[11] * 512,
+      io_write   => $f[12] * 512,
+   );
+}
+
+my $clock_ticks;
+sub sample_process {
+   my ( $pid, $sample ) = @_;
+   return unless -e "/proc/$pid/stat";
+   $clock_ticks ||= eval { POSIX::sysconf(POSIX::_SC_CLK_TCK()) } || 100;
+   if ( open my $fh, '<', "/proc/$pid/stat" ) {
+      my $line = <$fh>;
+      close $fh;
+      # The command name is in parentheses and may contain anything.
+      if ( $line && $line =~ m/\)\s+(.*)\z/s ) {
+         my @f = split(' ', $1);  # $f[0] is field 3 of proc(5)
+         # utime + cutime, stime + cstime: its own and its children's
+         if ( defined $f[14] ) {
+            $sample->{cpu_user}   = sprintf('%.2f',
+               ($f[11] + $f[13]) / $clock_ticks);
+            $sample->{cpu_system} = sprintf('%.2f',
+               ($f[12] + $f[14]) / $clock_ticks);
+         }
+      }
+   }
+   if ( open my $fh, '<', "/proc/$pid/status" ) {
+      while ( my $line = <$fh> ) {
+         if ( $line =~ m/^VmRSS:\s+(\d+)\s+kB/ ) {
+            $sample->{rss} = $1 * 1024;
+         }
+         elsif ( $line =~ m/^VmHWM:\s+(\d+)\s+kB/ ) {
+            my $hwm = $1 * 1024;
+            $sample->{max_rss} = $hwm
+               if !defined $sample->{max_rss} || $hwm > $sample->{max_rss};
+         }
+      }
+      close $fh;
+   }
+   if ( open my $fh, '<', "/proc/$pid/io" ) {
+      while ( my $line = <$fh> ) {
+         $sample->{io_read}  = $1 if $line =~ m/^read_bytes:\s+(\d+)/;
+         $sample->{io_write} = $1 if $line =~ m/^write_bytes:\s+(\d+)/;
+      }
+      close $fh;
+   }
+   return;
+}
+
+# Sub: dsn_from_args
+#   Guess the MySQL server, database and table that a Percona Toolkit
+#   command works on from its arguments: --source, the first DSN argument
+#   (h=host,P=port,D=db,t=table), and --host, --port, --socket, --database,
+#   --defaults-file (or -h, -P, -S, -D, -F) for what the DSN does not give.
+#   A --databases or --tables filter that names one database or table gives
+#   the database or table too.
+#
+# Returns:
+#   DSN hashref (keys h, P, S, D, t, F), or undef if the arguments name no
+#   server, database or table
+my %long_key  = ( host => 'h', port => 'P', socket => 'S', database => 'D',
+                  'defaults-file' => 'F' );
+my %short_key = map { $_ => $_ } qw(h P S D F);
+# Options whose value may look like a DSN but is not one.
+my %not_dsn   = map { $_ => 1 } qw(where alter set-vars filter query
+                  execute-command match-info ignore-info match-user
+                  databases tables password);
+sub dsn_from_args {
+   my ( @args ) = @_;
+   my (%opt, $source, $first);
+   my $i = 0;
+   while ( $i < @args ) {
+      my $arg = $args[$i++];
+      last if $arg eq '--';
+      if ( $arg =~ m/^--([\w-]+)(?:=(.*))?\z/s ) {
+         my ($name, $value) = ($1, $2);
+         if ( $long_key{$name} || $name eq 'source' || $not_dsn{$name} ) {
+            $value = $args[$i++] if !defined $value;
+         }
+         next unless defined $value;
+         if ( $long_key{$name} ) {
+            $opt{ $long_key{$name} } = $value;
+         }
+         elsif ( $name eq 'databases' ) {
+            $opt{dbs} = $value if $value =~ m/^[^,\s]+$/;
+         }
+         elsif ( $name eq 'tables' ) {
+            if ( $value =~ m/^(?:([^.,\s]+)\.)?([^.,\s]+)$/ ) {
+               $opt{tbl_db} = $1;
+               $opt{t}      = $2;
+            }
+         }
+         elsif ( $name eq 'source' ) {
+            $source = parse_dsn($value);
+         }
+         elsif ( !$not_dsn{$name} ) {
+            $first ||= parse_dsn($value);
+         }
+         next;
+      }
+      if ( $arg =~ m/^-([hPSDFp])(.*)\z/s ) {
+         my ($key, $value) = ($1, $2);
+         $value = $args[$i++] if !length $value;
+         $opt{ $short_key{$key} } = $value if $short_key{$key};
+         next;
+      }
+      next if $arg =~ m/^-/;
+      $first ||= parse_dsn($arg);
+   }
+   $opt{D} = $opt{tbl_db} || $opt{dbs} if !defined $opt{D};
+   my $dsn = $source || $first;
+   return unless $dsn || grep { defined $opt{$_} } qw(h P S F D t);
+   $dsn ||= {};
+   foreach my $key ( qw(h P S D F t) ) {
+      $dsn->{$key} = $opt{$key} if !defined $dsn->{$key} && defined $opt{$key};
+   }
+   return $dsn;
+}
+
+# A DSN (h=host,P=3306,D=db,t=table), or undef if the string is not one:
+# one-letter keys (tools add their own, like s or i), and at least one
+# that names a server, database or table.
+sub parse_dsn {
+   my ( $string ) = @_;
+   return unless defined $string && $string =~ m/=/;
+   my %dsn;
+   foreach my $part ( split(/,/, $string) ) {
+      my ($key, $value) = $part =~ m/^([A-Za-z])=(.*)\z/s or return;
+      $dsn{$key} = $value;
+   }
+   return unless grep { defined $dsn{$_} } qw(h P S D t F);
+   return \%dsn;
+}
+
+# Command families: how the command names its server, and the server's
+# default port.  Short options count only for a known family: other
+# commands use them for other things (df -h, sort -S).
+my @family = (
+   {  name  => 'postgresql',
+      match => qr/^(?:psql|pg_\w+|pgbench|vacuumdb|reindexdb|clusterdb|createdb|dropdb|pt-pg-\w+)$/,
+      short => { h => 'h', p => 'P', d => 'D' },
+      port  => 5432,
+   },
+   {  name  => 'mongodb',
+      match => qr/^(?:mongo\w*|pt-mongodb-\w+)$/,
+      short => { h => 'h', d => 'D' },
+      port  => 27017,
+   },
+   {  name  => 'mysql',
+      match => qr/^(?:pt-|mysql|mariadb|mydumper$|myloader$|xtrabackup$|mariabackup$)/,
+      short => { %short_key },
+      port  => 3306,
+   },
+);
+
+# Sub: command_family
+#   The family of a command name (mysql, postgresql, mongodb), or undef.
+sub command_family {
+   my ( $name ) = @_;
+   return unless defined $name;
+   foreach my $family ( @family ) {
+      return $family if $name =~ $family->{match};
+   }
+   return;
+}
+
+# Sub: target_from_args
+#   Guess the server, database and table that a command works on from its
+#   name and arguments.  MySQL commands (Percona Toolkit tools, mysql*,
+#   mydumper, xtrabackup...) as <dsn_from_args()>; PostgreSQL and MongoDB
+#   commands from their own short options too; any command from --host,
+#   --port, --socket, --database, --dbname, --db and a database URI
+#   (mysql://, postgresql://, mongodb://...).
+#
+# Returns:
+#   Hashref with target (host:port), db and table, or undef
+my %generic_long = ( host => 'h', port => 'P', socket => 'S',
+                     database => 'D', dbname => 'D', db => 'D' );
+my %uri_port = ( mysql => 3306, mariadb => 3306, mysqlx => 33060,
+                 postgres => 5432, postgresql => 5432,
+                 mongodb => 27017, 'mongodb+srv' => 0 );
+sub target_from_args {
+   my ( $name, @args ) = @_;
+   my $family   = command_family($name);
+   my $is_mysql = $family && $family->{name} eq 'mysql';
+   my $dsn      = $is_mysql ? dsn_from_args(@args)
+                :             opts_from_args($family, @args);
+   my $uri = uri_from_args(@args);
+   my $no_port;   # mongodb+srv://: the port comes from DNS
+   if ( $uri ) {
+      $dsn ||= {};
+      if ( !defined $dsn->{h} && defined $uri->{h} ) {
+         $dsn->{h} = $uri->{h};
+         if ( !defined $dsn->{P} ) {
+            $dsn->{P} = $uri->{P} || $uri->{default_port} || undef;
+            $no_port  = !defined $dsn->{P};
+         }
+      }
+      $dsn->{D} = $uri->{D} if !defined $dsn->{D};
+   }
+   return unless $dsn && grep { defined $dsn->{$_} } qw(h P S D t F);
+   my $target;
+   if ( $is_mysql ) {
+      $target = PMMReporter::dsn_target($dsn);
+   }
+   else {
+      my $host = $dsn->{h};
+      $host = 'localhost' if !$host && $family;
+      if ( $host && $host ne 'localhost' ) {
+         my $port = $dsn->{P}
+                 || ($family && !$no_port ? $family->{port} : undef);
+         $target = $port ? "$host:$port" : $host;
+      }
+      elsif ( $host ) {
+         $target = $dsn->{P} ? "localhost:$dsn->{P}" : 'localhost';
+      }
+   }
+   return { target => $target, db => $dsn->{D}, table => $dsn->{t} };
+}
+
+# Server and database options of a command that is not a MySQL one:
+# the long options of %generic_long, and the family's short options.
+# A host may be host:port, or a MongoDB list like rs0/h1:27017,h2:27017.
+sub opts_from_args {
+   my ( $family, @args ) = @_;
+   my $short = $family ? $family->{short} : {};
+   my %dsn;
+   my $i = 0;
+   while ( $i < @args ) {
+      my $arg = $args[$i++];
+      last if $arg eq '--';
+      my ($key, $value);
+      if ( $arg =~ m/^--([\w-]+)(?:=(.*))?\z/s ) {
+         $key   = $generic_long{$1} or next;
+         $value = $2;
+      }
+      elsif ( $arg =~ m/^-([A-Za-z])(.*)\z/s && $short->{$1} ) {
+         $key   = $short->{$1};
+         $value = length $2 ? $2 : undef;
+      }
+      else {
+         next;
+      }
+      $value = $args[$i++] if !defined $value;
+      $dsn{$key} = $value if defined $value && !defined $dsn{$key};
+   }
+   if ( defined $dsn{h} ) {
+      my $host = $dsn{h};
+      $host =~ s{^[^/]*/}{};   # replica set name
+      $host =~ s{,.*}{}s;      # the first of several hosts
+      if ( $host =~ m/^([^:\[\]]+):(\d+)$/ ) {
+         $host = $1;
+         $dsn{P} = $2 if !defined $dsn{P};
+      }
+      $dsn{h} = $host;
+   }
+   return unless grep { defined $dsn{$_} } qw(h P S D);
+   return \%dsn;
+}
+
+# The first database URI in the arguments (also inside an option's value):
+# hashref with h, P, D and the scheme's default_port, or undef.
+sub uri_from_args {
+   foreach my $arg ( @_ ) {
+      next unless defined $arg;
+      while ( $arg =~ m{([A-Za-z][\w+.-]*)://(?:[^@/\s]*@)?([^/:?,\s]+)(?::(\d+))?[^/?\s]*(?:/([^?#\s]*))?}g ) {
+         my ($scheme, $host, $port, $db) = (lc $1, $2, $3, $4);
+         next unless exists $uri_port{$scheme};
+         return {
+            h            => $host,
+            P            => $port,
+            D            => (defined $db && length $db ? $db : undef),
+            default_port => $uri_port{$scheme},
+         };
+      }
+   }
+   return;
+}
+
+# Sub: redact_command
+#   The command line to send to PMM, with secrets replaced by ***.
+#   Hides more than PMMReporter::redact_command, because the command can
+#   be anything:
+#   - the value of an option or variable named like a secret: --password,
+#     -p (not a PostgreSQL command's port), --token, --api-key, --secret*,
+#     *_PASSWORD=, MYSQL_PWD=, AWS_SECRET_ACCESS_KEY= ...
+#   - the password of user:password after -u, --user, --username
+#   - the password in a URI (scheme://user:password@host), a token as the
+#     user of an http(s) URL, and secret query parameters (?password=)
+#   - p= in DSNs, and HTTP Authorization, Cookie and API key headers
+#   - the same inside an argument that holds a whole command line
+#     (bash -c "mysql -psecret ...")
+#   A MySQL client's -p and --password without a value ask for the
+#   password, so the next argument is not hidden.
+sub redact_command {
+   my ( $name, @cmd ) = @_;
+   return join(' ', $cmd[0],
+      map { PMMReporter::_shell_quote($_) } redact_args($name, @cmd[1..$#cmd]));
+}
+
+sub redact_args {
+   my ( $name, @args ) = @_;
+   $name = '' unless defined $name;
+   my $family     = command_family($name);
+   my $fname      = $family ? $family->{name} : '';
+   my $prompts    = $name =~ m/^(?:mysql|mariadb)/;   # -p asks, takes no value
+   my $p_password = $fname ne 'postgresql';           # psql -p is the port
+   my (@out, $hide_next, $user_next);
+   foreach my $arg ( @args ) {
+      my $v = defined $arg ? $arg : '';
+      if ( $hide_next ) {
+         push @out, '***';
+         $hide_next = 0;
+         next;
+      }
+      if ( $user_next ) {
+         push @out, _redact_user($v);
+         $user_next = 0;
+         next;
+      }
+      if ( $v =~ m/^(--?)([A-Za-z][\w.-]*)=(.*)\z/s ) {
+         my ($dash, $opt, $val) = ($1, $2, $3);
+         push @out, "$dash$opt="
+            . ( _secret_name($opt) ? '***'
+              : _user_option($opt) ? _redact_user($val)
+              :                      _redact_value($val) );
+         next;
+      }
+      if ( $v =~ m/^--([A-Za-z][\w.-]*)\z/ ) {
+         my $opt = $1;
+         if ( _secret_name($opt) && !($prompts && $opt eq 'password') ) {
+            $hide_next = 1;
+         }
+         elsif ( _user_option($opt) ) {
+            $user_next = 1;
+         }
+         push @out, $v;
+         next;
+      }
+      if ( $p_password && $v =~ m/^-p./s ) {
+         push @out, '-p***';
+         next;
+      }
+      if ( $p_password && $v eq '-p' ) {
+         $hide_next = 1 unless $prompts;
+         push @out, $v;
+         next;
+      }
+      if ( $v =~ m/^-u(.+)\z/s ) {
+         push @out, '-u' . _redact_user($1);
+         next;
+      }
+      if ( $v eq '-u' || $v eq '-U' ) {
+         $user_next = 1;
+         push @out, $v;
+         next;
+      }
+      if ( $v =~ m/^([A-Za-z_][\w.]*)=\S*\z/ && length $1 > 1 && _secret_name($1) ) {
+         push @out, "$1=***";
+         next;
+      }
+      push @out, _redact_value($v);
+   }
+   return @out;
+}
+
+# Whether an option or variable name names a secret.
+sub _secret_name {
+   my ( $name ) = @_;
+   my $n = lc $name;
+   return 0 if $n =~ m/^(?:no|skip|ask|disable|without)[-_]/;
+   return 1 if $n =~ m/password|passwd|passphrase|secret|token|credential|apikey|(?:api|access|private|auth|encryption|master)[-_]?key/;
+   return 1 if grep { m/^(?:pass|pwd|pw)$/ } split(m/[-_.]+/, $n);
+   return 0;
+}
+
+sub _user_option {
+   my ( $name ) = @_;
+   return $name =~ m/^(?:[\w-]*-)?(?:user|username)$/i;
+}
+
+# user:password -> user:***
+sub _redact_user {
+   my ( $v ) = @_;
+   $v =~ s/^([^:]*):.*\z/$1:***/s;
+   return $v;
+}
+
+sub _redact_value {
+   my ( $v ) = @_;
+   # An HTTP header with a secret: all of its value.
+   if ( $v =~ s{^(\s*(?:proxy-)?authorization|\s*x-api-key|\s*x-auth-token|\s*cookie)(\s*:).*\z}{$1$2 ***}is ) {
+      return $v;
+   }
+   # A whole command line in one argument: redact its headers (up to the
+   # quote that ends them), then its words.
+   if ( $v =~ m/\s/ && $v =~ m/\S/ ) {
+      $v =~ s{\b((?:proxy-)?authorization|x-api-key|x-auth-token|cookie)(\s*:)[^"'\n]*}{$1$2 ***}gi;
+      my @parts = split(m/(\s+)/, $v);
+      my @words = redact_args('', grep { m/\S/ } @parts);
+      return join('', map { m/\S/ ? shift @words : $_ } @parts);
+   }
+   $v = PMMReporter::_redact_dsn($v);
+   $v =~ s{\b((?:https?|git|ftp)://)[^:/@\s]+@}{$1***@}gi;
+   $v =~ s{(://[^:/@\s]*):[^@/\s]*@}{$1:***@}g;
+   $v =~ s{([?&;]([\w.-]+)=)([^&;#\s]*)}{_secret_name($2) ? "$1***" : "$1$3"}ge;
+   return $v;
+}
+
+# The file that runs for a command name, from PATH.
+sub find_command {
+   my ( $name ) = @_;
+   return $name if $name =~ m{/};
+   foreach my $dir ( split(/:/, $ENV{PATH} || '') ) {
+      my $file = ($dir eq '' ? '.' : $dir) . "/$name";
+      return $file if -f $file && -x _;
+   }
+   return;
+}
+
+# The version of a Percona Toolkit tool: the line "TOOL x.y.z" in the
+# VERSION section of its documentation.  Undef for other commands.
+sub command_version {
+   my ( $file, $tool ) = @_;
+   return unless $file && -f $file && -T _ && -s _ < 64 * 1024 * 1024;
+   open my $fh, '<', $file or return;
+   my $version;
+   while ( my $line = <$fh> ) {
+      $version = $1 if $line =~ m/^\Q$tool\E (\d+\.\d+[\w.-]*)\s*$/;
+   }
+   close $fh;
+   return $version;
+}
+
+# The name of the process that started this one, e.g. cron or bash
+# (Linux only).
+sub parent_process {
+   my $ppid = getppid();
+   open my $fh, '<', "/proc/$ppid/comm" or return;
+   my $name = <$fh>;
+   close $fh;
+   chomp $name if defined $name;
+   return $name;
+}
+
+sub _d {
+   my ($package, undef, $line) = caller 0;
+   @_ = map { (my $temp = $_) =~ s/\n/\n# /g; $temp; }
+        map { defined $_ ? $_ : 'undef' }
+        @_;
+   print STDERR "# $package:$line $PID ", join(' ', @_), "\n";
+}
+
+# ############################################################################
+# Run the program.
+# ############################################################################
+if ( !caller ) { exit main(@ARGV); }
+
+1; # Because this is a module as well as a script.
+
+# ############################################################################
+# Documentation
+# ############################################################################
+=pod
+
+=head1 NAME
+
+pt-pmm-run - Run a command and report the run to PMM.
+
+=head1 SYNOPSIS
+
+Usage: pt-pmm-run [OPTIONS] [--] COMMAND [ARGUMENTS]
+
+The options of pt-pmm-run come before the command; everything from the
+command on is the command's.  Put -- before a command whose name starts
+with a dash.
+
+pt-pmm-run runs any COMMAND unchanged, and reports the run to PMM (Percona
+Monitoring and Management): the command line, when it started and ended,
+how long it ran, its exit status and how it ended, and the CPU time, memory
+and I/O it used.  COMMAND can be a Percona Toolkit tool, a database client
+or backup program such as mysqldump, psql, mongodump or xtrabackup, a
+script, or any other program.
+
+Report a pt-query-digest run:
+
+  pt-pmm-run pt-query-digest /var/log/mysql/slow.log
+
+From cron, with the PMM service name of the server:
+
+  0 2 * * * pt-pmm-run --quiet --pmm-target db1-mysql -- pt-archiver --source h=db1,D=app,t=log --purge --where "ts < NOW() - INTERVAL 30 DAY"
+
+A nightly dump, and a backup script under a name of its own:
+
+  pt-pmm-run --quiet -- mysqldump --defaults-file=/etc/backup.cnf --host db1 --single-transaction app > /backup/app.sql
+  pt-pmm-run --quiet --pmm-tool nightly-backup -- bash -c '/opt/backup/run.sh && /opt/backup/upload.sh'
+
+=head1 RISKS
+
+Percona Toolkit is mature, proven in the real world, and well tested,
+but all database tools can pose a risk to the system and the database
+server.  Before using this tool, please:
+
+=over
+
+=item * Read the tool's documentation
+
+=item * Review the tool's known L<"BUGS">
+
+=item * Test the tool on a non-production server
+
+=item * Backup your production server and verify the backups
+
+=back
+
+=head1 DESCRIPTION
+
+pt-pmm-run reports any command to PMM without changing it.  It starts the
+command as a child process with the same arguments, standard input, output
+and error, environment and process group, waits for it, and exits with the
+command's exit status (or is killed by the same signal).  It reads nothing
+the command writes.
+
+The run is sent as metrics to the PMM client on the host, which forwards
+them to the PMM server.  No PMM credentials are needed, and any user can
+run it.  If the PMM client is not found or cannot be reached, pt-pmm-run
+says so and runs the command anyway: a PMM problem never changes how the
+command runs.
+
+It reports what it can see from outside the command, not what the command
+does inside (its stages, or the rows or tables it has done).  If the
+command reports its run to PMM itself (an option like C<--pmm-push>), do
+not use both for the same run, or PMM shows it twice.
+
+=head2 Before you start
+
+The host needs a PMM client that is registered with a PMM server and
+connected, with its vmagent running.  C<pmm-admin status> (which may need
+root) shows both.  Or try a short command, as any user:
+
+  $ pt-pmm-run -- sleep 2
+  PMM: reporting run 20261214T052814Z-1720635 to PMM through the PMM client on this host (node db1).
+  PMM: run 20261214T052814Z-1720635 recorded in PMM: ok, 2s.
+
+The run then shows in PMM (see L<"Seeing runs in PMM">).  If the PMM client
+is missing or not running, the first line is a warning that says why, and
+the command runs anyway (see L<"OUTPUT">).
+
+=head2 What is reported
+
+While the command runs, every L<"--pmm-heartbeat"> seconds:
+
+  pt_run_active                    1 while running, label stage="running"
+  pt_run_live_start_time_seconds   when the run started
+  pt_run_live_cpu_seconds          CPU time so far, label mode: user, system
+  pt_run_live_rss_bytes            memory in use (resident set)
+  pt_run_live_io_bytes             bytes read and written to storage,
+                                   label direction: read, write
+
+When it ends, the run record, with label C<outcome>:
+
+  pt_run_start_time_seconds  pt_run_end_time_seconds  pt_run_duration_seconds
+  pt_run_exit_status         pt_run_stage_seconds
+  pt_run_cpu_seconds         CPU time, label mode: user, system
+  pt_run_max_rss_bytes       most memory used
+  pt_run_io_bytes            bytes read and written, label direction
+  pt_run_info                labels version, dry_run, reason, command,
+                             wrapper, pid, interactive, parent_process
+
+The outcome is:
+
+=over
+
+=item ok
+
+The command exited with a status in L<"--ok-exit-codes">.
+
+=item dry-run
+
+As C<ok>, and the command has the option C<--dry-run>.
+
+=item failed
+
+The command exited with another status, could not be run, or was killed by
+a signal like SEGV or ABRT.
+
+=item interrupted
+
+The command was stopped by a signal: HUP, INT, QUIT, TERM (sent to it or to
+pt-pmm-run), PIPE, ALRM, USR1 or USR2.
+
+=item killed
+
+The command was killed with SIGKILL (for example by the kernel when out of
+memory), or pt-pmm-run itself was: then the command may still run.
+
+=back
+
+Label C<reason> says more: C<exit status N>, C<signal NAME> (with
+C<(core dumped)> if it did), or C<cannot run COMMAND: ERROR>.
+
+Every metric has the labels C<tool> (the command name, for example
+C<pt-query-digest> or C<mysqldump>, or the name given with L<"--pmm-tool">),
+C<run_id>, C<node_name> (the PMM node where it runs),
+C<user> (the operating system user, or C<SUDO_USER>), C<service_name> (only
+with L<"--pmm-target">), and C<target>, C<db> and C<table> if the command's
+arguments name them (see L<"TARGET">).  Labels of C<pt_run_info>: C<version>
+is the tool's version (from its documentation; Percona Toolkit tools only),
+C<command> the command line with secrets replaced by C<***> (see
+L<"--pmm-command">), C<wrapper>
+the version of pt-pmm-run, C<pid> the command's process ID, C<interactive>
+C<yes> if it was run from a terminal, and C<parent_process> the program that
+started pt-pmm-run, for example C<cron> (Linux only).
+
+In the run record, CPU time, memory and I/O count the command and every
+process it started and waited for; memory is the most that one of them used.
+On 64-bit Linux (x86_64 and aarch64) they are exact (from getrusage); on
+other systems only CPU time is sent.  While the command runs, they are read
+from F</proc> for the command's own process (Linux only).  I/O is what was
+read from and written to storage, not to the page cache.
+
+=head2 TARGET
+
+pt-pmm-run finds the server (label C<target>, as host:port), database and
+table in the command's arguments.  What it looks for depends on the
+command:
+
+=over
+
+=item MySQL commands
+
+Percona Toolkit tools, C<mysql*> and C<mariadb*> programs, mydumper,
+myloader, xtrabackup and mariabackup.  The DSN of C<--source>, else the
+first DSN argument (like C<h=db1,P=3306,D=app,t=log>), and C<--host>,
+C<--port>, C<--socket>, C<--database>, C<--defaults-file> (or C<-h>, C<-P>,
+C<-S>, C<-D>, C<-F>) for what the DSN does not give.  A C<--databases> or
+C<--tables> filter that names one database or table gives the database or
+table.  The default port is 3306.
+
+=item PostgreSQL commands
+
+C<psql>, C<pg_*> programs (pg_dump, pg_restore, pg_basebackup...),
+pgbench, vacuumdb and the other PostgreSQL client programs, and
+C<pt-pg-*> tools: C<--host>, C<--port>, C<--dbname> (or C<-h>, C<-p>,
+C<-d>).  The default port is 5432.  A database name given without an option
+(C<psql app>) is not found.
+
+=item MongoDB commands
+
+C<mongo*> programs (mongosh, mongodump, mongorestore...) and
+C<pt-mongodb-*> tools: C<--host> (also C<host:port> or
+C<rs0/host1:port,host2:port>: the first host), C<--port>, C<--db> (or
+C<-h>, C<-d>).  The default port is 27017.
+
+=item Any other command
+
+C<--host>, C<--port>, C<--socket>, C<--database>, C<--dbname> and C<--db>,
+without a default port.  Short options are not used: other programs use
+them for other things (C<df -h>).
+
+=back
+
+For every command, a database URI in the arguments (C<mysql://>,
+C<mysqlx://>, C<mariadb://>, C<postgresql://>, C<postgres://>,
+C<mongodb://>, C<mongodb+srv://>) gives the host, port and database that
+the options do not.  pt-pmm-run does not read the command's configuration
+files, except the client section of a MySQL C<--defaults-file> for the host
+and port.  Use L<"--pmm-target"> to name the server's PMM service.
+
+=head2 Any command
+
+pt-pmm-run sees only what is visible from outside the command, so:
+
+=over
+
+=item *
+
+Label C<tool> is the first word of the command.  Run pt-pmm-run inside
+C<sudo>, C<env>, C<nice> or C<timeout> (C<sudo pt-pmm-run -- mysqldump ...>),
+not the other way round, or name the run with L<"--pmm-tool">.  Pipes,
+redirections inside the command and shell functions need a shell:
+C<pt-pmm-run --pmm-tool NAME -- bash -c '...'>.
+
+=item *
+
+A command that goes to the background (C<--daemonize>, or that forks and
+exits) is recorded as a short run that ended when its first process
+exited.  Run such programs in the foreground under pt-pmm-run.
+
+=item *
+
+An exit status other than 0 is a failure unless it is in
+L<"--ok-exit-codes">.  Some programs use other statuses for success: grep
+exits 1 when nothing matched, and pt-table-checksum and pt-table-sync exit
+with a non-zero status when they find differences.
+
+=item *
+
+The command line is sent to PMM, where everyone who can see the dashboards
+can read it.  Common forms of passwords and tokens are hidden (see
+L<"--pmm-command">), but not every program's: keep secrets in option files
+or environment variables, or use C<--pmm-command none>.
+
+=back
+
+=head2 Seeing runs in PMM
+
+The "Command runs" dashboard shows the runs: counts by outcome, the runs
+in progress with their CPU time, memory and I/O, what the running tools
+have counted so far, every run with its outcome and duration, and a
+timeline.  Filter it by tool, node and target.  The dashboard is in the
+Percona Toolkit source, F<config/pmm/command-runs-dashboard.json>
+(L<https://github.com/percona/percona-toolkit/blob/3.x/config/pmm/command-runs-dashboard.json>).
+To add it to PMM 3, open Dashboards, New, Import, and upload the file.
+
+The metrics can also be queried in PMM's Explore, or used in alert rules.
+The run record is sent once, when the run ends, so look for it over a time
+range with C<last_over_time>:
+
+  # Runs in the last day, by tool and outcome
+  count by (tool, outcome) (last_over_time(pt_run_duration_seconds[1d]))
+
+  # Failed or killed mysqldump runs in the last 7 days
+  last_over_time(pt_run_duration_seconds{tool="mysqldump",outcome=~"failed|killed"}[7d])
+
+  # Runs in progress
+  last_over_time(pt_run_active[1m]) == 1
+
+  # Seconds since the last ok run of the nightly backup
+  time() - max(last_over_time(pt_run_end_time_seconds{tool="nightly-backup",outcome="ok"}[2d]))
+
+The last query can be used in an alert that fires when a scheduled job has
+not worked for too long.
+
+=head2 Who can report runs
+
+The PMM client accepts metrics from any user on its host without a
+password, so pt-pmm-run needs no PMM credentials.  It also means PMM
+cannot tell which user sent a run: label C<user> is what pt-pmm-run says,
+and a user on the host could send runs that did not happen.  Use the runs
+to see what was run where, not as an audit log.
+
+=head2 Signals
+
+HUP, TERM, USR1 and USR2 sent to pt-pmm-run are passed on to the command.
+INT and QUIT are not: they come from the terminal, which sends them to the
+command too.  To stop a command run by pt-pmm-run, send TERM to pt-pmm-run.
+A signal sent to the whole process group (for example by systemd with
+C<KillMode=control-group>) reaches the command twice; use
+C<KillMode=mixed>.
+
+=head1 OUTPUT
+
+pt-pmm-run prints nothing to STDOUT: the command's output is unchanged.
+It prints these messages to STDERR, the first when the run starts and the
+second when the run record is in PMM:
+
+  PMM: reporting run RUN_ID to PMM through the PMM client on this host (node NODE).
+  PMM: run RUN_ID recorded in PMM: OUTCOME, DURATION.
+
+RUN_ID is the start time in UTC and the process ID of pt-pmm-run.  Use
+L<"--quiet"> to not print these two.  Warnings are always printed, for
+example:
+
+  PMM: no PMM client found on this host (cannot reach pmm-agent at http://127.0.0.1:7777: ...). This run will not be reported to PMM.
+  PMM: the vmagent of the PMM client on this host is not running (status ...). This run will not be reported to PMM.
+  PMM: cannot record the end of run RUN_ID in PMM: ...
+
+The command runs in all these cases.
+
+=head1 EXIT STATUS
+
+The exit status of the command.  If the command was killed by a signal,
+pt-pmm-run is killed by the same signal, or exits with status 128 plus the
+signal number for signals that would dump core.  127 if the command was not
+found, 126 if it could not be run.
+
+=head1 OPTIONS
+
+This tool accepts additional command-line arguments.  Refer to the
+L<"SYNOPSIS"> and usage information for details.
+
+=over
+
+=item --config
+
+type: Array
+
+Read this comma-separated list of config files; if specified, this must be the
+first option on the command line.  By default
+F</etc/percona-toolkit/pt-pmm-run.conf> and F<~/.pt-pmm-run.conf> are read,
+but not F<percona-toolkit.conf>, which has the options of other tools.
+
+=item --help
+
+Show help and exit.
+
+=item --ok-exit-codes
+
+type: string; default: 0
+
+Comma-separated exit statuses of the command that mean it worked.  Other statuses make the
+outcome C<failed>.  Some tools exit non-zero when they work and find
+something; for example, pt-table-sync exits 2 when a table differs:
+C<--ok-exit-codes 0,2>.  See the EXIT STATUS section of the tool.
+
+=item --pmm-agent-url
+
+type: string; default: http://127.0.0.1:7777
+
+URL of the pmm-agent API on this host.
+pt-pmm-run asks pmm-agent for its node name and for the port of its vmagent,
+which forwards the run metrics to PMM.  Change it only if pmm-agent listens
+elsewhere, for example when the PMM client runs in a container that
+publishes its API on another port.
+
+=item --pmm-command
+
+type: string; default: redacted
+
+What command line to send to PMM, C<redacted> or C<none>.
+With C<redacted>, the command line is sent with these replaced by C<***>:
+
+=over
+
+=item *
+
+The value of an option or variable named like a secret: C<--password>,
+C<-p> (not for PostgreSQL commands, where it is the port), C<--token>,
+C<--api-key>, C<--secret-*>, C<--*-passphrase>, C<PGPASSWORD=>,
+C<MYSQL_PWD=>, C<AWS_SECRET_ACCESS_KEY=> and the like.  For C<mysql*> and
+C<mariadb*> programs, C<-p> and C<--password> without a value ask for the
+password, so the next argument is shown.
+
+=item *
+
+The password of C<user:password> after C<-u>, C<--user> or C<--username>.
+
+=item *
+
+The password in a URI (C<scheme://user:password@host>), a token given as
+the user of an C<http(s)://> URL, and query parameters named like a secret
+(C<?password=>).
+
+=item *
+
+C<p=> in DSNs, and the value of HTTP C<Authorization>, C<Cookie> and API
+key headers.
+
+=item *
+
+The same inside an argument that holds a command line, like the script of
+C<bash -c>.
+
+=back
+
+Secrets in other forms are sent as they are.  With C<none>, no command line
+is sent.
+
+=item --pmm-heartbeat
+
+type: int; default: 15
+
+Seconds between run updates sent to PMM while the command runs.
+
+=item --[no]pmm-push
+
+default: yes
+
+Report the run to PMM.  With C<--no-pmm-push>, pt-pmm-run only runs the
+command (it replaces itself with the command).
+
+=item --pmm-push-url
+
+type: string
+
+vmagent URL to send the run metrics to, instead of the one pmm-agent reports.
+For example: C<http://127.0.0.1:8430/api/v1/import/prometheus>.
+
+=item --pmm-target
+
+type: string
+
+PMM service name of the server the command works on, for example
+C<db-prod-1-mysql>.  Sent as label C<service_name> so the run can be matched
+with the server's PMM dashboards.
+
+=item --pmm-tool
+
+type: string
+
+Name to report the run under (label C<tool>), instead of the name of the
+command.  For a script run with C<bash -c>, or to tell apart runs of the
+same program that do different jobs.
+
+=item --quiet
+
+short form: -q
+
+Do not print the PMM messages (which run is reported, and its outcome).
+Warnings are still printed.  All messages go to STDERR.
+
+=item --version
+
+Show version and exit.
+
+=back
+
+=head1 ENVIRONMENT
+
+The environment variable C<PTDEBUG> enables verbose debugging output to STDERR.
+To enable debugging and capture all output to a file, run the tool like:
+
+   PTDEBUG=1 pt-pmm-run ... > FILE 2>&1
+
+Be careful: debugging output is voluminous and can generate several megabytes
+of output.  The environment is passed on to the command, so C<PTDEBUG> also
+enables the debugging output of a Percona Toolkit tool.
+
+=head1 ATTENTION
+
+Using <PTDEBUG> might expose passwords. When debug is enabled, all command line
+parameters are shown in the output.
+
+=head1 SYSTEM REQUIREMENTS
+
+You need Perl and some core packages that ought to be installed in any
+reasonably new version of Perl, and a PMM 3 client (pmm-agent and vmagent)
+on the host, registered with a PMM 3 server.  The tool is one file:
+download it and run it.  It does not need DBI or DBD::mysql.  It uses
+JSON::PP if it is installed, and IO::Socket::SSL only for an C<https>
+L<"--pmm-push-url">.
+
+CPU time, memory and I/O while the command runs are read from F</proc>,
+so they are sent on Linux only; see L<"What is reported">.
+
+=head1 BUGS
+
+For a list of known bugs, see L<https://jira.percona.com/projects/PT/issues>.
+
+Please report bugs at L<https://jira.percona.com/projects/PT>.
+Include the following information in your bug report:
+
+=over
+
+=item * Complete command-line used to run the tool
+
+=item * Tool L<"--version">
+
+=item * PMM version
+
+=item * Output from the tool including STDERR
+
+=back
+
+If possible, include debugging output by running the tool with C<PTDEBUG>;
+see L<"ENVIRONMENT">.
+
+=head1 DOWNLOADING
+
+Visit L<http://www.percona.com/software/percona-toolkit/> to download the
+latest release of Percona Toolkit.  Or, get the latest release from the
+command line:
+
+   wget percona.com/get/percona-toolkit.tar.gz
+
+   wget percona.com/get/percona-toolkit.rpm
+
+   wget percona.com/get/percona-toolkit.deb
+
+You can also get individual tools from the latest release:
+
+   wget percona.com/get/TOOL
+
+Replace C<TOOL> with the name of any tool.
+
+=head1 AUTHORS
+
+Percona
+
+=head1 ABOUT PERCONA TOOLKIT
+
+This tool is part of Percona Toolkit, a collection of advanced command-line
+tools for MySQL developed by Percona.  Percona Toolkit was forked from two
+projects in June, 2011: Maatkit and Aspersa.  Those projects were created by
+Baron Schwartz and primarily developed by him and Daniel Nichter.  Visit
+L<http://www.percona.com/software/> to learn about other free, open-source
+software from Percona.
+
+=head1 COPYRIGHT, LICENSE, AND WARRANTY
+
+This program is copyright 2026 Percona LLC and/or its affiliates.
+
+THIS PROGRAM IS PROVIDED "AS IS" AND WITHOUT ANY EXPRESS OR IMPLIED
+WARRANTIES, INCLUDING, WITHOUT LIMITATION, THE IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE.
+
+This program is free software; you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, version 2; OR the Perl Artistic License.  On UNIX and similar
+systems, you can issue `man perlgpl' or `man perlartistic' to read these
+licenses.
+
+You should have received a copy of the GNU General Public License, version 2
+along with this program; if not, see <https://www.gnu.org/licenses/>.
+
+=head1 VERSION
+
+pt-pmm-run 3.7.2
+
+=cut
