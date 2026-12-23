@@ -145,5 +145,10 @@ type MyState struct {
 		ReplicasetGetStatus struct {
 			MyState int `bson:"myState"`
 		} `bson:"replSetGetStatus"`
+		Shard struct {
+			ReplicasetGetStatus struct {
+				MyState int `bson:"myState"`
+			} `bson:"replSetGetStatus"`
+		} `bson:"shard"`
 	} `bson:"data"`
 }
