@@ -16,6 +16,8 @@ package parser
 import (
 	"strings"
 	"testing"
+
+	"github.com/percona/percona-toolkit/src/go/pt-mongodb-log-explainer/types"
 )
 
 func TestClassificationRejectsFalsePositives(t *testing.T) {
@@ -163,5 +165,94 @@ func TestFailedMigrationIsReportedAsFailure(t *testing.T) {
 		if ev.EventType != "CHUNK_MIGRATION" || string(ev.Status) != tc.status || !strings.Contains(ev.Details, tc.phase) {
 			t.Errorf("%s: got %s/%s %q, want CHUNK_MIGRATION/%s %s", tc.rest, ev.EventType, ev.Status, ev.Details, tc.status, tc.phase)
 		}
+	}
+}
+
+// jsonLine builds a structured log line as mongod writes it.
+func jsonLine(component, thread, msg, attr string) string {
+	return `{"t":{"$date":"2024-06-01T12:00:00.000Z"},"s":"I","c":"` + component + `","id":1,"ctx":"` + thread + `","msg":"` + msg + `","attr":` + attr + `}`
+}
+
+func textLine(rest string) string { return "2024-06-01T12:00:00.000+0000 I  " + rest }
+
+func TestEventOutcome(t *testing.T) {
+	cases := []struct {
+		name, line, state, want string
+		status                  types.EventStatus
+		details                 string
+	}{
+		{"stepdown command", jsonLine("COMMAND", "conn1", "Attempting to step down in response to replSetStepDown command", "{}"), "PRIMARY", "STEPDOWN", types.StatusWarn, ""},
+		{"stepdown heartbeat", jsonLine("REPL", "repl", "Stepping down from primary in response to heartbeat", "{}"), "", "STEPDOWN", types.StatusWarn, ""},
+		{"shutdown of a primary", jsonLine("REPL", "Sig", "Stepping down the ReplicationCoordinator for shutdown", "{}"), "PRIMARY", "STEPDOWN", types.StatusWarn, ""},
+		{"shutdown of a secondary", jsonLine("REPL", "Sig", "Stepping down the ReplicationCoordinator for shutdown", "{}"), "SECONDARY", "REPL", types.StatusInfo, ""},
+		{"lost election", jsonLine("ELECTION", "repl", "Lost election", `{"isDryRun":false}`), "", "ELECTION_FAIL", types.StatusFailure, "isDryRun=false"},
+		{"lost election reason", jsonLine("ELECTION", "repl", "Not becoming primary, we received insufficient votes", "{}"), "", "ELECTION", types.StatusInfo, "insufficient votes"},
+		{"rollback start", jsonLine("REPL", "bg", "Starting rollback due to fetcher error", "{}"), "", "ROLLBACK", types.StatusWarn, ""},
+		{"rollback done", jsonLine("REPL", "bg", "Rollback successful", "{}"), "", "ROLLBACK", types.StatusSuccess, ""},
+		{"peer down", jsonLine("REPL", "repl", "Member is now in state DOWN", `{"hostAndPort":"b:27017"}`), "", "MEMBER_UNREACHABLE", types.StatusFailure, "peer=b:27017 state=DOWN"},
+		{"peer RS_DOWN", jsonLine("REPL", "repl", "Member is now in state RS_DOWN", `{"hostAndPort":"b:27017"}`), "", "MEMBER_UNREACHABLE", types.StatusFailure, "state=DOWN"},
+		{"peer state", jsonLine("REPL", "repl", "Member is in new state", `{"hostAndPort":"b:27017","newState":"PRIMARY"}`), "", "MEMBER_STATE", types.StatusInfo, "peer=b:27017 state=PRIMARY"},
+		{"no majority", jsonLine("REPL", "repl", "Can't see a majority of the set, relinquishing primary", "{}"), "", "QUORUM_LOSS", types.StatusFailure, ""},
+		{"index build waiting", jsonLine("INDEX", "conn1", "Index build: waiting for index build to complete", `{"namespace":"db.a"}`), "", "", "", ""},
+		{"mongos start", jsonLine("CONTROL", "mongosMain", "Build Info", `{"buildInfo":{"version":"8.0.4"}}`), "", "PROCESS_START", types.StatusSuccess, "mongos"},
+		{"mongod build info", jsonLine("CONTROL", "initandlisten", "Build Info", `{"buildInfo":{"version":"8.0.4"}}`), "", "", "", ""},
+
+		{"text stepdown", textLine("REPL     [conn5] stepping down self from primary; stepping down to secondary"), "", "STEPDOWN", types.StatusWarn, ""},
+		{"text peer down", textLine("REPL     [replexec-0] Member b:27017 is now in state RS_DOWN - SocketException: Host not found"), "", "MEMBER_UNREACHABLE", types.StatusFailure, "peer=b:27017 state=DOWN"},
+		{"text config", textLine(`REPL     [conn2] New replica set config in use: { _id: "rs0", members: [ { _id: 0, host: "a:27017" } ], settings: { heartbeatTimeoutSecs: 10, electionTimeoutMillis: 10000 } }`), "", "RS_CONFIG", types.StatusInfo, ""},
+		{"text own state", textLine("REPL     [rsSync-0] transition to RECOVERING from STARTUP2"), "", "MEMBER_STATE", types.StatusInfo, "newState=RECOVERING"},
+		{"text lost election", textLine("ELECTION [replexec-3] Lost election"), "", "ELECTION_FAIL", types.StatusFailure, ""},
+		{"text election collection", textLine("INDEX    [initandlisten] index build: done building index _id_ on ns local.replset.election"), "", "", "", ""},
+		{"text user collection named rollback", textLine("COMMAND  [conn9] CMD: drop shop.rollback"), "", "", "", ""},
+		{"text pool shutdown", textLine("NETWORK  [signalProcessingThread] Shutting down the global connection pool"), "", "", "", ""},
+		{"text heartbeat request", textLine(`REPL     [conn2] Scheduling remote command request for initiate quorum check: { replSetHeartbeat: "rs0", timeout: 1 }`), "", "", "", ""},
+	}
+	for _, tc := range cases {
+		ev := ParseLine("node.log", tc.line, &ScanContext{State: tc.state})
+		if ev == nil {
+			if tc.want != "" {
+				t.Errorf("%s: no event, want %s", tc.name, tc.want)
+			}
+			continue
+		}
+		if ev.EventType != tc.want || ev.Status != tc.status || !strings.Contains(ev.Details, tc.details) {
+			t.Errorf("%s: got %s %s %q, want %s %s %q", tc.name, ev.EventType, ev.Status, ev.Details, tc.want, tc.status, tc.details)
+		}
+	}
+}
+
+func TestMongosShutdown(t *testing.T) {
+	line := jsonLine("CONTROL", "SignalHandler", "Shutting down", `{"exitCode":0}`)
+	if ev := ParseLine("m.log", line, &ScanContext{Process: "mongos"}); ev == nil || ev.EventType != "PROCESS_SHUTDOWN" {
+		t.Errorf("mongos shutdown = %#v", ev)
+	}
+	// mongod writes the same line and then "Now exiting", which is the one that counts.
+	if ev := ParseLine("d.log", line, &ScanContext{Process: "mongod"}); ev != nil {
+		t.Errorf("mongod reported the stop twice: %s", ev.EventType)
+	}
+}
+
+func TestDonorNamespaceFromTextRequest(t *testing.T) {
+	ev := ParseLine("donor.log", jsonLine("MIGRATE", "conn1", "Starting chunk migration donation", `{"requestParameters":"ns: demo.a, [{ k: 1 }, { k: 2 }), fromShard: s0, toShard: s1"}`), &ScanContext{})
+	if ev == nil || !strings.Contains(ev.Details, "namespace=demo.a") {
+		t.Fatalf("details = %#v", ev)
+	}
+}
+
+func TestBindIPs(t *testing.T) {
+	ctx := &ScanContext{}
+	ctx.setBindIPs("localhost,db1.example.com,127.0.0.1,10.0.0.5, 192.168.7.7")
+	if got := strings.Join(ctx.BindIPs, " "); got != "10.0.0.5 192.168.7.7" {
+		t.Errorf("BindIPs = %q", got)
+	}
+}
+
+func TestFallbackLabelsStayDistinct(t *testing.T) {
+	labels := FallbackLabels([]string{"node-a/log/mongod.log", "node-b/log/mongod.log", "node-c/other/mongod.log"})
+	if labels["node-a/log/mongod.log"] == labels["node-b/log/mongod.log"] {
+		t.Errorf("different files share the label %q", labels["node-a/log/mongod.log"])
+	}
+	if labels["node-c/other/mongod.log"] != "other/mongod" {
+		t.Errorf("label = %q", labels["node-c/other/mongod.log"])
 	}
 }

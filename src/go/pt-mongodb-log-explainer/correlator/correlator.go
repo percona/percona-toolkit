@@ -34,6 +34,36 @@ func nextSeqID(prefix string) string {
 // ResetSequenceCounter resets the internal counter (useful for tests).
 func ResetSequenceCounter() { seqCounter = 0 }
 
+// link puts two events in the same sequence. An event that already belongs to one
+// keeps its ID, so a longer chain is not split when a later step matches again.
+func link(prefix string, a, b *types.StructuredEvent) {
+	switch {
+	case a.SequenceID == "" && b.SequenceID == "":
+		a.SequenceID = nextSeqID(prefix)
+		b.SequenceID = a.SequenceID
+	case a.SequenceID == "":
+		a.SequenceID = b.SequenceID
+	case b.SequenceID == "":
+		b.SequenceID = a.SequenceID
+	}
+}
+
+// sameNode compares servers, not host names: two mongod processes can share a host,
+// and files without a startup line can share a short label.
+func sameNode(a, b *types.StructuredEvent) bool {
+	if a.HostPort != "" && b.HostPort != "" {
+		return a.HostPort == b.HostPort
+	}
+	return a.Node == b.Node
+}
+
+func nodeKey(e *types.StructuredEvent) string {
+	if e.HostPort != "" {
+		return e.HostPort
+	}
+	return e.Node
+}
+
 // addSeqTag prepends a "sequence=..." hint to an event's details, but only once.
 // Without this guard an event matched by two upstream events (e.g. an election
 // preceded by two stepdown lines) would receive the same tag repeatedly.
@@ -78,16 +108,12 @@ func correlateHeartbeatElection(evts []*types.StructuredEvent) {
 				continue
 			}
 			if strings.HasPrefix(evts[j].EventType, "ELECTION") {
-				sid := nextSeqID("hb-elect")
-				evts[i].SequenceID = sid
-				evts[j].SequenceID = sid
+				link("hb-elect", evts[i], evts[j])
 				evts[j].Details = addSeqTag(evts[j].Details, "sequence=heartbeat_loss→election")
 				break
 			}
 			if evts[j].EventType == "PRIMARY_TRANSITION" {
-				sid := nextSeqID("hb-primary")
-				evts[i].SequenceID = sid
-				evts[j].SequenceID = sid
+				link("hb-primary", evts[i], evts[j])
 				evts[j].Details = addSeqTag(evts[j].Details, "sequence=heartbeat_loss→primary_change")
 				break
 			}
@@ -102,7 +128,7 @@ func correlateStepdownChain(evts []*types.StructuredEvent) {
 			continue
 		}
 		t0 := evts[i].Time
-		sid := ""
+		candidates := map[string]bool{} // nodes that ran in an election after this stepdown
 		for j := i + 1; j < len(evts); j++ {
 			if evts[j].Time.Sub(t0) > 30*time.Second {
 				break
@@ -110,18 +136,15 @@ func correlateStepdownChain(evts []*types.StructuredEvent) {
 			if !sameReplicaSet(evts[i], evts[j]) {
 				continue
 			}
-			if strings.HasPrefix(evts[j].EventType, "ELECTION") && sid == "" {
-				if evts[i].SequenceID != "" {
-					sid = evts[i].SequenceID
-				} else {
-					sid = nextSeqID("stepdown")
+			if strings.HasPrefix(evts[j].EventType, "ELECTION") {
+				if len(candidates) == 0 {
+					link("stepdown", evts[i], evts[j])
+					evts[j].Details = addSeqTag(evts[j].Details, "sequence=stepdown→election")
 				}
-				evts[i].SequenceID = sid
-				evts[j].SequenceID = sid
-				evts[j].Details = addSeqTag(evts[j].Details, "sequence=stepdown→election")
+				candidates[nodeKey(evts[j])] = true
 			}
-			if evts[j].EventType == "PRIMARY_TRANSITION" && sid != "" {
-				evts[j].SequenceID = sid
+			if evts[j].EventType == "PRIMARY_TRANSITION" && candidates[nodeKey(evts[j])] {
+				link("stepdown", evts[i], evts[j])
 				evts[j].Details = addSeqTag(evts[j].Details, "sequence=stepdown→election→primary")
 				break
 			}
@@ -136,19 +159,13 @@ func correlateSyncLifecycle(evts []*types.StructuredEvent) {
 			continue
 		}
 		t0 := evts[i].Time
-		node := evts[i].Node
 		for j := i + 1; j < len(evts); j++ {
 			if evts[j].Time.Sub(t0) > 2*time.Hour {
 				break
 			}
-			if evts[j].EventType == "INITIAL_SYNC" && evts[j].Node == node &&
+			if evts[j].EventType == "INITIAL_SYNC" && sameNode(evts[i], evts[j]) &&
 				(evts[j].Status == types.StatusSuccess || evts[j].Status == types.StatusFailure) {
-				sid := evts[i].SequenceID
-				if sid == "" {
-					sid = nextSeqID("isync")
-				}
-				evts[i].SequenceID = sid
-				evts[j].SequenceID = sid
+				link("isync", evts[i], evts[j])
 				tag := "sequence=initial_sync_lifecycle"
 				evts[i].Details = addSeqTag(evts[i].Details, tag)
 				evts[j].Details = addSeqTag(evts[j].Details, tag)
@@ -170,7 +187,7 @@ func correlateMigrationLifecycle(evts []*types.StructuredEvent) {
 				break
 			}
 			if evts[j].EventType == "CHUNK_MIGRATION" &&
-				evts[j].Node == evts[i].Node &&
+				sameNode(evts[i], evts[j]) &&
 				evts[j].SequenceID == "" &&
 				(strings.Contains(evts[j].Details, "phase=complete") || strings.Contains(evts[j].Details, "phase=abort")) &&
 				sameMigration(evts[i].Details, evts[j].Details) {
@@ -190,15 +207,12 @@ func correlateRestartSequence(evts []*types.StructuredEvent) {
 			continue
 		}
 		t0 := evts[i].Time
-		node := evts[i].Node
 		for j := i + 1; j < len(evts); j++ {
 			if evts[j].Time.Sub(t0) > 10*time.Minute {
 				break
 			}
-			if evts[j].EventType == "PROCESS_START" && evts[j].Node == node {
-				sid := nextSeqID("restart")
-				evts[i].SequenceID = sid
-				evts[j].SequenceID = sid
+			if evts[j].EventType == "PROCESS_START" && sameNode(evts[i], evts[j]) {
+				link("restart", evts[i], evts[j])
 				evts[j].Details = addSeqTag(evts[j].Details, "sequence=restart")
 				break
 			}
@@ -213,16 +227,13 @@ func correlateRollbackCascade(evts []*types.StructuredEvent) {
 			continue
 		}
 		t0 := evts[i].Time
-		node := evts[i].Node
 		for j := i + 1; j < len(evts); j++ {
 			if evts[j].Time.Sub(t0) > 10*time.Minute {
 				break
 			}
-			if evts[j].Node == node &&
+			if sameNode(evts[i], evts[j]) &&
 				(evts[j].EventType == "INITIAL_SYNC" || evts[j].EventType == "REPL_OPLOG") {
-				sid := nextSeqID("rollback")
-				evts[i].SequenceID = sid
-				evts[j].SequenceID = sid
+				link("rollback", evts[i], evts[j])
 				evts[j].Details = addSeqTag(evts[j].Details, "sequence=rollback→recovery")
 				break
 			}
@@ -255,8 +266,7 @@ func markRollback(evts []*types.StructuredEvent, i int) {
 var reLagNum = regexp.MustCompile(`lag=([0-9]+(?:\.[0-9]+)?)`)
 
 func markLag(evts []*types.StructuredEvent, i int) {
-	det := strings.ToLower(evts[i].Details)
-	if evts[i].EventType == "REPL_LAG" || strings.Contains(det, "lag") {
+	if evts[i].EventType == "REPL_LAG" {
 		evts[i].Anomaly = appendTag(evts[i].Anomaly, "LAG")
 		if m := reLagNum.FindStringSubmatch(evts[i].Details); len(m) > 1 {
 			if v, err := strconv.ParseFloat(m[1], 64); err == nil && v > 10 {
@@ -304,16 +314,29 @@ func markTopologyFlap(evts []*types.StructuredEvent, i int) {
 	}
 }
 
-// Per-node PROCESS_SHUTDOWN -> PROCESS_START cycles: 3+ restarts in 30 min
+// 3+ restarts of one node in 30 minutes. A crash writes no shutdown line, so a start
+// that follows an earlier start counts as a restart too.
 func markNodeFlapping(evts []*types.StructuredEvent, i int) {
 	if evts[i].EventType != "PROCESS_START" {
 		return
 	}
-	node := evts[i].Node
-	n := countInWindow(evts, i, func(e *types.StructuredEvent) bool {
-		return e.Node == node && (e.EventType == "PROCESS_START" || e.EventType == "PROCESS_SHUTDOWN")
-	}, 30*time.Minute)
-	if n >= 6 { // 3 restart cycles = 3 shutdowns + 3 starts
+	restarts := 0
+	seenBefore := false
+	for j := 0; j <= i; j++ {
+		if evts[i].Time.Sub(evts[j].Time) > 30*time.Minute || !sameNode(evts[i], evts[j]) {
+			continue
+		}
+		switch evts[j].EventType {
+		case "PROCESS_START":
+			if seenBefore {
+				restarts++
+			}
+			seenBefore = true
+		case "PROCESS_SHUTDOWN":
+			seenBefore = true
+		}
+	}
+	if restarts >= 3 {
 		evts[i].Anomaly = appendTag(evts[i].Anomaly, "NODE_FLAPPING")
 	}
 }
@@ -329,22 +352,30 @@ func markAuthBurst(evts []*types.StructuredEvent, i int) {
 	if evts[i].EventType != "AUTH_FAILURE" {
 		return
 	}
-	node := evts[i].Node
 	n := countInWindow(evts, i, func(e *types.StructuredEvent) bool {
-		return e.EventType == "AUTH_FAILURE" && e.Node == node
+		return e.EventType == "AUTH_FAILURE" && sameNode(evts[i], e)
 	}, 1*time.Minute)
 	if n >= 5 {
 		evts[i].Anomaly = appendTag(evts[i].Anomaly, "AUTH_BURST")
 	}
 }
 
-// 3+ HEARTBEAT_FAIL within 30 seconds
+var reHeartbeatTarget = regexp.MustCompile(`(?i)(?:target=|Heartbeat to )([^\s,]+)`)
+
+func heartbeatTarget(e *types.StructuredEvent) string {
+	if m := reHeartbeatTarget.FindStringSubmatch(e.Details); len(m) > 1 {
+		return m[1]
+	}
+	return ""
+}
+
+// 3+ HEARTBEAT_FAIL within 30 seconds from one node to the same member
 func markSustainedHeartbeatFail(evts []*types.StructuredEvent, i int) {
 	if evts[i].EventType != "HEARTBEAT_FAIL" {
 		return
 	}
 	n := countInWindow(evts, i, func(e *types.StructuredEvent) bool {
-		return e.EventType == "HEARTBEAT_FAIL"
+		return e.EventType == "HEARTBEAT_FAIL" && sameNode(evts[i], e) && heartbeatTarget(evts[i]) == heartbeatTarget(e)
 	}, 30*time.Second)
 	if n >= 3 {
 		evts[i].Anomaly = appendTag(evts[i].Anomaly, "SUSTAINED_HB_FAIL")
@@ -356,14 +387,13 @@ func markSyncTimeout(evts []*types.StructuredEvent, i int) {
 	if evts[i].EventType != "INITIAL_SYNC" || evts[i].Status != types.StatusInfo {
 		return
 	}
-	node := evts[i].Node
 	t0 := evts[i].Time
 	for j := i + 1; j < len(evts); j++ {
 		if evts[j].Time.Sub(t0) > 2*time.Hour {
 			evts[i].Anomaly = appendTag(evts[i].Anomaly, "SYNC_TIMEOUT")
 			return
 		}
-		if evts[j].EventType == "INITIAL_SYNC" && evts[j].Node == node &&
+		if evts[j].EventType == "INITIAL_SYNC" && sameNode(evts[i], evts[j]) &&
 			(evts[j].Status == types.StatusSuccess || evts[j].Status == types.StatusFailure) {
 			return
 		}
@@ -397,12 +427,21 @@ func countsAsElection(e *types.StructuredEvent) bool {
 	return e.EventType == "ELECTION_SUCCESS"
 }
 
+// sameReplicaSet matches events across files only when both replica sets are known.
+// Rotated logs often have no startup line, and guessing would link different shards.
 func sameReplicaSet(a, b *types.StructuredEvent) bool {
-	ra, rb := detailField(a.Details, "rs="), detailField(b.Details, "rs=")
+	ra, rb := replicaSetOf(a), replicaSetOf(b)
 	if ra == "" || rb == "" {
-		return true
+		return a.SourceFile == b.SourceFile
 	}
 	return ra == rb
+}
+
+func replicaSetOf(e *types.StructuredEvent) string {
+	if e.RSName != "" {
+		return e.RSName
+	}
+	return detailField(e.Details, "rs=")
 }
 
 func sameMigration(a, b string) bool {

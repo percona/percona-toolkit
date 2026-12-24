@@ -15,6 +15,7 @@ package regex
 
 import (
 	"regexp"
+	"strings"
 
 	"github.com/percona/percona-toolkit/src/go/pt-mongodb-log-explainer/types"
 	"github.com/rs/zerolog/log"
@@ -28,6 +29,29 @@ const (
 	groupHost = "host"
 	groupPort = "port"
 )
+
+var jsonMsgRE = regexp.MustCompile(`"msg"\s*:\s*"((?:[^"\\]|\\.)*)"`)
+var textPrefixRE = regexp.MustCompile(`^\S+\s+[DFEWI][0-9]?\s+(\S+)\s+\[[^\]]*\]\s+`)
+
+// logMessage returns the lower-case message of a log line, without the attributes
+// of a JSON line. Attributes and quoted commands hold field and collection names
+// such as "local.replset.election", which do not describe an event.
+func logMessage(line string) string {
+	if m := jsonMsgRE.FindStringSubmatch(line); len(m) > 1 {
+		return strings.ToLower(m[1])
+	}
+	if m := textPrefixRE.FindStringSubmatch(line); len(m) > 1 {
+		msg := strings.ToLower(line[len(m[0]):])
+		switch strings.ToUpper(m[1]) {
+		case "COMMAND", "WRITE", "INDEX", "QUERY", "STORAGE":
+			if !strings.HasPrefix(msg, "attempting to step down") {
+				return ""
+			}
+		}
+		return msg
+	}
+	return strings.ToLower(line)
+}
 
 func setType(t types.RegexType, regexes types.RegexMap) {
 	for _, regex := range regexes {

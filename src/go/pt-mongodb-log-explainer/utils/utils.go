@@ -151,10 +151,6 @@ func UUIDToShortUUID(uuid string) string {
 // ShortNodeName helps reducing the node name when it is the default value (node hostname)
 // It only keeps the top-level domain
 func ShortNodeName(s string) string {
-	// short enough
-	if len(s) < 10 {
-		return s
-	}
 	// for the rare case of having IPs set as node names
 	if net.IsIPv4String(s) {
 		return s

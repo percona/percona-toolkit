@@ -49,7 +49,7 @@ type WhoisValue struct {
 // maps orders are not guaranteed, and there are multiple paths of identifying information
 // Forcing the order ultimately helps to provide repeatable output, so it helps with regression tests
 // It also helps reducing graph depth, as "nodename" will have most of its information linked to it directly
-var forcedIterationOrder = []string{"nodename", "ip", "_id"}
+var forcedIterationOrder = []string{"nodename", "hostport", "ip", "replicaset", "_id"}
 
 func Whois(search, searchtype string) *WhoisNode {
 	w := &WhoisNode{
@@ -215,6 +215,11 @@ func (n *WhoisNode) filterDBUsingIP() {
 
 func (n *WhoisNode) FilterDBUsingUUID() {
 	for uuid, valueData := range n.Values {
+		// Every replica set has a member 0. Following a bare number from another
+		// node would connect servers that have nothing in common.
+		if n.parentNode != nil && isDigits(uuid) {
+			continue
+		}
 		keys := []string{uuid}
 		if isDigits(uuid) {
 			keys = HashesForMemberID(uuid)
@@ -242,6 +247,12 @@ func (n *WhoisNode) FilterDBUsingNodeName() {
 	for nodename, valueData := range n.Values {
 		if nodename == "unspecified" || isSharedName(nodename) {
 			continue
+		}
+		for _, hostport := range db.NodeNameToHostPorts[nodename] {
+			valueData.AddChildKey(n, "hostport", hostport.Value, hostport.Timestamp)
+		}
+		for _, rs := range db.NodeNameToRSNames[nodename] {
+			valueData.AddChildKey(n, "replicaset", rs.Value, rs.Timestamp)
 		}
 		for uuid, nodenames2 := range db.HashToNodeNames {
 			if HashIsShared(uuid) {

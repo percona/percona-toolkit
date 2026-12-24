@@ -1,4 +1,5 @@
 [2024-06-01 12:00:02] [mongo-rs0-0] [mongo-rs0-0:27017] [RS_INITIATE] [SUCCESS] [2024-06-01T12:00:02.300+0000 I  REPL     [conn1] replSetInitiate admin command received]
+[2024-06-01 12:00:03] [mongo-rs0-2] [mongo-rs0-2:27017] [MEMBER_STATE] [INFO] [rs=rs0 newState=RECOVERING oldState=STARTUP2]
 [2024-06-01 12:00:03] [mongo-rs0-0] [mongo-rs0-0:27017] [PRIMARY_TRANSITION] [SUCCESS] [rs=rs0 2024-06-01T12:00:03.500+0000 I  REPL     [conn1] transition to primary complete; database writes are now permitted]
 [2024-06-01 12:00:03] [mongo-rs0-0] [mongo-rs0-0:27017] [MEMBER_STATE] [INFO] [rs=rs0 state=PRIMARY]
 [2024-06-01 12:00:04] [mongo-rs0-0] [mongo-rs0-0:27017] [ELECTION_SUCCESS] [SUCCESS] [rs=rs0 2024-06-01T12:00:04.000+0000 I  ELECTION [conn1] election succeeded for term 1]

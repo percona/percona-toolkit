@@ -16,6 +16,7 @@ package regex
 import (
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/percona/percona-toolkit/src/go/pt-mongodb-log-explainer/types"
@@ -24,6 +25,8 @@ import (
 func init() {
 	setType(types.TopologyRegexType, TopologyMap)
 }
+
+var configMemberRE = regexp.MustCompile(`"?_id"?\s*:\s*[0-9]+,\s*"?host"?\s*:`)
 
 // TopologyMap holds replica-set topology / configuration events.
 var TopologyMap = types.RegexMap{
@@ -47,13 +50,19 @@ var TopologyMap = types.RegexMap{
 	},
 
 	"RegexMemberCountInConfig": &types.LogRegex{
-		Regex:         regexp.MustCompile(`(?i)members\.[0-9]|"members"\s*:\s*\[|new replica set config version:`),
-		InternalRegex: regexp.MustCompile(`(?i)version:\s*(?P<v>[0-9]+).*members:\s*(?P<n>[0-9]+)`),
-		Handler: func(submatches map[string]string, logCtx types.LogCtx, _ string, _ time.Time) (types.LogCtx, types.LogDisplayer) {
+		Regex:         regexp.MustCompile(`(?i)members\.[0-9]|"?members"?\s*:\s*\[|new replica set config version:`),
+		InternalRegex: regexp.MustCompile(`(?i)version:\s*(?P<v>[0-9]+).*members:\s*(?P<n>[0-9]+)|members"?\s*:\s*\[`),
+		Handler: func(submatches map[string]string, logCtx types.LogCtx, line string, _ time.Time) (types.LogCtx, types.LogDisplayer) {
 			if n := submatches["n"]; n != "" {
 				if c, err := strconv.Atoi(n); err == nil {
 					logCtx.MemberCount = c
 					return logCtx, types.SimpleDisplayer("member count " + n)
+				}
+			}
+			if strings.Contains(strings.ToLower(line), "replica set config in use") {
+				if n := len(configMemberRE.FindAllString(line, -1)); n > 0 {
+					logCtx.MemberCount = n
+					return logCtx, types.SimpleDisplayer("member count " + strconv.Itoa(n))
 				}
 			}
 			return logCtx, types.SimpleDisplayer("topology change")

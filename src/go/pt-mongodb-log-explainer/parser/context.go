@@ -30,15 +30,18 @@ import (
 // SourcePath is the log file path (used as a stable node label when hostname is not parsed yet).
 type ScanContext struct {
 	SourcePath string
+	Label      string // node label until the host name is known, see FallbackLabels
 	ServerHost string
 	ServerPort string
-	ServerIP   string // from bindIp or net.bindIp option
+	ServerIP   string // first public address from bindIp or the net.bindIp option
+	BindIPs    []string
 	ClientIP   string
 	RSName     string
 	Version    string
 	Process    string // mongod | mongos | ""
 	MeHostPort string // from JSON attr "host": "h:port"
 	Members    []Member
+	State      string // last replica set state this node reported for itself
 	// Last migration identity seen in this file, used to fill namespace and
 	// migrationId on later donor lines that omit those fields.
 	LastMigrationNS string
@@ -56,8 +59,26 @@ var (
 	rePIDPortHost = regexp.MustCompile(`(?i)pid=\d+\s+port=([0-9]{2,6})\s+64-bit\s+host=([a-zA-Z0-9._-]+)`)
 	reReplSetName = regexp.MustCompile(`(?i)replSetName:\s*"([^"]+)"`)
 	reRSConfigID  = regexp.MustCompile(`(?i)(?:Replica Set Config:|New replica set config in use:)\s*\{\s*_id:\s*"([^"]+)"`)
+	reTextMember  = regexp.MustCompile(`_id:\s*([0-9]+),\s*host:\s*"([^"]+)"`)
+	reBindIPList  = regexp.MustCompile(`(?i)bindIp"?:\s*"([^"]+)"`)
 	reBindIP      = regexp.MustCompile(`(?i)bindIp[^0-9]*([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})`)
 )
+
+// noteState remembers this node's own state. Lines about a peer are ignored.
+func (s *ScanContext) noteState(eventType, details string) {
+	switch eventType {
+	case "PROCESS_START":
+		s.State = ""
+	case "PRIMARY_TRANSITION":
+		s.State = "PRIMARY"
+	case "SECONDARY_TRANSITION":
+		s.State = "SECONDARY"
+	case "MEMBER_STATE":
+		if i := strings.Index(details, "newState="); i >= 0 && !strings.Contains(details, "peer=") {
+			s.State, _, _ = strings.Cut(details[i+len("newState="):], " ")
+		}
+	}
+}
 
 // HostPort returns this server's host:port for display (not client addresses).
 func (s *ScanContext) HostPort() string {
@@ -81,10 +102,34 @@ func (s *ScanContext) NodeLabel() string {
 	if s.ServerHost != "" {
 		return shortHost(s.ServerHost)
 	}
+	if s.Label != "" {
+		return s.Label
+	}
 	if s.SourcePath != "" {
 		return shortPathLabel(s.SourcePath)
 	}
 	return "unknown"
+}
+
+// FallbackLabels returns the label of each path for a file that never names its host.
+// Short labels that would be equal for different files are replaced by the full path.
+func FallbackLabels(paths []string) map[string]string {
+	users := map[string]map[string]bool{}
+	for _, p := range paths {
+		short := shortPathLabel(p)
+		if users[short] == nil {
+			users[short] = map[string]bool{}
+		}
+		users[short][filepath.Clean(p)] = true
+	}
+	labels := make(map[string]string, len(paths))
+	for _, p := range paths {
+		labels[p] = shortPathLabel(p)
+		if len(users[labels[p]]) > 1 {
+			labels[p] = p
+		}
+	}
+	return labels
 }
 
 func shortHost(h string) string {
@@ -173,11 +218,18 @@ func (s *ScanContext) UpdateFromText(line string) {
 	if m := reRSConfigID.FindStringSubmatch(line); len(m) > 1 {
 		s.RSName = m[1]
 	}
-	if m := reBindIP.FindStringSubmatch(line); len(m) > 1 {
-		ip := m[1]
-		if ip != "0.0.0.0" && ip != "127.0.0.1" {
-			s.ServerIP = ip
+	if strings.Contains(low, "new replica set config in use:") || strings.Contains(low, "replica set config:") {
+		if found := reTextMember.FindAllStringSubmatch(line, -1); len(found) > 0 {
+			s.Members = s.Members[:0]
+			for _, m := range found {
+				s.Members = append(s.Members, Member{ID: m[1], Host: m[2]})
+			}
 		}
+	}
+	if m := reBindIPList.FindStringSubmatch(line); len(m) > 1 {
+		s.setBindIPs(m[1])
+	} else if m := reBindIP.FindStringSubmatch(line); len(m) > 1 {
+		s.setBindIPs(m[1])
 	}
 }
 
@@ -234,7 +286,7 @@ func (s *ScanContext) UpdateFromJSONAttr(attr map[string]interface{}, msg, c str
 		}
 		if netObj, ok := opts["net"].(map[string]interface{}); ok {
 			if bindIP, ok := netObj["bindIp"].(string); ok {
-				s.ServerIP = firstBindIP(bindIP)
+				s.setBindIPs(bindIP)
 			}
 			if p, ok := netObj["port"]; ok {
 				port := jsonPortString(p)
@@ -275,7 +327,7 @@ func (s *ScanContext) UpdateFromJSONAttr(attr map[string]interface{}, msg, c str
 	}
 	if netObj, ok := attr["net"].(map[string]interface{}); ok {
 		if bindIP, ok := netObj["bindIp"].(string); ok {
-			s.ServerIP = firstBindIP(bindIP)
+			s.setBindIPs(bindIP)
 		}
 	}
 	// "New replica set config in use" line: attr.config._id
@@ -315,26 +367,28 @@ func (s *ScanContext) FlushToTranslateDB(ts time.Time) {
 		if s.RSName != "" {
 			translate.AddNodeNameToRSName(name, s.RSName, ts)
 		}
-		for _, ip := range splitBindIPs(s.ServerIP) {
+		for _, ip := range s.BindIPs {
 			translate.AddIPToNodeName(ip, name, ts)
 		}
 		s.registerConfigMembers(ts)
 	}
 }
 
-func firstBindIP(bindIP string) string {
+func (s *ScanContext) setBindIPs(bindIP string) {
 	ips := splitBindIPs(bindIP)
 	if len(ips) == 0 {
-		return ""
+		return
 	}
-	return ips[0]
+	s.BindIPs = ips
+	s.ServerIP = ips[0]
 }
 
 func splitBindIPs(bindIP string) []string {
 	var out []string
 	for _, part := range strings.Split(bindIP, ",") {
 		ip := strings.TrimSpace(part)
-		if ip == "" || ip == "*" || ip == "0.0.0.0" || ip == "127.0.0.1" || ip == "::1" {
+		// bindIp also accepts host names, "*" and socket paths.
+		if parsed := net.ParseIP(ip); parsed == nil || parsed.IsLoopback() || parsed.IsUnspecified() {
 			continue
 		}
 		out = append(out, ip)
@@ -351,7 +405,10 @@ func (s *ScanContext) registerConfigMembers(ts time.Time) {
 			continue
 		}
 		name := shortHost(strings.Split(host, ":")[0])
-		translate.AddHashToNodeName(host, name, ts)
+		translate.AddHostPortToNodeName(host, name, ts)
+		if s.RSName != "" {
+			translate.AddNodeNameToRSName(name, s.RSName, ts)
+		}
 		if s.RSName != "" && m.ID != "" {
 			translate.AddHashToNodeName(s.RSName+"/"+m.ID, name, ts)
 		}

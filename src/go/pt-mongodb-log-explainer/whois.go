@@ -60,7 +60,12 @@ func (w *whois) Run() error {
 	_, regexErr := timelineFromPaths(CLI.Whois.Paths, regex.AllRegexes())
 
 	// Phase 2: run the structured parser pipeline to extract richer MongoDB identity.
-	w.scanWithParser()
+	if err := fillTranslateDB(w.Paths); err != nil {
+		return err
+	}
+	if regexErr != nil && !errors.Is(regexErr, errNoData) {
+		return regexErr
+	}
 
 	if regexErr != nil && !translate.IsNodeNameKnown(w.Search) && !translate.IsNodeUUIDKnown(w.Search) && !translate.IsHostPortKnown(w.Search) {
 		return errors.Wrap(regexErr, "found nothing to translate")
@@ -126,6 +131,12 @@ func isMemberID(s string) bool {
 	return true
 }
 
+// isScopedMemberID matches "<replica set>/<member _id>".
+func isScopedMemberID(s string) bool {
+	rs, id, ok := strings.Cut(s, "/")
+	return ok && rs != "" && isMemberID(id)
+}
+
 func detectAndNormalizeSearch(w *whois) {
 	switch {
 	case regex.IsMongoObjectID(w.Search):
@@ -138,6 +149,8 @@ func detectAndNormalizeSearch(w *whois) {
 		w.SearchType = "ip"
 	case strings.Contains(w.Search, ":"):
 		w.SearchType = "hostport"
+	case isScopedMemberID(w.Search):
+		w.SearchType = "_id"
 	case isMemberID(w.Search):
 		w.SearchType = "_id"
 	case len(w.Search) != 8:
@@ -162,20 +175,26 @@ func resolveAmbiguous(search string) string {
 
 // scanWithParser runs the structured parser over every log file to populate the
 // translate DB with MongoDB-specific identity (hostname, host:port, replica set).
-func (w *whois) scanWithParser() {
-	for _, path := range w.Paths {
-		ctx := &parser.ScanContext{}
+// fillTranslateDB reads the files with the structured parser, which knows host:port,
+// replica set and member identities that the regex pipeline does not extract.
+func fillTranslateDB(paths []string) error {
+	labels := parser.FallbackLabels(paths)
+	for _, path := range paths {
+		ctx := &parser.ScanContext{Label: labels[path]}
 		var lastTS time.Time
-		_ = collect.ForEachLine(path, CLI.GrepCmd, false, func(line string) error {
+		if err := collect.ForEachLine(path, CLI.GrepCmd, false, func(line string) error {
 			ev := parser.ParseLine(path, line, ctx)
 			if ev != nil && !ev.Time.IsZero() {
 				lastTS = ev.Time
 			}
 			return nil
-		})
+		}); err != nil {
+			return errors.Wrapf(err, "could not read %s", path)
+		}
 		if lastTS.IsZero() {
 			lastTS = time.Now()
 		}
 		ctx.FlushToTranslateDB(lastTS)
 	}
+	return nil
 }

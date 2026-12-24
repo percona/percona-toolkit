@@ -15,6 +15,7 @@ package regex
 
 import (
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/percona/percona-toolkit/src/go/pt-mongodb-log-explainer/types"
@@ -27,18 +28,27 @@ func init() {
 
 var EventsMap = types.RegexMap{
 	"RegexMongoDBStarting": &types.LogRegex{
-		Regex:         regexp.MustCompile(`(?i)MongoDB starting|mongod.*starting`),
-		InternalRegex: regexp.MustCompile(`(?i)MongoDB starting|starting.*mongod`),
-		Handler: func(_ map[string]string, logCtx types.LogCtx, _ string, _ time.Time) (types.LogCtx, types.LogDisplayer) {
-			return logCtx, types.SimpleDisplayer(utils.Paint(utils.GreenText, "mongod starting"))
+		Regex:         regexp.MustCompile(`(?i)MongoDB starting|"mongosMain","msg":"Build Info"|mongos version v`),
+		InternalRegex: regexp.MustCompile(`(?i)MongoDB starting|"mongosMain","msg":"Build Info"|mongos version v`),
+		Handler: func(_ map[string]string, logCtx types.LogCtx, line string, _ time.Time) (types.LogCtx, types.LogDisplayer) {
+			process := "mongod"
+			if !strings.Contains(strings.ToLower(line), "mongodb starting") {
+				process = "mongos"
+			}
+			return logCtx, types.SimpleDisplayer(utils.Paint(utils.GreenText, process+" starting"))
 		},
 		Verbosity: types.Info,
 	},
 
 	"RegexShutdown": &types.LogRegex{
-		Regex:         regexp.MustCompile(`(?i)Shutting down|now exiting|shutdown: `),
-		InternalRegex: regexp.MustCompile(`(?i)(Shutting down|now exiting|shutdown:)`),
-		Handler: func(_ map[string]string, logCtx types.LogCtx, _ string, _ time.Time) (types.LogCtx, types.LogDisplayer) {
+		Regex:         regexp.MustCompile(`(?i)"msg"\s*:\s*"Shutting down"|now exiting|shutting down with code`),
+		InternalRegex: regexp.MustCompile(`(?i)("msg"\s*:\s*"Shutting down"|now exiting|shutting down with code)`),
+		Handler: func(_ map[string]string, logCtx types.LogCtx, line string, _ time.Time) (types.LogCtx, types.LogDisplayer) {
+			// Both mongod and mongos end with "Shutting down" in JSON logs. mongod then
+			// writes "Now exiting" as well, which would show the same stop twice.
+			if strings.Contains(line, `"msg":"Now exiting"`) {
+				return logCtx, nil
+			}
 			return logCtx, types.SimpleDisplayer(utils.Paint(utils.YellowText, "shutdown"))
 		},
 		Verbosity: types.Info,

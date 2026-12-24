@@ -42,6 +42,8 @@ type nodeSummary struct {
 	Version  string
 	State    string
 	LogFile  string
+	Stopped  bool // the log ends with a process stop
+	lastSeen time.Time
 }
 
 func (s *summary) Run() error {
@@ -73,11 +75,12 @@ func (s *summary) Run() error {
 
 func (s *summary) collectNodes() ([]nodeSummary, error) {
 	seen := map[string]*nodeSummary{} // keyed by hostname+hostport
-	existingStateTime := map[string]time.Time{}
-	var order []string // preserves first-seen order
+	var order []string                // preserves first-seen order
 
+	labels := parser.FallbackLabels(s.Paths)
 	for _, path := range s.Paths {
-		ctx := &parser.ScanContext{}
+		ctx := &parser.ScanContext{Label: labels[path]}
+		stopped := false
 		lastState := ""
 		var lastTS time.Time
 
@@ -88,6 +91,12 @@ func (s *summary) collectNodes() ([]nodeSummary, error) {
 			}
 			if !ev.Time.IsZero() {
 				lastTS = ev.Time
+			}
+			switch {
+			case ev.EventType == "PROCESS_START":
+				stopped = false
+			case ev.EventType == "PROCESS_SHUTDOWN", strings.Contains(ev.Details, "aborting after"):
+				stopped = true
 			}
 			st := extractState(ev)
 			if st != "" {
@@ -118,27 +127,7 @@ func (s *summary) collectNodes() ([]nodeSummary, error) {
 		if hp != "" {
 			key = hp
 		}
-		if existing, ok := seen[key]; ok {
-			if lastState != "" && (existing.State == "" || !lastTS.Before(existingStateTime[key])) {
-				existing.State = lastState
-				existingStateTime[key] = lastTS
-			}
-			if ctx.ServerIP != "" {
-				existing.IP = ctx.ServerIP
-			}
-			if hp != "" && existing.HostPort == "" {
-				existing.HostPort = hp
-			}
-			if ctx.Version != "" {
-				existing.Version = ctx.Version
-			}
-			if ctx.RSName != "" {
-				existing.RSName = ctx.RSName
-			}
-			continue
-		}
-
-		ns := &nodeSummary{
+		current := nodeSummary{
 			Hostname: hostname,
 			IP:       ctx.ServerIP,
 			HostPort: hp,
@@ -146,9 +135,15 @@ func (s *summary) collectNodes() ([]nodeSummary, error) {
 			Version:  ctx.Version,
 			State:    lastState,
 			LogFile:  path,
+			Stopped:  stopped,
+			lastSeen: lastTS,
 		}
-		seen[key] = ns
-		existingStateTime[key] = lastTS
+		if existing, ok := seen[key]; ok {
+			existing.merge(current)
+			continue
+		}
+
+		seen[key] = &current
 		order = append(order, key)
 	}
 
@@ -157,6 +152,27 @@ func (s *summary) collectNodes() ([]nodeSummary, error) {
 		nodes = append(nodes, *seen[key])
 	}
 	return nodes, nil
+}
+
+// merge adds another log file of the same node. The newer file wins, and the older
+// one only fills what the newer one does not say.
+func (n *nodeSummary) merge(o nodeSummary) {
+	newer, older := *n, o
+	if !o.lastSeen.Before(n.lastSeen) {
+		newer, older = o, *n
+	}
+	for _, field := range []struct {
+		dst *string
+		src string
+	}{
+		{&newer.IP, older.IP}, {&newer.HostPort, older.HostPort}, {&newer.RSName, older.RSName},
+		{&newer.Version, older.Version}, {&newer.State, older.State},
+	} {
+		if *field.dst == "" {
+			*field.dst = field.src
+		}
+	}
+	*n = newer
 }
 
 func extractState(ev *types.StructuredEvent) string {
@@ -254,6 +270,9 @@ func (s *summary) printSummary(nodes []nodeSummary) {
 			state = "UNKNOWN"
 		}
 		stateDisplay := utils.PaintForState(state, state)
+		if n.Stopped {
+			stateDisplay += " (process stopped)"
+		}
 
 		fmt.Printf("  %s\n", hostname)
 		fmt.Printf("    %-12s %s\n", utils.Paint(utils.BlueText, "IP:"), ip)

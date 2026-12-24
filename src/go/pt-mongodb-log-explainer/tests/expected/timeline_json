@@ -86,7 +86,18 @@
     "category": "replication",
     "source_file": "tests/logs/replicaset/mongo-1.log",
     "raw": "2024-06-01T12:00:03.000+0000 I  REPL     [initialSync] initial sync source chosen: mongo-rs0-0:27017",
-    "sequence_id": "isync-3"
+    "sequence_id": "isync-2"
+  },
+  {
+    "time": "2024-06-01T12:00:03.2Z",
+    "node": "mongo-rs0-2",
+    "host_port": "mongo-rs0-2:27017",
+    "event_type": "MEMBER_STATE",
+    "status": "INFO",
+    "details": "rs=rs0 newState=RECOVERING oldState=STARTUP2",
+    "category": "role",
+    "source_file": "tests/logs/replicaset/mongo-2.log",
+    "raw": "2024-06-01T12:00:03.200+0000 I  REPL     [rsSync] transition to RECOVERING from STARTUP2"
   },
   {
     "time": "2024-06-01T12:00:03.5Z",
@@ -131,7 +142,7 @@
     "category": "replication",
     "source_file": "tests/logs/replicaset/mongo-1.log",
     "raw": "2024-06-01T12:00:04.000+0000 I  REPL     [initialSync] initial sync in progress: cloning collection local.oplog.rs",
-    "sequence_id": "isync-4"
+    "sequence_id": "isync-2"
   },
   {
     "time": "2024-06-01T12:00:07Z",
@@ -165,7 +176,7 @@
     "category": "replication",
     "source_file": "tests/logs/replicaset/mongo-1.log",
     "raw": "2024-06-01T12:00:08.000+0000 I  REPL     [initialSync] initial sync complete",
-    "sequence_id": "isync-4"
+    "sequence_id": "isync-2"
   },
   {
     "time": "2024-06-01T12:00:08.1Z",
@@ -205,7 +216,7 @@
     "node": "mongo-rs0-2",
     "host_port": "mongo-rs0-2:27017",
     "event_type": "ROLLBACK",
-    "status": "FAILURE",
+    "status": "WARN",
     "details": "rs=rs0 2024-06-01T12:00:12.000+0000 W  REPL     [rsBackgroundSync] rollback required after sync source change",
     "category": "replication",
     "source_file": "tests/logs/replicaset/mongo-2.log",
@@ -246,7 +257,7 @@
     "category": "role",
     "source_file": "tests/logs/replicaset/mongo-0.log",
     "raw": "2024-06-01T12:00:15.100+0000 I  REPL     [conn5] stepped down from primary",
-    "sequence_id": "stepdown-2"
+    "sequence_id": "stepdown-1"
   },
   {
     "time": "2024-06-01T12:00:15.5Z",
@@ -258,7 +269,7 @@
     "category": "role",
     "source_file": "tests/logs/replicaset/mongo-1.log",
     "raw": "2024-06-01T12:00:15.500+0000 I  ELECTION [conn3] election succeeded for term 2",
-    "sequence_id": "stepdown-2"
+    "sequence_id": "stepdown-1"
   },
   {
     "time": "2024-06-01T12:00:15.7Z",
@@ -270,7 +281,7 @@
     "category": "role",
     "source_file": "tests/logs/replicaset/mongo-1.log",
     "raw": "2024-06-01T12:00:15.700+0000 I  REPL     [conn3] transition to primary complete; database writes are now permitted",
-    "sequence_id": "stepdown-2"
+    "sequence_id": "stepdown-1"
   },
   {
     "time": "2024-06-01T12:00:15.8Z",

@@ -44,6 +44,8 @@ func initComponentLogger() {
 
 // timelineFromPaths takes every path, search them using a list of regexes
 // and organize them in a timeline that will be ready to aggregate or read
+var errNoData = errors.New("could not find data")
+
 func timelineFromPaths(paths []string, regexes types.RegexMap) (types.Timeline, error) {
 	timeline := make(types.Timeline)
 	found := false
@@ -55,18 +57,19 @@ func timelineFromPaths(paths []string, regexes types.RegexMap) (types.Timeline, 
 			return nil, err
 		}
 
-		stdout := make(chan string)
-
-		go func() {
-			err := execGrepAndIterate(path, compiledRegex, stdout)
-			if err != nil {
-				logger.Error().Str("path", path).Err(err).Msg("execGrepAndIterate returned error")
-			}
-			close(stdout)
-		}()
-
-		// it will iterate on stdout pipe results
-		localTimeline := iterateOnGrepResults(path, regexes, stdout)
+		localTimeline, err := scanPath(path, regexes, func(lines chan<- string) error {
+			return execGrepAndIterate(path, compiledRegex, lines)
+		})
+		if err != nil && !CLI.ScanWithoutGrep && isRegularFile(path) {
+			// grep gives up on very long lines. Read the file again without it.
+			logger.Warn().Str("path", path).Err(err).Msg("grep failed, scanning the file directly")
+			localTimeline, err = scanPath(path, regexes, func(lines chan<- string) error {
+				return scanFileLines(path, lines)
+			})
+		}
+		if err != nil {
+			return nil, errors.Wrapf(err, "could not read %s", path)
+		}
 		if len(localTimeline) == 0 {
 			continue
 		}
@@ -85,9 +88,26 @@ func timelineFromPaths(paths []string, regexes types.RegexMap) (types.Timeline, 
 		}
 	}
 	if !found {
-		return nil, errors.New("could not find data")
+		return nil, errNoData
 	}
 	return timeline, nil
+}
+
+// scanPath runs read in the background and classifies the lines it sends.
+func scanPath(path string, regexes types.RegexMap, read func(chan<- string) error) (types.LocalTimeline, error) {
+	lines := make(chan string)
+	errc := make(chan error, 1)
+	go func() {
+		errc <- read(lines)
+		close(lines)
+	}()
+	lt := iterateOnGrepResults(path, regexes, lines)
+	return lt, <-errc
+}
+
+func isRegularFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
 }
 
 func prepareGrepArgument(regexes types.RegexMap) string {

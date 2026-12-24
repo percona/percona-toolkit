@@ -16,6 +16,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 
 	"github.com/percona/percona-toolkit/src/go/pt-mongodb-log-explainer/regex"
 	"github.com/percona/percona-toolkit/src/go/pt-mongodb-log-explainer/translate"
@@ -36,13 +37,23 @@ func (c *ctx) Run() error {
 		return err
 	}
 
+	if err := fillTranslateDB(c.Paths); err != nil {
+		return err
+	}
+
 	out := struct {
 		DB       any
 		Contexts []any
 	}{}
 	out.DB = translate.GetDB()
 
-	for _, t := range timeline {
+	nodes := make([]string, 0, len(timeline))
+	for node := range timeline {
+		nodes = append(nodes, node)
+	}
+	sort.Strings(nodes)
+	for _, node := range nodes {
+		t := timeline[node]
 		ctxCopy := t[len(t)-1].LogCtx
 		out.Contexts = append(out.Contexts, &ctxCopy)
 	}

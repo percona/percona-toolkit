@@ -32,6 +32,7 @@ type LogCtx struct {
 	OwnIPs           []string
 	OwnHashes        []string
 	OwnNames         []string
+	Port             string
 	state            string
 	Version          string
 	OperatorMetadata *OperatorMetadata
@@ -115,6 +116,9 @@ func (base *LogCtx) Inherit(logCtx LogCtx) {
 	base.OwnHashes = append(logCtx.OwnHashes, base.OwnHashes...)
 	base.OwnNames = append(logCtx.OwnNames, base.OwnNames...)
 	base.OwnIPs = append(logCtx.OwnIPs, base.OwnIPs...)
+	if base.Port == "" {
+		base.Port = logCtx.Port
+	}
 	if base.Version == "" {
 		base.Version = logCtx.Version
 	}

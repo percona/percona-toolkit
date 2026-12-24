@@ -38,18 +38,30 @@ var ClusterMap = types.RegexMap{
 	},
 
 	"RegexWriteConcernTimeout": &types.LogRegex{
-		Regex:         regexp.MustCompile(`(?i)wtimeout|write concern`),
-		InternalRegex: regexp.MustCompile(`(?i)(wtimeout|WriteConcernFailed|write concern)`),
-		Handler: func(_ map[string]string, logCtx types.LogCtx, _ string, _ time.Time) (types.LogCtx, types.LogDisplayer) {
+		Regex:         regexp.MustCompile(`(?i)WriteConcernFailed|WriteConcernError|waiting for replication timed out|write concern`),
+		InternalRegex: regexp.MustCompile(`(?i)(WriteConcernFailed|WriteConcernError|waiting for replication timed out|write concern)`),
+		Handler: func(_ map[string]string, logCtx types.LogCtx, line string, _ time.Time) (types.LogCtx, types.LogDisplayer) {
+			low := strings.ToLower(line)
+			if !strings.Contains(low, "writeconcernfailed") && !strings.Contains(low, "writeconcernerror") &&
+				!strings.Contains(low, "waiting for replication timed out") && !strings.Contains(logMessage(line), "write concern") {
+				return logCtx, nil
+			}
 			return logCtx, types.SimpleDisplayer(utils.Paint(utils.YellowText, "write concern"))
 		},
 		Verbosity: types.Info,
 	},
 
 	"RegexStepDown": &types.LogRegex{
-		Regex:         regexp.MustCompile(`(?i)stepped down|Stepping down|transition to secondary`),
-		InternalRegex: regexp.MustCompile(`(?i)(stepped down|Stepping down)`),
-		Handler: func(_ map[string]string, logCtx types.LogCtx, _ string, _ time.Time) (types.LogCtx, types.LogDisplayer) {
+		Regex:         regexp.MustCompile(`(?i)stepped down|Stepping down|Attempting to step down`),
+		InternalRegex: regexp.MustCompile(`(?i)(stepped down|Stepping down|Attempting to step down)`),
+		Handler: func(_ map[string]string, logCtx types.LogCtx, line string, _ time.Time) (types.LogCtx, types.LogDisplayer) {
+			msg := logMessage(line)
+			// Every node writes "Stepping down the ReplicationCoordinator for shutdown",
+			// so it counts only on the primary.
+			if (strings.Contains(msg, "stepping down the replicationcoordinator") && !logCtx.IsPrimary()) ||
+				!(strings.Contains(msg, "stepped down") || strings.Contains(msg, "stepping down") || strings.Contains(msg, "step down")) {
+				return logCtx, nil
+			}
 			return logCtx, types.SimpleDisplayer(utils.Paint(utils.YellowText, "step down"))
 		},
 		Verbosity: types.Info,
@@ -59,7 +71,9 @@ var ClusterMap = types.RegexMap{
 		Regex:         regexp.MustCompile(`(?i)election|voteRequest|election succeeded|election failed`),
 		InternalRegex: regexp.MustCompile(`(?i)(election|voteRequest)`),
 		Handler: func(_ map[string]string, logCtx types.LogCtx, line string, _ time.Time) (types.LogCtx, types.LogDisplayer) {
-			if strings.Contains(strings.ToLower(line), "not starting an election") {
+			msg := logMessage(line)
+			if strings.Contains(msg, "not starting an election") || strings.Contains(msg, "electiontimeout") ||
+				!(strings.Contains(msg, "election") || strings.Contains(msg, "vote")) {
 				return logCtx, nil
 			}
 			return logCtx, types.SimpleDisplayer("election activity")
@@ -71,14 +85,15 @@ var ClusterMap = types.RegexMap{
 		Regex:         regexp.MustCompile(`(?i)rollback|Rolling back`),
 		InternalRegex: regexp.MustCompile(`(?i)(rollback|Rolling back)`),
 		Handler: func(_ map[string]string, logCtx types.LogCtx, line string, _ time.Time) (types.LogCtx, types.LogDisplayer) {
-			low := strings.ToLower(line)
+			low := logMessage(line)
 			// Startup lines talk about the rollback ID. That is not a rollback.
 			if strings.Contains(low, "rollback id") || strings.Contains(low, "rollbackid") ||
 				strings.Contains(low, "rollback.id") || strings.Contains(low, "system.rollback") ||
-				strings.Contains(low, "rollback to stable") {
+				strings.Contains(low, "rollback to stable") ||
+				!(strings.Contains(low, "rollback") || strings.Contains(low, "rolling back")) {
 				return logCtx, nil
 			}
-			logCtx.SetState("ROLLBACK")
+			// The state column follows the state transition lines, not this message.
 			return logCtx, types.SimpleDisplayer(utils.Paint(utils.RedText, "rollback"))
 		},
 		Verbosity: types.Info,

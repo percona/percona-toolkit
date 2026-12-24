@@ -73,12 +73,15 @@ var IdentsMap = types.RegexMap{
 	"RegexStartupHost": &types.LogRegex{
 		Regex:         regexp.MustCompile(`(?i)MongoDB starting`),
 		InternalRegex: regexp.MustCompile(`(?i)(?:"host"\s*:\s*"|host=)(?P<h>[a-zA-Z0-9._-]+)`),
-		Handler: func(submatches map[string]string, logCtx types.LogCtx, _ string, date time.Time) (types.LogCtx, types.LogDisplayer) {
+		Handler: func(submatches map[string]string, logCtx types.LogCtx, line string, date time.Time) (types.LogCtx, types.LogDisplayer) {
 			h := utils.ShortNodeName(submatches["h"])
 			if h == "" {
 				return logCtx, nil
 			}
 			logCtx.AddOwnName(h, date)
+			if m := startupPortRE.FindStringSubmatch(line); len(m) > 1 {
+				logCtx.Port = m[1]
+			}
 			return logCtx, types.SimpleDisplayer("host " + h)
 		},
 		Verbosity: types.DebugContext,
@@ -101,12 +104,14 @@ var IdentsMap = types.RegexMap{
 		Regex:         regexp.MustCompile(`(?i)bindIp.*[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+`),
 		InternalRegex: regexp.MustCompile(`bindIp[^0-9]*(?P<` + groupHost + `>[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})`),
 		Handler: func(_ map[string]string, logCtx types.LogCtx, line string, date time.Time) (types.LogCtx, types.LogDisplayer) {
-			ip := firstPublicBindIP(line)
-			if ip == "" {
+			ips := publicBindIPs(line)
+			if len(ips) == 0 {
 				return logCtx, nil
 			}
-			logCtx.AddOwnIP(ip, date)
-			return logCtx, types.SimpleDisplayer("bind " + ip)
+			for _, ip := range ips {
+				logCtx.AddOwnIP(ip, date)
+			}
+			return logCtx, types.SimpleDisplayer("bind " + strings.Join(ips, ","))
 		},
 		Verbosity: types.DebugContext,
 	},
@@ -137,7 +142,7 @@ var IdentsMap = types.RegexMap{
 			hostport := h + ":" + submatches["p"]
 			// Config members are peers, including this node. Record them for whois
 			// only. Adding them as this node's own name merges distinct servers.
-			translate.AddHashToNodeName(hostport, h, date)
+			translate.AddHostPortToNodeName(hostport, h, date)
 			return logCtx, types.SimpleDisplayer("cfg member " + hostport)
 		},
 		Verbosity: types.DebugContext,
@@ -187,23 +192,28 @@ var IdentsMap = types.RegexMap{
 	},
 }
 
+var startupPortRE = regexp.MustCompile(`(?:"port"\s*:\s*|\bport=)([0-9]+)`)
+var bindIPListRE = regexp.MustCompile(`(?i)bindIp"?\s*:\s*"([^"]+)"`)
 var bindIPv4RE = regexp.MustCompile(`[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}`)
 
 // firstPublicBindIP returns the first non-loopback IPv4 on a bindIp line.
 // A value such as "127.0.0.1,172.29.0.50" must not stop at the loopback address.
-func firstPublicBindIP(line string) string {
-	low := strings.ToLower(line)
-	i := strings.Index(low, "bindip")
-	if i < 0 {
-		return ""
+// publicBindIPs returns the addresses this server listens on, without loopback.
+func publicBindIPs(line string) []string {
+	var out []string
+	if m := bindIPListRE.FindStringSubmatch(line); len(m) > 1 {
+		line = m[1]
+	} else if i := strings.Index(strings.ToLower(line), "bindip"); i >= 0 {
+		line = bindIPv4RE.FindString(line[i:])
+	} else {
+		return nil
 	}
-	for _, ip := range bindIPv4RE.FindAllString(line[i:], -1) {
-		if ip == "" || ip == "0.0.0.0" || ip == "127.0.0.1" {
-			continue
+	for _, ip := range bindIPv4RE.FindAllString(line, -1) {
+		if ip != "0.0.0.0" && ip != "127.0.0.1" {
+			out = append(out, ip)
 		}
-		return ip
 	}
-	return ""
+	return out
 }
 
 // plausibleReplicaSetName rejects collection names that the old loose regex

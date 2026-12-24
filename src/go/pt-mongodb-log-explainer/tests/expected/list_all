@@ -10,6 +10,7 @@ mongodb version                6.0.12                              6.0.12       
 2024-06-01T12:00:02.300+0000   replSet initiate                    |                                   |                                   
 2024-06-01T12:00:02.400+0000   replica set reconfig                |                                   |                                   
 2024-06-01T12:00:03.000+0000   |                                   initial sync                        |                                   
+2024-06-01T12:00:03.200+0000   |                                   |                                   RECOVERING                          
 2024-06-01T12:00:03.500+0000   PRIMARY                             |                                   |                                   
 2024-06-01T12:00:03.600+0000   PRIMARY                             |                                   |                                   
 2024-06-01T12:00:04.000+0000   election activity                   initial sync                        |                                   

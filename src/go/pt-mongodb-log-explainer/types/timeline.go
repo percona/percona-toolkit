@@ -16,6 +16,7 @@ package types
 import (
 	"math"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -44,11 +45,39 @@ func (timeline Timeline) MergeByIdentifier(lt LocalTimeline) {
 	// identify the node with the easiest to read information
 	// this is critical part to aggregate logs: this is what enable to merge logs
 	// ultimately the "identifier" will be used for columns header
-	node := Identifier(lt[len(lt)-1].LogCtx, getlasttime(lt))
+	node := timeline.nodeKey(Identifier(lt[len(lt)-1].LogCtx, getlasttime(lt)), lt[len(lt)-1].LogCtx.Port)
 	if lt2, ok := timeline[node]; ok {
 		lt = MergeTimeline(lt2, lt)
 	}
 	timeline[node] = lt
+}
+
+// nodeKey returns the column for a server. Two processes on one host have the same
+// name, so the port is added to both as soon as a second port shows up.
+func (timeline Timeline) nodeKey(name, port string) string {
+	if port == "" {
+		return name
+	}
+	withPort := name + ":" + port
+	if _, ok := timeline[withPort]; ok {
+		return withPort
+	}
+	existing, ok := timeline[name]
+	if !ok {
+		for key := range timeline {
+			if host, _, found := strings.Cut(key, ":"); found && host == name {
+				return withPort
+			}
+		}
+		return name
+	}
+	otherPort := existing[len(existing)-1].LogCtx.Port
+	if otherPort == "" || otherPort == port {
+		return name
+	}
+	delete(timeline, name)
+	timeline[name+":"+otherPort] = existing
+	return withPort
 }
 
 func (timeline Timeline) MergeByDirectory(path string, lt LocalTimeline) {

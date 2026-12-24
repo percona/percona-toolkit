@@ -38,15 +38,16 @@ var StatesMap = types.RegexMap{
 	},
 
 	"RegexMemberState": &types.LogRegex{
-		Regex:         regexp.MustCompile(`(?i)(member is now in state|transition to member state|entering .* state|Replica Set Member State:|transition to SECONDARY)`),
-		InternalRegex: regexp.MustCompile(`(?i)(?P<st>PRIMARY|SECONDARY|ARBITER|STARTUP2?|RECOVERING|ROLLBACK|REMOVED|DOWN)`),
+		Regex:         regexp.MustCompile(`(?i)(member is now in state|transition to member state|entering .* state|Replica Set Member State:|transition to (?:SECONDARY|ARBITER|STARTUP2?|RECOVERING|ROLLBACK|REMOVED|DOWN))`),
+		InternalRegex: regexp.MustCompile(`(?i)(?:in state |transition to (?:member state )?|entering |Member State:\s*)(?:RS_)?(?P<st>PRIMARY|SECONDARY|ARBITER|STARTUP2?|RECOVERING|ROLLBACK|REMOVED|DOWN)`),
 		Handler: func(submatches map[string]string, logCtx types.LogCtx, line string, _ time.Time) (types.LogCtx, types.LogDisplayer) {
 			st := strings.ToUpper(submatches["st"])
 			if st == "" {
 				return logCtx, nil
 			}
 			// "Member is now in state" with hostAndPort describes a peer.
-			if strings.Contains(strings.ToLower(line), "hostandport") || strings.Contains(line, "hostAndPort") {
+			low := strings.ToLower(line)
+			if strings.Contains(low, "hostandport") || strings.Contains(low, "is now in state") {
 				return logCtx, types.SimpleDisplayer("peer state " + st)
 			}
 			logCtx.SetState(st)

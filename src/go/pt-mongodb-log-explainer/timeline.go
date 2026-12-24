@@ -85,8 +85,9 @@ func (t *timeline) Run() error {
 	}
 	all := make([]*types.StructuredEvent, 0, estEvents)
 
+	labels := parser.FallbackLabels(t.Paths)
 	for _, path := range t.Paths {
-		ctx := &parser.ScanContext{}
+		ctx := &parser.ScanContext{Label: labels[path]}
 		var fileEvents []*types.StructuredEvent
 		err := collect.ForEachLine(path, CLI.GrepCmd, !t.FullScan && !CLI.ScanWithoutGrep, func(line string) error {
 			ev := parser.ParseLine(path, line, ctx)
@@ -110,6 +111,7 @@ func (t *timeline) Run() error {
 		hp := ctx.HostPort()
 		for _, ev := range fileEvents {
 			ev.Node = label
+			ev.RSName = ctx.RSName
 			if hp != "" {
 				ev.HostPort = hp
 			}

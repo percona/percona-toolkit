@@ -54,4 +54,5 @@ type StructuredEvent struct {
 	Raw        string        `json:"raw,omitempty"`
 	Anomaly    string        `json:"anomaly,omitempty"`
 	SequenceID string        `json:"sequence_id,omitempty"`
+	RSName     string        `json:"-"` // replica set of the file, used to match events across nodes
 }

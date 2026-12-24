@@ -61,3 +61,100 @@ func TestMigrationMatchUsesNamespace(t *testing.T) {
 		t.Fatal("same migration id did not match")
 	}
 }
+
+func sequence(evts ...*types.StructuredEvent) []*types.StructuredEvent {
+	base := time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC)
+	for i, e := range evts {
+		e.Time = base.Add(time.Duration(i) * time.Second)
+	}
+	return evts
+}
+
+func TestChainKeepsOneSequenceID(t *testing.T) {
+	ResetSequenceCounter()
+	evts := sequence(
+		&types.StructuredEvent{Node: "a", RSName: "rs0", EventType: "STEPDOWN"},
+		&types.StructuredEvent{Node: "a", RSName: "rs0", EventType: "STEPDOWN"},
+		&types.StructuredEvent{Node: "b", RSName: "rs0", EventType: "ELECTION_SUCCESS"},
+		&types.StructuredEvent{Node: "b", RSName: "rs0", EventType: "PRIMARY_TRANSITION"},
+	)
+	Correlate(evts)
+	for i, e := range evts {
+		if e.SequenceID != "stepdown-1" {
+			t.Errorf("event %d has sequence %q, want stepdown-1", i, e.SequenceID)
+		}
+	}
+
+	ResetSequenceCounter()
+	evts = sequence(
+		&types.StructuredEvent{Node: "a", EventType: "INITIAL_SYNC", Status: types.StatusInfo},
+		&types.StructuredEvent{Node: "a", EventType: "INITIAL_SYNC", Status: types.StatusInfo},
+		&types.StructuredEvent{Node: "a", EventType: "INITIAL_SYNC", Status: types.StatusSuccess},
+	)
+	Correlate(evts)
+	for i, e := range evts {
+		if e.SequenceID != "isync-1" {
+			t.Errorf("event %d has sequence %q, want isync-1", i, e.SequenceID)
+		}
+	}
+}
+
+func TestStepdownIsNotLinkedToAnotherSetOrNode(t *testing.T) {
+	evts := sequence(
+		&types.StructuredEvent{Node: "a", SourceFile: "a.log", EventType: "STEPDOWN"},
+		&types.StructuredEvent{Node: "b", SourceFile: "b.log", EventType: "ELECTION_SUCCESS"},
+	)
+	Correlate(evts)
+	if evts[0].SequenceID != "" || evts[1].Details != "" {
+		t.Errorf("events of unknown replica sets were linked: %+v %+v", evts[0], evts[1])
+	}
+	evts = sequence(
+		&types.StructuredEvent{Node: "a", RSName: "rs0", EventType: "STEPDOWN"},
+		&types.StructuredEvent{Node: "b", RSName: "rs0", EventType: "ELECTION"},
+		&types.StructuredEvent{Node: "c", RSName: "rs0", EventType: "PRIMARY_TRANSITION"},
+	)
+	Correlate(evts)
+	if evts[2].SequenceID != "" {
+		t.Error("a primary that did not run in the election was linked to it")
+	}
+}
+
+func TestRestartOfAnotherPortIsNotLinked(t *testing.T) {
+	evts := sequence(
+		&types.StructuredEvent{Node: "box", HostPort: "box:27017", EventType: "PROCESS_SHUTDOWN"},
+		&types.StructuredEvent{Node: "box", HostPort: "box:27018", EventType: "PROCESS_START"},
+	)
+	Correlate(evts)
+	if evts[1].SequenceID != "" {
+		t.Error("two processes on one host were linked as a restart")
+	}
+}
+
+func TestAnomalyScope(t *testing.T) {
+	hb := func(node, target string) *types.StructuredEvent {
+		return &types.StructuredEvent{Node: node, EventType: "HEARTBEAT_FAIL", Details: "target=" + target}
+	}
+	evts := sequence(hb("a", "c"), hb("b", "c"), hb("a", "d"), hb("a", "c"), hb("a", "c"))
+	MarkAnomalies(evts)
+	for i, want := range []string{"", "", "", "", "SUSTAINED_HB_FAIL"} {
+		if evts[i].Anomaly != want {
+			t.Errorf("heartbeat %d: anomaly %q, want %q", i, evts[i].Anomaly, want)
+		}
+	}
+
+	flags := []*types.StructuredEvent{{EventType: "SLOW_QUERY", Details: "ns=shop.featureflags"}}
+	MarkAnomalies(flags)
+	if flags[0].Anomaly != "" {
+		t.Errorf("a namespace that contains lag was tagged %s", flags[0].Anomaly)
+	}
+
+	// Three crashes: only start lines, no shutdown line.
+	start := func() *types.StructuredEvent {
+		return &types.StructuredEvent{Node: "a", EventType: "PROCESS_START"}
+	}
+	evts = sequence(start(), start(), start(), start())
+	MarkAnomalies(evts)
+	if evts[2].Anomaly != "" || evts[3].Anomaly != "NODE_FLAPPING" {
+		t.Errorf("flapping tags = %q %q", evts[2].Anomaly, evts[3].Anomaly)
+	}
+}

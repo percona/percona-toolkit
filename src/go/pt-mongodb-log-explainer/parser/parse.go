@@ -29,10 +29,71 @@ import (
 var reSlowMS = regexp.MustCompile(`(?i)([0-9]{3,})ms\s*$`)
 var reElectionWord = regexp.MustCompile(`(?i)\belection\b`)
 var reMemberStateLine = regexp.MustCompile(`(?i)Replica Set Member State:\s*([A-Z0-9_]+)`)
+var reTextPrefix = regexp.MustCompile(`^\S+\s+[DFEWI][0-9]?\s+(\S+)\s+\[[^\]]*\]\s+`)
+var reTextPeerState = regexp.MustCompile(`(?i)Member (\S+) is now in state (?:RS_)?([A-Z0-9]+)`)
+var reTextOwnState = regexp.MustCompile(`(?i)transition to ([A-Z0-9]+) from ([A-Z0-9]+)`)
+var reJSONPeerDown = regexp.MustCompile(`(?i)member is now in state (?:RS_)?([A-Z0-9]+)`)
+var reRequestNS = regexp.MustCompile(`(?:^|\s)ns: ([^\s,]+)`)
 
 func textHasElectionNoise(low string) bool {
 	return strings.Contains(low, "electiontimeout") || strings.Contains(low, "electiontimeoutmillis") ||
-		strings.Contains(low, "not starting an election")
+		strings.Contains(low, "not starting an election") || strings.Contains(low, "replset.election")
+}
+
+// isDataComponent reports legacy components whose message quotes user namespaces
+// and commands. Words such as "election" or "rollback" in them name a collection
+// or a field, not a replica set event.
+func isDataComponent(component string) bool {
+	switch component {
+	case "COMMAND", "WRITE", "INDEX", "QUERY", "STORAGE":
+		return true
+	}
+	return false
+}
+
+// isStepDown matches the lines a primary writes when it steps down. Every node
+// writes "Stepping down the ReplicationCoordinator for shutdown", so that line
+// counts only when this node is known to be the primary.
+func isStepDown(low string, ctx *ScanContext) bool {
+	if strings.Contains(low, "stepping down the replicationcoordinator") {
+		return ctx.State == "PRIMARY"
+	}
+	return strings.Contains(low, "stepped down") ||
+		(strings.Contains(low, "stepping down") && strings.Contains(low, "primary")) ||
+		strings.Contains(low, "attempting to step down")
+}
+
+func rollbackStatus(low string) types.EventStatus {
+	switch {
+	case strings.Contains(low, "rollback successful"), strings.Contains(low, "rollback complete"), strings.Contains(low, "rollback finished"):
+		return types.StatusSuccess
+	case strings.Contains(low, "rollback failed"), strings.Contains(low, "rollback cannot"),
+		strings.Contains(low, "unable to complete rollback"), strings.Contains(low, "unrecoverable"):
+		return types.StatusFailure
+	}
+	return types.StatusWarn
+}
+
+func isElectionLost(low string) bool {
+	return strings.Contains(low, "lost election") || strings.Contains(low, "lost dry run election")
+}
+
+func isQuorumLoss(low string) bool {
+	return strings.Contains(low, "can't see a majority of the set") ||
+		(strings.Contains(low, "not enough") && strings.Contains(low, "majority"))
+}
+
+// peerState returns the event for a state change this node saw on another member.
+func peerState(peer, state string) (string, types.EventCategory, types.EventStatus, string) {
+	state = strings.TrimPrefix(strings.ToUpper(state), "RS_")
+	details := "state=" + state
+	if peer != "" {
+		details = "peer=" + peer + " " + details
+	}
+	if state == "DOWN" {
+		return "MEMBER_UNREACHABLE", types.CatTopology, types.StatusFailure, details
+	}
+	return "MEMBER_STATE", types.CatRole, types.StatusInfo, details
 }
 
 func textMentionsRealElection(low string) bool {
@@ -103,9 +164,12 @@ func parseJSONLine(path, line string, ctx *ScanContext) *types.StructuredEvent {
 	msg, _ := root["msg"].(string)
 	c, _ := root["c"].(string)
 	attr, _ := root["attr"].(map[string]interface{})
+	if thread, _ := root["ctx"].(string); thread == "mongosMain" {
+		ctx.Process = "mongos"
+	}
 	ctx.UpdateFromJSONAttr(attr, msg, c)
 
-	et, cat, st, details := classifyJSON(msg, c, attr, line)
+	et, cat, st, details := classifyJSON(msg, c, attr, ctx)
 	if et == "" {
 		return nil
 	}
@@ -154,7 +218,7 @@ func extractJSONTime(root map[string]interface{}) time.Time {
 	return time.Time{}
 }
 
-func classifyJSON(msg, c string, attr map[string]interface{}, raw string) (eventType string, category types.EventCategory, status types.EventStatus, details string) {
+func classifyJSON(msg, c string, attr map[string]interface{}, ctx *ScanContext) (eventType string, category types.EventCategory, status types.EventStatus, details string) {
 	lm := strings.ToLower(msg)
 	lc := strings.ToLower(c)
 
@@ -163,6 +227,11 @@ func classifyJSON(msg, c string, attr map[string]interface{}, raw string) (event
 		return "NODE_LISTEN", types.CatNode, types.StatusInfo, msg
 	case strings.Contains(lm, "mongodb starting"):
 		return "PROCESS_START", types.CatNode, types.StatusSuccess, msg
+	case ctx.Process == "mongos" && lm == "build info":
+		// mongos never writes "MongoDB starting" or "Now exiting".
+		return "PROCESS_START", types.CatNode, types.StatusSuccess, "mongos starting"
+	case ctx.Process == "mongos" && lm == "shutting down":
+		return "PROCESS_SHUTDOWN", types.CatFailure, types.StatusWarn, msg
 	case strings.HasPrefix(lm, "shutting down the "):
 		// One of the many subsystem lines of a clean stop, not an event of that subsystem.
 		return "", "", types.StatusUnknown, ""
@@ -170,8 +239,16 @@ func classifyJSON(msg, c string, attr map[string]interface{}, raw string) (event
 		return "PROCESS_SHUTDOWN", types.CatFailure, types.StatusWarn, msg
 	case strings.Contains(lm, "transition to primary"):
 		return "PRIMARY_TRANSITION", types.CatRole, types.StatusSuccess, jsonAttrSummary(attr, msg)
-	case strings.Contains(lm, "stepped down") || strings.Contains(lm, "stepping down"):
+	case isStepDown(lm, ctx):
 		return "STEPDOWN", types.CatRole, types.StatusWarn, jsonAttrSummary(attr, msg)
+	case isElectionLost(lm):
+		details := msg
+		if dry, ok := attr["isDryRun"]; ok {
+			details = fmt.Sprintf("%s isDryRun=%v", msg, dry)
+		}
+		return "ELECTION_FAIL", types.CatRole, types.StatusFailure, details
+	case strings.Contains(lm, "we received insufficient votes") || strings.Contains(lm, "not becoming primary"):
+		return "ELECTION", types.CatRole, types.StatusInfo, msg
 	case strings.Contains(lm, "dry election"):
 		return "ELECTION", types.CatRole, types.StatusInfo, jsonAttrSummary(attr, msg)
 	case jsonMentionsRealElection(lm) && strings.Contains(lm, "succeed"):
@@ -181,7 +258,7 @@ func classifyJSON(msg, c string, attr map[string]interface{}, raw string) (event
 	case jsonMentionsRealElection(lm):
 		return "ELECTION", types.CatRole, types.StatusInfo, jsonAttrSummary(attr, msg)
 	case isRollback(lm):
-		return "ROLLBACK", types.CatReplication, types.StatusFailure, jsonAttrSummary(attr, msg)
+		return "ROLLBACK", types.CatReplication, rollbackStatus(lm), jsonAttrSummary(attr, msg)
 	case strings.Contains(lm, "no initial sync required"):
 		return "", "", types.StatusUnknown, ""
 	case strings.Contains(lm, "initial sync"):
@@ -193,11 +270,16 @@ func classifyJSON(msg, c string, attr map[string]interface{}, raw string) (event
 	case strings.Contains(lm, "replica set state transition"):
 		return "MEMBER_STATE", types.CatRole, types.StatusInfo, jsonAttrSummary(attr, msg)
 	case strings.Contains(lm, "member is now in state"):
-		details := jsonAttrSummary(attr, msg)
-		if peer, ok := attr["hostAndPort"].(string); ok && peer != "" {
-			details = "peer=" + peer + " " + details
+		peer, _ := attr["hostAndPort"].(string)
+		state, _ := attr["newState"].(string)
+		if m := reJSONPeerDown.FindStringSubmatch(msg); len(m) > 1 {
+			state = m[1]
 		}
-		return "MEMBER_STATE", types.CatRole, types.StatusInfo, details
+		return peerState(peer, state)
+	case strings.Contains(lm, "member is in new state"):
+		peer, _ := attr["hostAndPort"].(string)
+		state, _ := attr["newState"].(string)
+		return peerState(peer, state)
 	case strings.Contains(lm, "member") && (strings.Contains(lm, "added") || strings.Contains(lm, "join")):
 		return "MEMBER_JOIN", types.CatTopology, types.StatusSuccess, jsonAttrSummary(attr, msg)
 	case strings.Contains(lm, "member") && (strings.Contains(lm, "removed") || strings.Contains(lm, "left")):
@@ -216,7 +298,7 @@ func classifyJSON(msg, c string, attr map[string]interface{}, raw string) (event
 		return "REPL_LAG", types.CatReplication, types.StatusWarn, jsonLagSummary(attr, msg)
 
 	// --- Topology: quorum ---
-	case strings.Contains(lm, "not enough") && strings.Contains(lm, "majority"):
+	case isQuorumLoss(lm):
 		return "QUORUM_LOSS", types.CatTopology, types.StatusFailure, msg
 	case strings.Contains(lm, "quorum check") && strings.Contains(lm, "succeeded"):
 		return "QUORUM_OK", types.CatTopology, types.StatusSuccess, msg
@@ -272,7 +354,7 @@ func classifyJSON(msg, c string, attr map[string]interface{}, raw string) (event
 		return "SLOW_QUERY", types.CatPerformance, types.StatusWarn, slowQuerySummary(attr, msg)
 	case strings.Contains(lm, "index build") && strings.Contains(lm, "start") && !internalIndexNS(attr):
 		return "INDEX_BUILD", types.CatPerformance, types.StatusInfo, "phase=start " + jsonAttrSummary(attr, msg)
-	case strings.Contains(lm, "index build") && (strings.Contains(lm, "complete") || strings.Contains(lm, "done")) && !internalIndexNS(attr):
+	case strings.Contains(lm, "index build") && (strings.Contains(lm, "completed") || strings.Contains(lm, "done")) && !internalIndexNS(attr):
 		return "INDEX_BUILD", types.CatPerformance, types.StatusSuccess, "phase=complete " + jsonAttrSummary(attr, msg)
 	case strings.Contains(lm, "exceeded time limit") || strings.Contains(lm, "maxtimemsexpired"):
 		return "OP_TIMEOUT", types.CatPerformance, types.StatusFailure, shorten(msg, 200)
@@ -289,7 +371,7 @@ func classifyJSON(msg, c string, attr map[string]interface{}, raw string) (event
 		if isOplogReplicationLine(lm) {
 			return "REPL_OPLOG", types.CatReplication, types.StatusInfo, shorten(msg, 160)
 		}
-		return "REPL", types.CatReplication, types.StatusInfo, shorten(msg, 160)
+		return "REPL", types.CatReplication, types.StatusInfo, shorten(replDetails(attr, msg), 160)
 	case "sharding", "shard":
 		if isShardingMessage(lm) {
 			return "SHARDING", types.CatSharding, types.StatusInfo, shorten(msg, 160)
@@ -307,13 +389,39 @@ func parseTextLine(path, line string, ctx *ScanContext) *types.StructuredEvent {
 	if !ok {
 		return nil
 	}
-	low := strings.ToLower(line)
+	component, msg := "", line
+	if m := reTextPrefix.FindStringSubmatch(line); len(m) > 1 {
+		component, msg = strings.ToUpper(m[1]), line[len(m[0]):]
+	}
+	low := strings.ToLower(msg)
 	var et string
 	var cat types.EventCategory
 	var st types.EventStatus
 	var details string
 
+	if isDataComponent(component) && !isStepDown(low, ctx) {
+		et, cat, st, details = classifyTextData(line, low)
+		if et == "" {
+			return nil
+		}
+		return finalizeEvent(path, line, ctx, ts, et, cat, st, details)
+	}
+
 	switch {
+	case strings.HasPrefix(low, "scheduling remote command request"):
+		// The quoted request names heartbeats and elections that have not happened yet.
+		return nil
+	case strings.Contains(low, "shutting down the global connection pool") || strings.Contains(low, "shutting down the connection pool"):
+		return nil
+	case ctx.Process == "mongos" && strings.HasPrefix(low, "mongos version v"):
+		et, cat, st, details = "PROCESS_START", types.CatNode, types.StatusSuccess, shorten(line, 200)
+	case ctx.Process == "mongos" && strings.HasPrefix(low, "shutting down with code:"):
+		et, cat, st, details = "PROCESS_SHUTDOWN", types.CatFailure, types.StatusWarn, shorten(line, 200)
+	case strings.Contains(low, "new replica set config in use"):
+		et, cat, st, details = "RS_CONFIG", types.CatTopology, types.StatusInfo, shorten(line, 220)
+	case reTextPeerState.MatchString(msg):
+		m := reTextPeerState.FindStringSubmatch(msg)
+		et, cat, st, details = peerState(m[1], m[2])
 	case strings.Contains(low, "mongodb starting"):
 		et, cat, st, details = "PROCESS_START", types.CatNode, types.StatusSuccess, shorten(line, 200)
 	case strings.Contains(low, "waiting for connections"):
@@ -327,10 +435,17 @@ func parseTextLine(path, line string, ctx *ScanContext) *types.StructuredEvent {
 		} else {
 			et, cat, st, details = "MEMBER_STATE", types.CatRole, types.StatusInfo, shorten(line, 200)
 		}
+	case reTextOwnState.MatchString(msg) && !strings.Contains(low, "transition to primary") && !strings.Contains(low, "transition to secondary"):
+		m := reTextOwnState.FindStringSubmatch(msg)
+		et, cat, st, details = "MEMBER_STATE", types.CatRole, types.StatusInfo, "newState="+strings.ToUpper(m[1])+" oldState="+strings.ToUpper(m[2])
 	case strings.Contains(low, "transition to primary"):
 		et, cat, st, details = "PRIMARY_TRANSITION", types.CatRole, types.StatusSuccess, shorten(line, 200)
-	case strings.Contains(low, "stepped down") || strings.Contains(low, "stepping down"):
+	case isStepDown(low, ctx):
 		et, cat, st, details = "STEPDOWN", types.CatRole, types.StatusWarn, shorten(line, 200)
+	case isElectionLost(low):
+		et, cat, st, details = "ELECTION_FAIL", types.CatRole, types.StatusFailure, shorten(line, 200)
+	case strings.Contains(low, "we received insufficient votes") || strings.Contains(low, "not becoming primary"):
+		et, cat, st, details = "ELECTION", types.CatRole, types.StatusInfo, shorten(line, 200)
 	case strings.Contains(low, "dry election"):
 		et, cat, st, details = "ELECTION", types.CatRole, types.StatusInfo, shorten(line, 200)
 	case !textHasElectionNoise(low) && strings.Contains(low, "election") && strings.Contains(low, "succeed"):
@@ -340,7 +455,7 @@ func parseTextLine(path, line string, ctx *ScanContext) *types.StructuredEvent {
 	case textMentionsRealElection(low):
 		et, cat, st, details = "ELECTION", types.CatRole, types.StatusInfo, shorten(line, 200)
 	case isRollback(low):
-		et, cat, st, details = "ROLLBACK", types.CatReplication, types.StatusFailure, shorten(line, 200)
+		et, cat, st, details = "ROLLBACK", types.CatReplication, rollbackStatus(low), shorten(line, 200)
 	case strings.Contains(low, "initial sync"):
 		et, cat, st, details = "INITIAL_SYNC", types.CatReplication, initialSyncStatus(low), shorten(line, 200)
 	case strings.Contains(low, "heartbeat") && (strings.Contains(low, "fail") || strings.Contains(low, "timeout")):
@@ -369,7 +484,7 @@ func parseTextLine(path, line string, ctx *ScanContext) *types.StructuredEvent {
 		et, cat, st, details = "SYNC_SOURCE_CHANGE", types.CatReplication, types.StatusInfo, shorten(line, 200)
 	case strings.Contains(low, "oplog window"):
 		et, cat, st, details = "OPLOG_WINDOW", types.CatReplication, types.StatusWarn, shorten(line, 200)
-	case strings.Contains(low, "not enough") && strings.Contains(low, "majority"):
+	case isQuorumLoss(low):
 		et, cat, st, details = "QUORUM_LOSS", types.CatTopology, types.StatusFailure, shorten(line, 200)
 	case strings.Contains(low, "quorum check") && strings.Contains(low, "succeeded"):
 		et, cat, st, details = "QUORUM_OK", types.CatTopology, types.StatusSuccess, shorten(line, 200)
@@ -391,7 +506,7 @@ func parseTextLine(path, line string, ctx *ScanContext) *types.StructuredEvent {
 		et, cat, st, details = "CHUNK_MIGRATION", types.CatSharding, types.StatusFailure, "phase=abort "+shorten(line, 180)
 	case strings.Contains(low, "index build") && strings.Contains(low, "starting"):
 		et, cat, st, details = "INDEX_BUILD", types.CatPerformance, types.StatusInfo, "phase=start "+shorten(line, 180)
-	case strings.Contains(low, "index build") && (strings.Contains(low, "complete") || strings.Contains(low, "done")):
+	case strings.Contains(low, "index build") && (strings.Contains(low, "completed") || strings.Contains(low, "done")):
 		et, cat, st, details = "INDEX_BUILD", types.CatPerformance, types.StatusSuccess, "phase=complete "+shorten(line, 180)
 	case strings.Contains(low, "exceeded time limit") || strings.Contains(low, "maxtimemsexpired"):
 		et, cat, st, details = "OP_TIMEOUT", types.CatPerformance, types.StatusFailure, shorten(line, 200)
@@ -411,6 +526,43 @@ func parseTextLine(path, line string, ctx *ScanContext) *types.StructuredEvent {
 	return finalizeEvent(path, line, ctx, ts, et, cat, st, details)
 }
 
+// classifyTextData handles legacy lines whose message quotes user data. Only the
+// operation itself is an event: slow operations, index builds, and errors.
+func classifyTextData(line, low string) (string, types.EventCategory, types.EventStatus, string) {
+	switch {
+	case strings.Contains(low, "index build") && internalIndexText(low):
+		return "", "", types.StatusUnknown, ""
+	case strings.Contains(low, "index build") && strings.Contains(low, "starting"):
+		return "INDEX_BUILD", types.CatPerformance, types.StatusInfo, "phase=start " + shorten(line, 180)
+	case strings.Contains(low, "index build") && (strings.Contains(low, "completed") || strings.Contains(low, "done")):
+		return "INDEX_BUILD", types.CatPerformance, types.StatusSuccess, "phase=complete " + shorten(line, 180)
+	case strings.Contains(low, "exceeded time limit") || strings.Contains(low, "maxtimemsexpired"):
+		return "OP_TIMEOUT", types.CatPerformance, types.StatusFailure, shorten(line, 200)
+	case strings.Contains(low, "writeconcernerror") || strings.Contains(low, "writeconcernfailed"):
+		return "WRITE_CONCERN_ERROR", types.CatFailure, types.StatusFailure, shorten(line, 200)
+	case strings.Contains(low, "slow query"):
+		return "SLOW_QUERY", types.CatPerformance, types.StatusWarn, shorten(line, 200)
+	case isOplogReplicationLine(low) && reSlowMS.MatchString(line):
+		return "OPLOG_TAIL_SLOW", types.CatReplication, types.StatusWarn, shorten(line, 200)
+	case reSlowMS.MatchString(line):
+		return "LONG_RUNNING_CMD", types.CatPerformance, types.StatusWarn, shorten(line, 200)
+	case strings.HasPrefix(low, "cursor") && strings.Contains(low, "timed out"):
+		return "CURSOR_TIMEOUT", types.CatPerformance, types.StatusWarn, shorten(line, 200)
+	case strings.Contains(low, "fatal assertion"):
+		return "FATAL_ERROR", types.CatFailure, types.StatusFailure, shorten(line, 200)
+	}
+	return "", "", types.StatusUnknown, ""
+}
+
+func internalIndexText(low string) bool {
+	for _, ns := range []string{" on ns local.", " on ns config.", " on ns admin.", " on: local.", " on: config.", " on: admin."} {
+		if strings.Contains(low, ns) {
+			return true
+		}
+	}
+	return false
+}
+
 func finalizeEvent(path, raw string, ctx *ScanContext, ts time.Time, et string, cat types.EventCategory, st types.EventStatus, details string) *types.StructuredEvent {
 	if ctx.RSName != "" && !strings.Contains(details, "rs=") {
 		details = fmt.Sprintf("rs=%s %s", ctx.RSName, details)
@@ -422,6 +574,7 @@ func finalizeEvent(path, raw string, ctx *ScanContext, ts time.Time, et string, 
 		(cat == types.CatNode || strings.HasPrefix(et, "PROCESS_") || et == "NODE_LISTEN") {
 		details = fmt.Sprintf("process=%s %s", ctx.Process, strings.TrimSpace(details))
 	}
+	ctx.noteState(et, details)
 	return &types.StructuredEvent{
 		Time:       ts,
 		Node:       ctx.NodeLabel(),
@@ -455,6 +608,16 @@ func jsonAttrSummary(attr map[string]interface{}, msg string) string {
 		return msg
 	}
 	return strings.Join(parts, " ")
+}
+
+// replDetails keeps the message and adds the attributes, because the message of
+// a generic replication line is the only thing that says what happened.
+func replDetails(attr map[string]interface{}, msg string) string {
+	summary := jsonAttrSummary(attr, msg)
+	if summary == msg {
+		return msg
+	}
+	return msg + " " + summary
 }
 
 func enrichMigrationDetails(ctx *ScanContext, attr map[string]interface{}, details string) string {
@@ -499,6 +662,12 @@ func migrationNamespace(attr map[string]interface{}) string {
 			if ns, ok := req[key].(string); ok && ns != "" {
 				return ns
 			}
+		}
+	}
+	// MongoDB 4.4 and 5.0 write the request as text: "ns: db.coll, [min, max), ...".
+	if req, ok := attr["requestParameters"].(string); ok {
+		if m := reRequestNS.FindStringSubmatch(req); len(m) > 1 {
+			return m[1]
 		}
 	}
 	if req, ok := attr["request"].(map[string]interface{}); ok {

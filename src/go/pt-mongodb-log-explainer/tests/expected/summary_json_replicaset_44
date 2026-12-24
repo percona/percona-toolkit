@@ -4,14 +4,14 @@ Replica Set: rs0
     IP:          -
     Host:Port:   mongo-0:27017
     Version:     4.4.30
-    State:       SECONDARY
+    State:       SECONDARY (process stopped)
   mongo-1
     IP:          -
     Host:Port:   mongo-1:27017
     Version:     4.4.30
-    State:       SECONDARY
+    State:       SECONDARY (process stopped)
   mongo-2
     IP:          -
     Host:Port:   mongo-2:27017
     Version:     4.4.30
-    State:       SECONDARY
+    State:       SECONDARY (process stopped)

@@ -164,8 +164,8 @@ Global flags (before ``<command>``)
 
 ``--exclude-regexes``
    Repeatable; each value removes a regex key (see ``regex-list``).
-   Scope: the regex pipeline used by ``list``, ``whois`` and ``ctx``. It does
-   not affect ``timeline`` / ``summary``, which use the structured parser.
+   Scope: the regex pipeline used by ``list``, ``whois`` and ``ctx``. ``timeline``
+   and ``summary`` use the structured parser and reject this flag.
 
 ``--grep-cmd``
    Path to ``grep`` or ``ggrep`` (default ``grep``). Other program names are rejected.
@@ -213,11 +213,11 @@ Event Type                      Category                Description
 ==============================  ======================  ======================================================
 ``PRIMARY_TRANSITION``          role                    Node became primary
 ``SECONDARY_TRANSITION``        role                    Node became secondary
-``STEPDOWN``                    role                    Primary stepping down
+``STEPDOWN``                    role                    Primary stepping down (command, no majority, shutdown)
 ``ELECTION``                    role                    Election event (generic)
 ``ELECTION_SUCCESS``            role                    Election succeeded
-``ELECTION_FAIL``               role                    Election failed or aborted
-``MEMBER_STATE``                role                    Member state change (PRIMARY, SECONDARY, etc.)
+``ELECTION_FAIL``               role                    Election lost, failed or aborted
+``MEMBER_STATE``                role                    State change of this node, or of a peer (``peer=``)
 ``REPL_STATE``                  role                    Replication state info
 ==============================  ======================  ======================================================
 
@@ -235,7 +235,7 @@ Event Type                      Category                Description
 ``RECONFIG``                    topology                Replica set reconfiguration
 ``RS_CONFIG``                   topology                Replica set config dump
 ``RS_INITIATE``                 topology                Replica set initiation
-``QUORUM_LOSS``                 topology                Not enough members for majority
+``QUORUM_LOSS``                 topology                Node cannot see a majority of the set
 ``QUORUM_OK``                   topology                Quorum check succeeded
 ==============================  ======================  ======================================================
 
@@ -246,7 +246,7 @@ Replication Events
 Event Type                      Category                Description
 ==============================  ======================  ======================================================
 ``INITIAL_SYNC``                replication             Initial sync start / complete / failure
-``ROLLBACK``                    replication             Rollback in progress
+``ROLLBACK``                    replication             Rollback start (WARN), success or failure
 ``REPL_OPLOG``                  replication             Oplog apply / repl writer activity
 ``REPL_LAG``                    replication             Replication lag measurement
 ``SYNC_SOURCE_CHANGE``          replication             Oplog sync source changed
@@ -290,7 +290,7 @@ Event Type                      Category                Description
 ``SLOW_QUERY``                  performance             Slow query detected
 ``SLOW_WRITE``                  performance             Slow write operation
 ``LONG_RUNNING_CMD``            performance             Command exceeding time threshold
-``INDEX_BUILD``                 performance             Index build start / complete
+``INDEX_BUILD``                 performance             Index build start / complete (user collections)
 ``OP_TIMEOUT``                  performance             Operation exceeded MaxTimeMS
 ``CURSOR_TIMEOUT``              performance             Cursor timed out
 ==============================  ======================  ======================================================
@@ -310,11 +310,11 @@ Anomaly Tag                     Trigger
 ``ELECTION_STORM``              3+ elections within 5 minutes
 ``FREQUENT_ELECTIONS``          4+ elections within 15 minutes
 ``TOPOLOGY_FLAP``               5+ member join/leave events in 30 minutes
-``NODE_FLAPPING``               3+ restart cycles (shutdown+start) in 30 minutes
+``NODE_FLAPPING``               3+ restarts of a node in 30 minutes, clean or not
 ``SYNC_FAILURE``                Initial sync or other sync failure
 ``SYNC_TIMEOUT``                Initial sync start without completion in 2 hours
 ``AUTH_BURST``                  5+ auth failures from same node in 1 minute
-``SUSTAINED_HB_FAIL``           3+ heartbeat failures within 30 seconds
+``SUSTAINED_HB_FAIL``           3+ failures to the same member in 30 seconds
 ==============================  ======================================================
 
 
@@ -330,6 +330,9 @@ with ``sequence=`` tags:
 - **restart**: Process shutdown followed by start on the same node within 10 minutes
 - **rollback -> recovery**: Rollback followed by oplog catch-up on the same node
 - **migration lifecycle**: Chunk migration start matched with complete/abort
+
+Events of different nodes are linked only when the replica set name of both is known.
+Rotated logs without a startup line may not contain it.
 
 Related events share a ``sequence_id`` field in JSON output for programmatic grouping.
 
