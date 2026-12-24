@@ -106,11 +106,28 @@ func TestCommands(t *testing.T) {
 		{"summary_standalone_70", []string{"summary", "--no-color"}, "tests/logs/standalone/*.log"},
 		{"list_standalone_70", []string{"list", "--all", "--no-color"}, "tests/logs/standalone/*.log"},
 
-		{"summary_json_replicaset", []string{"summary", "--no-color"}, "tests/logs/json-replicaset/*.log"},
-		{"list_json_replicaset", []string{"list", "--all", "--no-color"}, "tests/logs/json-replicaset/*.log"},
-		{"timeline_json_replicaset", []string{"timeline", "--no-color", "--full-scan"}, "tests/logs/json-replicaset/*.log"},
-		{"timeline_json_sharding", []string{"timeline", "--sharding", "--no-color", "--full-scan"}, "tests/logs/json-sharded/*.log"},
-		{"summary_json_sharded", []string{"summary", "--no-color"}, "tests/logs/json-sharded/*.log"},
+		// Real logs from every supported release, trimmed and with host names and IPs replaced.
+		// The replica sets go through a stepdown, a restart, a crash and a reconfig. The sharded
+		// clusters have one successful and one failed chunk migration.
+		{"summary_json_replicaset_44", []string{"summary", "--no-color"}, "tests/logs/json-replicaset/4.4/*.log"},
+		{"list_json_replicaset_44", []string{"list", "--all", "--no-color"}, "tests/logs/json-replicaset/4.4/*.log"},
+		{"timeline_json_replicaset_44", []string{"timeline", "--no-color"}, "tests/logs/json-replicaset/4.4/*.log"},
+		{"summary_json_replicaset_50", []string{"summary", "--no-color"}, "tests/logs/json-replicaset/5.0/*.log"},
+		{"list_json_replicaset_50", []string{"list", "--all", "--no-color"}, "tests/logs/json-replicaset/5.0/*.log"},
+		{"timeline_json_replicaset_50", []string{"timeline", "--no-color"}, "tests/logs/json-replicaset/5.0/*.log"},
+		{"summary_json_replicaset_60", []string{"summary", "--no-color"}, "tests/logs/json-replicaset/6.0/*.log"},
+		{"list_json_replicaset_60", []string{"list", "--all", "--no-color"}, "tests/logs/json-replicaset/6.0/*.log"},
+		{"timeline_json_replicaset_60", []string{"timeline", "--no-color"}, "tests/logs/json-replicaset/6.0/*.log"},
+		{"summary_json_replicaset_70", []string{"summary", "--no-color"}, "tests/logs/json-replicaset/7.0/*.log"},
+		{"list_json_replicaset_70", []string{"list", "--all", "--no-color"}, "tests/logs/json-replicaset/7.0/*.log"},
+		{"timeline_json_replicaset_70", []string{"timeline", "--no-color"}, "tests/logs/json-replicaset/7.0/*.log"},
+		{"summary_json_replicaset_80", []string{"summary", "--no-color"}, "tests/logs/json-replicaset/8.0/*.log"},
+		{"list_json_replicaset_80", []string{"list", "--all", "--no-color"}, "tests/logs/json-replicaset/8.0/*.log"},
+		{"timeline_json_replicaset_80", []string{"timeline", "--no-color"}, "tests/logs/json-replicaset/8.0/*.log"},
+		{"summary_json_sharded_44", []string{"summary", "--no-color"}, "tests/logs/json-sharded/4.4/*.log"},
+		{"timeline_json_sharded_44", []string{"timeline", "--sharding", "--no-color"}, "tests/logs/json-sharded/4.4/*.log"},
+		{"summary_json_sharded_80", []string{"summary", "--no-color"}, "tests/logs/json-sharded/8.0/*.log"},
+		{"timeline_json_sharded_80", []string{"timeline", "--sharding", "--no-color"}, "tests/logs/json-sharded/8.0/*.log"},
 	}
 
 	update := os.Getenv("UPDATE_GOLDEN") != ""

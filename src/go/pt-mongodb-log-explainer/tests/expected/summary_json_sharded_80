@@ -1,29 +1,29 @@
-  pt2361-mongos
+  8.0/mongos
     IP:          -
-    Host:Port:   pt2361-mongos:27017
-    Version:     7.0.50
+    Host:Port:   -
+    Version:     8.0.40
     State:       UNKNOWN
 
-Replica Set: cfg
+Replica Set: cfgrs
 ──────────────────────────────────────────────────
-  pt2361-cfg
+  mongo-cfg
     IP:          -
-    Host:Port:   pt2361-cfg:27019
-    Version:     7.0.50
-    State:       PRIMARY
+    Host:Port:   mongo-cfg:27019
+    Version:     8.0.40
+    State:       SECONDARY
 
-Replica Set: sh0
+Replica Set: sh0rs
 ──────────────────────────────────────────────────
-  pt2361-sh0
+  mongo-sh0
     IP:          -
-    Host:Port:   pt2361-sh0:27018
-    Version:     7.0.50
-    State:       PRIMARY
+    Host:Port:   mongo-sh0:27018
+    Version:     8.0.40
+    State:       SECONDARY
 
-Replica Set: sh1
+Replica Set: sh1rs
 ──────────────────────────────────────────────────
-  pt2361-sh1
+  mongo-sh1
     IP:          -
-    Host:Port:   pt2361-sh1:27018
-    Version:     7.0.50
-    State:       PRIMARY
+    Host:Port:   mongo-sh1:27018
+    Version:     8.0.40
+    State:       SECONDARY

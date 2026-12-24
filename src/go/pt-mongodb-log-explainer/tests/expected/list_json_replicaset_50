@@ -1,0 +1,173 @@
+identifier                 mongo-0                                      mongo-1                                      mongo-2                                      
+current path               tests/logs/json-replicaset/5.0/mongo-0.log   tests/logs/json-replicaset/5.0/mongo-1.log   tests/logs/json-replicaset/5.0/mongo-2.log   
+last known ip                                                                                                                                                     
+last known name            mongo-0                                      mongo-1                                      mongo-2                                      
+mongodb version            5.0.33                                       5.0.33                                       5.0.33                                       
+                                                                                                                                                                  
+2026-12-24T02:35:36.392Z   mongod starting                              |                                            |                                            
+2026-12-24T02:35:36.788Z   |                                            mongod starting                              |                                            
+2026-12-24T02:35:37.234Z   |                                            |                                            mongod starting                              
+2026-12-24T02:35:39.831Z   election activity                            |                                            |                                            
+2026-12-24T02:35:39.831Z   replica set reconfig                         |                                            |                                            
+2026-12-24T02:35:39.831Z   write concern                                |                                            |                                            
+2026-12-24T02:35:39.831Z   STARTUP2                                     |                                            |                                            
+2026-12-24T02:35:39.832Z   RECOVERING                                   |                                            |                                            
+2026-12-24T02:35:39.832Z   peer state STARTUP                           |                                            |                                            
+2026-12-24T02:35:39.832Z   peer state STARTUP                           |                                            |                                            
+2026-12-24T02:35:39.857Z   replSet initiate                             |                                            |                                            
+2026-12-24T02:35:39.858Z   SECONDARY                                    |                                            |                                            
+2026-12-24T02:35:40.170Z   |                                            election activity                            election activity                            
+2026-12-24T02:35:40.170Z   |                                            replica set reconfig                         replica set reconfig                         
+2026-12-24T02:35:40.170Z   |                                            write concern                                write concern                                
+2026-12-24T02:35:40.170Z   |                                            STARTUP2                                     STARTUP2                                     
+2026-12-24T02:35:40.171Z   |                                            |                                            peer state SECONDARY                         
+2026-12-24T02:35:40.172Z   |                                            initial sync                                 initial sync                                 
+2026-12-24T02:35:40.172Z   |                                            peer state SECONDARY                         |                                            
+2026-12-24T02:35:40.174Z   |                                            |                                            peer state STARTUP2                          
+2026-12-24T02:35:40.175Z   |                                            peer state STARTUP2                          |                                            
+2026-12-24T02:35:40.193Z   |                                            (repeated x1)initial sync                    |                                            
+2026-12-24T02:35:40.194Z   |                                            |                                            (repeated x1)initial sync                    
+2026-12-24T02:35:40.332Z   peer state STARTUP2                          |                                            |                                            
+2026-12-24T02:35:40.332Z   peer state STARTUP2                          |                                            |                                            
+2026-12-24T02:35:41.213Z   |                                            |                                            initial sync                                 
+2026-12-24T02:35:41.214Z   |                                            initial sync                                 |                                            
+2026-12-24T02:35:41.449Z   |                                            initial sync                                 |                                            
+2026-12-24T02:35:41.449Z   |                                            shutdown                                     |                                            
+2026-12-24T02:35:41.450Z   |                                            initial sync                                 |                                            
+2026-12-24T02:35:41.450Z   |                                            initial sync                                 |                                            
+2026-12-24T02:35:41.459Z   |                                            |                                            initial sync                                 
+2026-12-24T02:35:41.459Z   |                                            |                                            shutdown                                     
+2026-12-24T02:35:41.459Z   |                                            |                                            initial sync                                 
+2026-12-24T02:35:41.459Z   |                                            |                                            initial sync                                 
+2026-12-24T02:35:41.485Z   |                                            initial sync                                 |                                            
+2026-12-24T02:35:41.486Z   |                                            RECOVERING                                   |                                            
+2026-12-24T02:35:41.486Z   |                                            initial sync                                 |                                            
+2026-12-24T02:35:41.486Z   |                                            initial sync done                            |                                            
+2026-12-24T02:35:41.486Z   |                                            SECONDARY                                    |                                            
+2026-12-24T02:35:41.487Z   |                                            |                                            initial sync                                 
+2026-12-24T02:35:41.487Z   |                                            |                                            RECOVERING                                   
+2026-12-24T02:35:41.487Z   |                                            |                                            initial sync                                 
+2026-12-24T02:35:41.487Z   |                                            |                                            initial sync done                            
+2026-12-24T02:35:41.488Z   |                                            |                                            peer state SECONDARY                         
+2026-12-24T02:35:41.488Z   |                                            |                                            SECONDARY                                    
+2026-12-24T02:35:41.986Z   |                                            peer state SECONDARY                         |                                            
+2026-12-24T02:35:50.879Z   (repeated x3)election activity               |                                            |                                            
+2026-12-24T02:35:50.881Z   |                                            election activity                            election activity                            
+2026-12-24T02:35:50.888Z   election activity                            |                                            |                                            
+2026-12-24T02:35:50.888Z   PRIMARY                                      |                                            |                                            
+2026-12-24T02:35:50.890Z   |                                            peer state PRIMARY                           peer state PRIMARY                           
+2026-12-24T02:35:50.891Z   replica set reconfig                         |                                            |                                            
+2026-12-24T02:35:50.896Z   election activity                            |                                            |                                            
+2026-12-24T02:35:50.896Z   replica set reconfig                         |                                            |                                            
+2026-12-24T02:35:50.896Z   write concern                                |                                            |                                            
+2026-12-24T02:35:50.897Z   PRIMARY                                      |                                            |                                            
+2026-12-24T02:35:50.904Z   |                                            election activity                            election activity                            
+2026-12-24T02:35:50.904Z   |                                            replica set reconfig                         replica set reconfig                         
+2026-12-24T02:35:50.904Z   |                                            write concern                                write concern                                
+2026-12-24T02:35:50.987Z   PRIMARY                                      |                                            |                                            
+2026-12-24T02:35:51.036Z   PRIMARY                                      |                                            |                                            
+2026-12-24T02:35:51.668Z   write concern                                |                                            |                                            
+2026-12-24T02:36:56.077Z   write concern                                |                                            |                                            
+2026-12-24T02:36:56.798Z   write concern                                |                                            |                                            
+2026-12-24T02:36:57.441Z   write concern                                |                                            |                                            
+2026-12-24T02:37:11.331Z   SECONDARY                                    |                                            |                                            
+2026-12-24T02:37:11.332Z   election activity                            (repeated x3)election activity               |                                            
+2026-12-24T02:37:11.343Z   election activity                            |                                            election activity                            
+2026-12-24T02:37:11.344Z   |                                            election activity                            |                                            
+2026-12-24T02:37:11.344Z   |                                            PRIMARY                                      |                                            
+2026-12-24T02:37:11.345Z   |                                            replica set reconfig                         |                                            
+2026-12-24T02:37:11.345Z   |                                            election activity                            |                                            
+2026-12-24T02:37:11.345Z   |                                            replica set reconfig                         |                                            
+2026-12-24T02:37:11.345Z   |                                            write concern                                |                                            
+2026-12-24T02:37:11.345Z   |                                            PRIMARY                                      |                                            
+2026-12-24T02:37:11.346Z   |                                            PRIMARY                                      |                                            
+2026-12-24T02:37:11.346Z   |                                            PRIMARY                                      |                                            
+2026-12-24T02:37:11.350Z   election activity                            |                                            |                                            
+2026-12-24T02:37:11.350Z   replica set reconfig                         |                                            |                                            
+2026-12-24T02:37:11.350Z   write concern                                |                                            |                                            
+2026-12-24T02:37:11.351Z   |                                            |                                            election activity                            
+2026-12-24T02:37:11.351Z   |                                            |                                            replica set reconfig                         
+2026-12-24T02:37:11.351Z   |                                            |                                            write concern                                
+2026-12-24T02:37:12.123Z   step down                                    |                                            |                                            
+2026-12-24T02:37:27.137Z   (repeated x8)shutdown                        |                                            |                                            
+2026-12-24T02:37:27.138Z   shutdown                                     |                                            |                                            
+2026-12-24T02:37:27.347Z   (repeated x9)shutdown                        |                                            |                                            
+2026-12-24T02:37:27.356Z   |                                            |                                            peer state DOWN                              
+2026-12-24T02:37:27.407Z   shutdown                                     |                                            |                                            
+2026-12-24T02:37:27.610Z   mongod starting                              |                                            |                                            
+2026-12-24T02:37:27.949Z   election activity                            |                                            |                                            
+2026-12-24T02:37:27.949Z   replica set reconfig                         |                                            |                                            
+2026-12-24T02:37:27.949Z   write concern                                |                                            |                                            
+2026-12-24T02:37:27.949Z   STARTUP2                                     |                                            |                                            
+2026-12-24T02:37:27.950Z   RECOVERING                                   |                                            |                                            
+2026-12-24T02:37:27.951Z   SECONDARY                                    |                                            |                                            
+2026-12-24T02:37:34.286Z   |                                            |                                            peer state DOWN                              
+2026-12-24T02:37:34.455Z   peer state DOWN                              |                                            |                                            
+2026-12-24T02:37:42.516Z   (repeated x3)election activity               |                                            |                                            
+2026-12-24T02:37:42.521Z   |                                            |                                            election activity                            
+2026-12-24T02:37:42.522Z   election activity                            |                                            |                                            
+2026-12-24T02:37:42.522Z   PRIMARY                                      |                                            |                                            
+2026-12-24T02:37:42.525Z   replica set reconfig                         |                                            |                                            
+2026-12-24T02:37:42.525Z   election activity                            |                                            |                                            
+2026-12-24T02:37:42.525Z   replica set reconfig                         |                                            |                                            
+2026-12-24T02:37:42.525Z   write concern                                |                                            |                                            
+2026-12-24T02:37:42.525Z   PRIMARY                                      |                                            |                                            
+2026-12-24T02:37:42.526Z   PRIMARY                                      |                                            election activity                            
+2026-12-24T02:37:42.526Z   PRIMARY                                      |                                            |                                            
+2026-12-24T02:37:42.526Z   |                                            |                                            replica set reconfig                         
+2026-12-24T02:37:42.526Z   |                                            |                                            write concern                                
+2026-12-24T02:37:43.449Z   |                                            mongod starting                              |                                            
+2026-12-24T02:37:43.866Z   |                                            election activity                            |                                            
+2026-12-24T02:37:43.866Z   |                                            replica set reconfig                         |                                            
+2026-12-24T02:37:43.866Z   |                                            write concern                                |                                            
+2026-12-24T02:37:43.866Z   |                                            STARTUP2                                     |                                            
+2026-12-24T02:37:43.866Z   |                                            RECOVERING                                   |                                            
+2026-12-24T02:37:43.867Z   |                                            SECONDARY                                    |                                            
+2026-12-24T02:37:43.868Z   |                                            election activity                            |                                            
+2026-12-24T02:37:43.868Z   |                                            replica set reconfig                         |                                            
+2026-12-24T02:37:43.868Z   |                                            write concern                                |                                            
+2026-12-24T02:37:53.396Z   election activity                            |                                            |                                            
+2026-12-24T02:37:53.396Z   replica set reconfig                         |                                            |                                            
+2026-12-24T02:37:53.396Z   write concern                                |                                            |                                            
+2026-12-24T02:37:53.396Z   replica set reconfig                         |                                            |                                            
+2026-12-24T02:37:53.412Z   election activity                            |                                            |                                            
+2026-12-24T02:37:53.412Z   replica set reconfig                         |                                            |                                            
+2026-12-24T02:37:53.412Z   write concern                                |                                            |                                            
+2026-12-24T02:37:53.414Z   |                                            election activity                            election activity                            
+2026-12-24T02:37:53.414Z   |                                            replica set reconfig                         replica set reconfig                         
+2026-12-24T02:37:53.414Z   |                                            write concern                                write concern                                
+2026-12-24T02:38:16.277Z   step down                                    |                                            |                                            
+2026-12-24T02:38:16.277Z   SECONDARY                                    |                                            |                                            
+2026-12-24T02:38:16.277Z   election activity                            |                                            |                                            
+2026-12-24T02:38:16.278Z   |                                            (repeated x3)election activity               |                                            
+2026-12-24T02:38:16.279Z   |                                            election activity                            |                                            
+2026-12-24T02:38:16.279Z   |                                            PRIMARY                                      |                                            
+2026-12-24T02:38:16.280Z   |                                            replica set reconfig                         |                                            
+2026-12-24T02:38:16.280Z   |                                            election activity                            |                                            
+2026-12-24T02:38:16.280Z   |                                            replica set reconfig                         |                                            
+2026-12-24T02:38:16.280Z   |                                            write concern                                |                                            
+2026-12-24T02:38:16.280Z   |                                            PRIMARY                                      |                                            
+2026-12-24T02:38:16.281Z   election activity                            PRIMARY                                      election activity                            
+2026-12-24T02:38:16.281Z   |                                            PRIMARY                                      |                                            
+2026-12-24T02:38:16.281Z   replica set reconfig                         |                                            replica set reconfig                         
+2026-12-24T02:38:16.281Z   write concern                                |                                            write concern                                
+2026-12-24T02:38:32.297Z   shutdown                                     |                                            |                                            
+2026-12-24T02:38:32.297Z   shutdown                                     |                                            |                                            
+2026-12-24T02:38:32.307Z   |                                            |                                            peer state DOWN                              
+2026-12-24T02:38:32.433Z   |                                            step down                                    |                                            
+2026-12-24T02:38:32.433Z   |                                            SECONDARY                                    |                                            
+2026-12-24T02:38:32.434Z   |                                            election activity                            (repeated x6)election activity               
+2026-12-24T02:38:34.286Z   |                                            peer state DOWN                              |                                            
+2026-12-24T02:38:43.428Z   |                                            |                                            election activity                            
+2026-12-24T02:38:47.447Z   |                                            (repeated x19)shutdown                       |                                            
+2026-12-24T02:38:48.454Z   |                                            shutdown                                     |                                            
+2026-12-24T02:38:48.599Z   |                                            |                                            step down                                    
+2026-12-24T02:38:48.810Z   |                                            |                                            peer state DOWN                              
+2026-12-24T02:39:03.614Z   |                                            |                                            (repeated x19)shutdown                       
+2026-12-24T02:39:04.326Z   |                                            |                                            shutdown                                     
+                                                                                                                                                                  
+identifier                 mongo-0                                      mongo-1                                      mongo-2                                      
+current path               tests/logs/json-replicaset/5.0/mongo-0.log   tests/logs/json-replicaset/5.0/mongo-1.log   tests/logs/json-replicaset/5.0/mongo-2.log   
+last known ip                                                                                                                                                     
+last known name            mongo-0                                      mongo-1                                      mongo-2                                      
+mongodb version            5.0.33                                       5.0.33                                       5.0.33                                       
