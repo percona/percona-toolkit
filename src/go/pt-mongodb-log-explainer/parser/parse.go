@@ -163,6 +163,9 @@ func classifyJSON(msg, c string, attr map[string]interface{}, raw string) (event
 		return "NODE_LISTEN", types.CatNode, types.StatusInfo, msg
 	case strings.Contains(lm, "mongodb starting"):
 		return "PROCESS_START", types.CatNode, types.StatusSuccess, msg
+	case strings.HasPrefix(lm, "shutting down the "):
+		// One of the many subsystem lines of a clean stop, not an event of that subsystem.
+		return "", "", types.StatusUnknown, ""
 	case isProcessShutdown(lm):
 		return "PROCESS_SHUTDOWN", types.CatFailure, types.StatusWarn, msg
 	case strings.Contains(lm, "transition to primary"):

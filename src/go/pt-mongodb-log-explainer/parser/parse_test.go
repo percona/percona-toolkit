@@ -38,6 +38,7 @@ func TestClassificationRejectsFalsePositives(t *testing.T) {
 		{`{"t":{"$date":"2024-06-01T12:00:00.000Z"},"s":"I","c":"INITSYNC","msg":"Initial syncer oplog truncation finished","attr":{}}`, "INITIAL_SYNC"},
 		{`{"t":{"$date":"2024-06-01T12:00:00.000Z"},"s":"I","c":"CONTROL","msg":"mongod startup complete","attr":{}}`, ""},
 		{`{"t":{"$date":"2024-06-01T12:00:00.000Z"},"s":"I","c":"CONTROL","msg":"Shutting down the ShardingInitializationMongoD","attr":{}}`, ""},
+		{`{"t":{"$date":"2024-06-01T12:00:00.000Z"},"s":"I","c":"SHARDING","msg":"Shutting down the MigrationUtilExecutor","attr":{}}`, ""},
 		{`{"t":{"$date":"2024-06-01T12:00:00.000Z"},"s":"I","c":"CONTROL","msg":"Now exiting","attr":{}}`, "PROCESS_SHUTDOWN"},
 		{`{"t":{"$date":"2024-06-01T12:00:00.000Z"},"s":"I","c":"ELECTION","msg":"Not starting an election, since we are not an electable single node"}`, ""},
 	}
