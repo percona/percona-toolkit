@@ -223,6 +223,8 @@ func classifyJSON(msg, c string, attr map[string]interface{}, raw string) (event
 		return "MEMBER_UNREACHABLE", types.CatTopology, types.StatusFailure, jsonAttrSummary(attr, msg)
 
 	// --- Sharding: specific migration lifecycle (must precede generic chunk/balancer cases) ---
+	case isMigrationFailure(lm, attr):
+		return "CHUNK_MIGRATION", types.CatSharding, types.StatusFailure, "phase=abort " + jsonAttrSummary(attr, msg)
 	case lc == "migrate" || strings.Contains(lm, "chunk migration") || strings.Contains(lm, "migration started") || strings.Contains(lm, "migration committed") || strings.Contains(lm, "migration aborted") || strings.Contains(lm, "migration finished") || strings.Contains(lm, "unregistering donate"):
 		phase, st, ok := migrationPhase(lm)
 		if !ok {
@@ -574,6 +576,18 @@ func initialSyncStatus(low string) types.EventStatus {
 		return types.StatusSuccess
 	}
 	return types.StatusInfo
+}
+
+// isMigrationFailure matches the records mongod writes when a chunk migration fails.
+// None of them says "migration aborted" or "migration failed" in the message:
+// the recipient logs "Error during migration", the donor logs "Error while doing
+// moveChunk", and the coordinator records the outcome in attr.decision.
+func isMigrationFailure(low string, attr map[string]interface{}) bool {
+	if strings.Contains(low, "error during migration") || strings.Contains(low, "error while doing movechunk") {
+		return true
+	}
+	decision, _ := attr["decision"].(string)
+	return strings.Contains(low, "migrationcoordinator") && strings.EqualFold(decision, "aborted")
 }
 
 func migrationPhase(low string) (string, types.EventStatus, bool) {

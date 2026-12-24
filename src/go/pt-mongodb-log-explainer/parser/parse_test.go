@@ -137,3 +137,30 @@ func TestControlCharactersAreRemovedFromIdentity(t *testing.T) {
 		t.Error("node label is empty")
 	}
 }
+
+// Records from a real MongoDB 7.0 migration that failed with ExceededTimeLimit.
+func TestFailedMigrationIsReportedAsFailure(t *testing.T) {
+	const prefix = `{"t":{"$date":"2024-06-01T12:00:00.000Z"},"s":"I",`
+	cases := []struct {
+		rest   string
+		status string
+		phase  string
+	}{
+		{`"c":"SHARDING","id":22016,"msg":"Starting chunk migration donation","attr":{"requestParameters":{"_shardsvrMoveRange":"demo.a"}}}`, "INFO", "phase=start"},
+		{`"c":"MIGRATE","id":21998,"msg":"Error during migration","attr":{"error":"ExceededTimeLimit: Failed to delete orphaned demo.a range"}}`, "FAILURE", "phase=abort"},
+		{`"c":"MIGRATE","id":23893,"msg":"MigrationCoordinator delivering decision to self and to recipient","attr":{"decision":"aborted","migrationId":{"uuid":{"$uuid":"19ca4433-8dd7-490e-a4d2-e4c37029a264"}}}}`, "FAILURE", "phase=abort"},
+		{`"c":"SHARDING","id":23777,"msg":"Error while doing moveChunk","attr":{"error":"OperationFailed: Data transfer error: ExceededTimeLimit"}}`, "FAILURE", "phase=abort"},
+		{`"c":"MIGRATE","id":23893,"msg":"MigrationCoordinator delivering decision to self and to recipient","attr":{"decision":"committed"}}`, "INFO", "phase=progress"},
+	}
+	ctx := &ScanContext{}
+	for _, tc := range cases {
+		ev := ParseLine("n.log", prefix+tc.rest, ctx)
+		if ev == nil {
+			t.Errorf("%s: no event", tc.rest)
+			continue
+		}
+		if ev.EventType != "CHUNK_MIGRATION" || string(ev.Status) != tc.status || !strings.Contains(ev.Details, tc.phase) {
+			t.Errorf("%s: got %s/%s %q, want CHUNK_MIGRATION/%s %s", tc.rest, ev.EventType, ev.Status, ev.Details, tc.status, tc.phase)
+		}
+	}
+}
