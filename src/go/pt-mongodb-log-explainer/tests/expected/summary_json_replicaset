@@ -1,0 +1,17 @@
+Replica Set: rs0
+──────────────────────────────────────────────────
+  pt2361-rs-0
+    IP:          -
+    Host:Port:   pt2361-rs-0:27017
+    Version:     7.0.50
+    State:       SECONDARY
+  pt2361-rs-1
+    IP:          -
+    Host:Port:   pt2361-rs-1:27017
+    Version:     7.0.50
+    State:       SECONDARY
+  pt2361-rs-2
+    IP:          -
+    Host:Port:   pt2361-rs-2:27017
+    Version:     7.0.50
+    State:       PRIMARY

@@ -1,6 +1,14 @@
 Release Notes
 ***************
 
+Unreleased
+==============================
+
+New Features
+------------------------------------------------------------
+
+* Add ``pt-mongodb-log-explainer`` to analyze MongoDB ``mongod`` and ``mongos`` logs.
+
 v3.7.1-3 released 2026-04-17
 ==============================
 

@@ -1,0 +1,211 @@
+identifier                 pt2361-rs-0                           pt2361-rs-1                           pt2361-rs-2                           
+current path               tests/logs/json-replicaset/rs-0.log   tests/logs/json-replicaset/rs-1.log   tests/logs/json-replicaset/rs-2.log   
+last known ip                                                                                                                                
+last known name            pt2361-rs-0                           pt2361-rs-1                           pt2361-rs-2                           
+mongodb version            7.0.50                                7.0.50                                7.0.50                                
+                                                                                                                                             
+2026-12-22T01:45:40.969Z   mongod starting                       |                                     |                                     
+2026-12-22T01:45:41.096Z   |                                     mongod starting                       |                                     
+2026-12-22T01:45:41.103Z   election activity                     |                                     |                                     
+2026-12-22T01:45:41.108Z   election activity                     |                                     |                                     
+2026-12-22T01:45:41.108Z   election activity                     |                                     |                                     
+2026-12-22T01:45:41.119Z   initial sync                          |                                     |                                     
+2026-12-22T01:45:41.222Z   |                                     |                                     mongod starting                       
+2026-12-22T01:45:41.234Z   |                                     election activity                     |                                     
+2026-12-22T01:45:41.239Z   |                                     election activity                     |                                     
+2026-12-22T01:45:41.239Z   |                                     election activity                     |                                     
+2026-12-22T01:45:41.249Z   |                                     initial sync                          |                                     
+2026-12-22T01:45:41.353Z   |                                     |                                     election activity                     
+2026-12-22T01:45:41.356Z   |                                     |                                     election activity                     
+2026-12-22T01:45:41.356Z   |                                     |                                     election activity                     
+2026-12-22T01:45:41.369Z   |                                     |                                     initial sync                          
+2026-12-22T01:45:45.481Z   replSet initiate                      |                                     |                                     
+2026-12-22T01:45:45.492Z   replSet initiate                      |                                     |                                     
+2026-12-22T01:45:45.571Z   replSet initiate                      |                                     |                                     
+2026-12-22T01:45:45.574Z   election activity                     |                                     |                                     
+2026-12-22T01:45:45.574Z   replica set reconfig                  |                                     |                                     
+2026-12-22T01:45:45.574Z   write concern                         |                                     |                                     
+2026-12-22T01:45:45.574Z   STARTUP2                              |                                     |                                     
+2026-12-22T01:45:45.574Z   initial sync                          |                                     |                                     
+2026-12-22T01:45:45.574Z   peer state STARTUP                    |                                     |                                     
+2026-12-22T01:45:45.574Z   RECOVERING                            |                                     |                                     
+2026-12-22T01:45:45.574Z   peer state STARTUP                    |                                     |                                     
+2026-12-22T01:45:45.603Z   replSet initiate                      |                                     |                                     
+2026-12-22T01:45:45.603Z   SECONDARY                             |                                     |                                     
+2026-12-22T01:45:46.011Z   |                                     election activity                     election activity                     
+2026-12-22T01:45:46.011Z   |                                     replica set reconfig                  replica set reconfig                  
+2026-12-22T01:45:46.011Z   |                                     write concern                         write concern                         
+2026-12-22T01:45:46.011Z   |                                     STARTUP2                              STARTUP2                              
+2026-12-22T01:45:46.012Z   peer state STARTUP2                   |                                     |                                     
+2026-12-22T01:45:46.012Z   peer state STARTUP2                   initial sync                          initial sync                          
+2026-12-22T01:45:46.012Z   |                                     peer state SECONDARY                  |                                     
+2026-12-22T01:45:46.012Z   |                                     |                                     peer state SECONDARY                  
+2026-12-22T01:45:46.012Z   |                                     peer state STARTUP2                   |                                     
+2026-12-22T01:45:46.013Z   |                                     |                                     peer state STARTUP2                   
+2026-12-22T01:45:46.015Z   |                                     |                                     initial sync                          
+2026-12-22T01:45:46.015Z   |                                     |                                     initial sync                          
+2026-12-22T01:45:46.022Z   |                                     initial sync                          |                                     
+2026-12-22T01:45:46.022Z   |                                     initial sync                          |                                     
+2026-12-22T01:45:46.024Z   |                                     |                                     initial sync                          
+2026-12-22T01:45:46.056Z   |                                     |                                     initial sync                          
+2026-12-22T01:45:46.077Z   |                                     |                                     initial sync                          
+2026-12-22T01:45:46.077Z   |                                     |                                     shutdown                              
+2026-12-22T01:45:46.077Z   |                                     |                                     initial sync                          
+2026-12-22T01:45:46.077Z   |                                     |                                     initial sync                          
+2026-12-22T01:45:46.088Z   |                                     |                                     initial sync                          
+2026-12-22T01:45:46.088Z   |                                     |                                     RECOVERING                            
+2026-12-22T01:45:46.089Z   |                                     |                                     SECONDARY                             
+2026-12-22T01:45:46.512Z   peer state SECONDARY                  peer state SECONDARY                  |                                     
+2026-12-22T01:45:46.828Z   |                                     initial sync                          |                                     
+2026-12-22T01:45:47.025Z   |                                     initial sync                          |                                     
+2026-12-22T01:45:47.050Z   |                                     initial sync                          |                                     
+2026-12-22T01:45:47.066Z   |                                     initial sync                          |                                     
+2026-12-22T01:45:47.066Z   |                                     shutdown                              |                                     
+2026-12-22T01:45:47.066Z   |                                     initial sync                          |                                     
+2026-12-22T01:45:47.066Z   |                                     initial sync                          |                                     
+2026-12-22T01:45:47.072Z   |                                     initial sync                          |                                     
+2026-12-22T01:45:47.072Z   |                                     RECOVERING                            |                                     
+2026-12-22T01:45:47.073Z   |                                     SECONDARY                             |                                     
+2026-12-22T01:45:47.074Z   peer state SECONDARY                  |                                     |                                     
+2026-12-22T01:45:47.089Z   |                                     |                                     peer state SECONDARY                  
+2026-12-22T01:45:56.390Z   election activity                     election activity                     (repeated x5)election activity        
+2026-12-22T01:45:56.392Z   election activity                     election activity                     |                                     
+2026-12-22T01:45:56.393Z   peer state PRIMARY                    peer state PRIMARY                    election activity                     
+2026-12-22T01:45:56.393Z   |                                     |                                     PRIMARY                               
+2026-12-22T01:45:56.394Z   |                                     |                                     replica set reconfig                  
+2026-12-22T01:45:56.394Z   |                                     |                                     election activity                     
+2026-12-22T01:45:56.394Z   |                                     |                                     replica set reconfig                  
+2026-12-22T01:45:56.394Z   |                                     |                                     write concern                         
+2026-12-22T01:45:56.394Z   |                                     |                                     PRIMARY                               
+2026-12-22T01:45:56.395Z   election activity                     |                                     |                                     
+2026-12-22T01:45:56.395Z   replica set reconfig                  |                                     |                                     
+2026-12-22T01:45:56.395Z   write concern                         |                                     |                                     
+2026-12-22T01:45:56.396Z   |                                     election activity                     |                                     
+2026-12-22T01:45:56.396Z   |                                     replica set reconfig                  |                                     
+2026-12-22T01:45:56.396Z   |                                     write concern                         |                                     
+2026-12-22T01:45:56.408Z   |                                     |                                     PRIMARY                               
+2026-12-22T01:45:56.416Z   |                                     |                                     PRIMARY                               
+2026-12-22T01:46:14.431Z   |                                     step down                             |                                     
+2026-12-22T01:46:24.644Z   |                                     mongod starting                       |                                     
+2026-12-22T01:46:24.899Z   peer state DOWN                       |                                     |                                     
+2026-12-22T01:46:24.969Z   |                                     initial sync                          |                                     
+2026-12-22T01:46:24.969Z   |                                     election activity                     |                                     
+2026-12-22T01:46:24.969Z   |                                     replica set reconfig                  |                                     
+2026-12-22T01:46:24.969Z   |                                     write concern                         |                                     
+2026-12-22T01:46:24.969Z   |                                     STARTUP2                              |                                     
+2026-12-22T01:46:24.970Z   |                                     initial sync                          |                                     
+2026-12-22T01:46:24.970Z   |                                     RECOVERING                            |                                     
+2026-12-22T01:46:24.970Z   |                                     SECONDARY                             |                                     
+2026-12-22T01:46:24.971Z   |                                     peer state PRIMARY                    |                                     
+2026-12-22T01:46:24.971Z   |                                     peer state SECONDARY                  |                                     
+2026-12-22T01:46:25.397Z   peer state SECONDARY                  |                                     |                                     
+2026-12-22T01:46:28.646Z   peer state DOWN                       |                                     |                                     
+2026-12-22T01:46:28.648Z   |                                     peer state DOWN                       |                                     
+2026-12-22T01:46:30.913Z   |                                     |                                     mongod starting                       
+2026-12-22T01:46:31.418Z   |                                     |                                     initial sync                          
+2026-12-22T01:46:31.419Z   |                                     |                                     election activity                     
+2026-12-22T01:46:31.419Z   |                                     |                                     replica set reconfig                  
+2026-12-22T01:46:31.419Z   |                                     |                                     write concern                         
+2026-12-22T01:46:31.419Z   |                                     |                                     STARTUP2                              
+2026-12-22T01:46:31.419Z   |                                     |                                     initial sync                          
+2026-12-22T01:46:31.419Z   |                                     |                                     RECOVERING                            
+2026-12-22T01:46:31.420Z   |                                     |                                     peer state SECONDARY                  
+2026-12-22T01:46:31.420Z   |                                     |                                     peer state SECONDARY                  
+2026-12-22T01:46:31.420Z   |                                     |                                     SECONDARY                             
+2026-12-22T01:46:31.662Z   |                                     peer state SECONDARY                  |                                     
+2026-12-22T01:46:31.672Z   peer state SECONDARY                  |                                     |                                     
+2026-12-22T01:46:38.227Z   election activity                     (repeated x5)election activity        election activity                     
+2026-12-22T01:46:38.229Z   election activity                     |                                     election activity                     
+2026-12-22T01:46:38.231Z   |                                     election activity                     |                                     
+2026-12-22T01:46:38.231Z   |                                     PRIMARY                               |                                     
+2026-12-22T01:46:38.232Z   peer state PRIMARY                    |                                     peer state PRIMARY                    
+2026-12-22T01:46:38.232Z   |                                     replica set reconfig                  |                                     
+2026-12-22T01:46:38.233Z   |                                     election activity                     |                                     
+2026-12-22T01:46:38.233Z   |                                     replica set reconfig                  |                                     
+2026-12-22T01:46:38.233Z   |                                     write concern                         |                                     
+2026-12-22T01:46:38.233Z   |                                     PRIMARY                               |                                     
+2026-12-22T01:46:38.234Z   |                                     PRIMARY                               |                                     
+2026-12-22T01:46:38.234Z   election activity                     |                                     |                                     
+2026-12-22T01:46:38.234Z   replica set reconfig                  PRIMARY                               |                                     
+2026-12-22T01:46:38.234Z   write concern                         |                                     |                                     
+2026-12-22T01:46:38.235Z   |                                     |                                     election activity                     
+2026-12-22T01:46:38.235Z   |                                     |                                     replica set reconfig                  
+2026-12-22T01:46:38.235Z   |                                     |                                     write concern                         
+2026-12-22T01:46:42.288Z   (repeated x4)election activity        SECONDARY                             |                                     
+2026-12-22T01:46:42.288Z   |                                     election activity                     |                                     
+2026-12-22T01:46:42.289Z   |                                     election activity                     election activity                     
+2026-12-22T01:46:42.290Z   election activity                     peer state PRIMARY                    peer state SECONDARY                  
+2026-12-22T01:46:42.290Z   PRIMARY                               |                                     peer state PRIMARY                    
+2026-12-22T01:46:42.290Z   peer state SECONDARY                  |                                     |                                     
+2026-12-22T01:46:42.291Z   replica set reconfig                  |                                     |                                     
+2026-12-22T01:46:42.291Z   election activity                     |                                     |                                     
+2026-12-22T01:46:42.291Z   replica set reconfig                  |                                     |                                     
+2026-12-22T01:46:42.291Z   write concern                         |                                     |                                     
+2026-12-22T01:46:42.291Z   PRIMARY                               |                                     |                                     
+2026-12-22T01:46:42.291Z   PRIMARY                               |                                     |                                     
+2026-12-22T01:46:42.292Z   |                                     |                                     election activity                     
+2026-12-22T01:46:42.292Z   PRIMARY                               election activity                     |                                     
+2026-12-22T01:46:42.292Z   |                                     |                                     replica set reconfig                  
+2026-12-22T01:46:42.292Z   |                                     replica set reconfig                  write concern                         
+2026-12-22T01:46:42.292Z   |                                     write concern                         |                                     
+2026-12-22T01:46:48.633Z   |                                     |                                     step down                             
+2026-12-22T01:46:58.795Z   |                                     peer state DOWN                       |                                     
+2026-12-22T01:46:58.857Z   |                                     |                                     mongod starting                       
+2026-12-22T01:46:59.191Z   |                                     |                                     election activity                     
+2026-12-22T01:46:59.191Z   |                                     |                                     replica set reconfig                  
+2026-12-22T01:46:59.191Z   |                                     |                                     write concern                         
+2026-12-22T01:46:59.191Z   |                                     |                                     STARTUP2                              
+2026-12-22T01:46:59.192Z   |                                     |                                     initial sync                          
+2026-12-22T01:46:59.192Z   |                                     |                                     initial sync                          
+2026-12-22T01:46:59.192Z   |                                     |                                     RECOVERING                            
+2026-12-22T01:46:59.192Z   |                                     |                                     SECONDARY                             
+2026-12-22T01:46:59.193Z   |                                     |                                     peer state PRIMARY                    
+2026-12-22T01:46:59.193Z   |                                     |                                     peer state SECONDARY                  
+2026-12-22T01:47:00.293Z   |                                     peer state SECONDARY                  |                                     
+2026-12-22T01:47:03.855Z   |                                     peer state DOWN                       |                                     
+2026-12-22T01:47:05.196Z   |                                     |                                     peer state DOWN                       
+2026-12-22T01:47:06.065Z   mongod starting                       |                                     |                                     
+2026-12-22T01:47:06.324Z   initial sync                          |                                     |                                     
+2026-12-22T01:47:06.324Z   election activity                     |                                     |                                     
+2026-12-22T01:47:06.324Z   replica set reconfig                  |                                     |                                     
+2026-12-22T01:47:06.324Z   write concern                         |                                     |                                     
+2026-12-22T01:47:06.324Z   STARTUP2                              |                                     |                                     
+2026-12-22T01:47:06.325Z   initial sync                          |                                     |                                     
+2026-12-22T01:47:06.325Z   RECOVERING                            |                                     |                                     
+2026-12-22T01:47:06.325Z   peer state SECONDARY                  |                                     |                                     
+2026-12-22T01:47:06.325Z   peer state SECONDARY                  |                                     |                                     
+2026-12-22T01:47:06.326Z   SECONDARY                             |                                     |                                     
+2026-12-22T01:47:06.368Z   |                                     peer state SECONDARY                  |                                     
+2026-12-22T01:47:07.196Z   |                                     |                                     peer state SECONDARY                  
+2026-12-22T01:47:13.331Z   election activity                     election activity                     (repeated x5)election activity        
+2026-12-22T01:47:13.333Z   election activity                     election activity                     |                                     
+2026-12-22T01:47:13.334Z   |                                     |                                     election activity                     
+2026-12-22T01:47:13.334Z   |                                     |                                     PRIMARY                               
+2026-12-22T01:47:13.335Z   peer state PRIMARY                    |                                     |                                     
+2026-12-22T01:47:13.335Z   |                                     peer state PRIMARY                    |                                     
+2026-12-22T01:47:13.336Z   |                                     |                                     replica set reconfig                  
+2026-12-22T01:47:13.336Z   |                                     |                                     election activity                     
+2026-12-22T01:47:13.336Z   |                                     |                                     replica set reconfig                  
+2026-12-22T01:47:13.336Z   |                                     |                                     write concern                         
+2026-12-22T01:47:13.336Z   |                                     |                                     PRIMARY                               
+2026-12-22T01:47:13.337Z   |                                     |                                     PRIMARY                               
+2026-12-22T01:47:13.337Z   election activity                     election activity                     |                                     
+2026-12-22T01:47:13.337Z   |                                     |                                     PRIMARY                               
+2026-12-22T01:47:13.337Z   replica set reconfig                  replica set reconfig                  |                                     
+2026-12-22T01:47:13.337Z   write concern                         write concern                         |                                     
+2026-12-22T01:47:19.155Z   |                                     |                                     election activity                     
+2026-12-22T01:47:19.155Z   |                                     |                                     replica set reconfig                  
+2026-12-22T01:47:19.155Z   |                                     |                                     write concern                         
+2026-12-22T01:47:19.155Z   |                                     |                                     replica set reconfig                  
+2026-12-22T01:47:19.157Z   |                                     |                                     election activity                     
+2026-12-22T01:47:19.157Z   |                                     |                                     replica set reconfig                  
+2026-12-22T01:47:19.157Z   |                                     |                                     write concern                         
+2026-12-22T01:47:19.158Z   election activity                     election activity                     |                                     
+2026-12-22T01:47:19.158Z   replica set reconfig                  replica set reconfig                  |                                     
+2026-12-22T01:47:19.158Z   write concern                         write concern                         |                                     
+                                                                                                                                             
+identifier                 pt2361-rs-0                           pt2361-rs-1                           pt2361-rs-2                           
+current path               tests/logs/json-replicaset/rs-0.log   tests/logs/json-replicaset/rs-1.log   tests/logs/json-replicaset/rs-2.log   
+last known ip                                                                                                                                
+last known name            pt2361-rs-0                           pt2361-rs-1                           pt2361-rs-2                           
+mongodb version            7.0.50                                7.0.50                                7.0.50                                

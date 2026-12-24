@@ -1,0 +1,29 @@
+  pt2361-mongos
+    IP:          -
+    Host:Port:   pt2361-mongos:27017
+    Version:     7.0.50
+    State:       UNKNOWN
+
+Replica Set: cfg
+──────────────────────────────────────────────────
+  pt2361-cfg
+    IP:          -
+    Host:Port:   pt2361-cfg:27019
+    Version:     7.0.50
+    State:       PRIMARY
+
+Replica Set: sh0
+──────────────────────────────────────────────────
+  pt2361-sh0
+    IP:          -
+    Host:Port:   pt2361-sh0:27018
+    Version:     7.0.50
+    State:       PRIMARY
+
+Replica Set: sh1
+──────────────────────────────────────────────────
+  pt2361-sh1
+    IP:          -
+    Host:Port:   pt2361-sh1:27018
+    Version:     7.0.50
+    State:       PRIMARY
