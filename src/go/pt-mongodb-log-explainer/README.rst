@@ -392,7 +392,8 @@ Compatibility
 Known issues
 ============
 
-* ``whois`` reads its input twice. When the log is passed as a pipe, for example ``<(zcat mongod.log.gz)``, the replica set member ID can be missing from the output. Decompress the file first to get the full result
+* In MongoDB 4.2 text logs, the start and the end of a chunk migration are not linked
+* ``list`` and ``whois`` are slower than ``timeline`` on large files. Use ``--since`` and ``--until`` to limit ``list``
 
 Authors
 =======

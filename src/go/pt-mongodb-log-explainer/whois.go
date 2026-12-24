@@ -56,8 +56,15 @@ func (w *whois) Run() error {
 		w.Search = utils.ShortNodeName(w.Search)
 	}
 
+	paths, cleanup, err := spoolPipes(w.Paths)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	w.Paths = paths
+
 	// Phase 1: run the grep/regex pipeline to populate the translate DB.
-	_, regexErr := timelineFromPaths(CLI.Whois.Paths, regex.AllRegexes())
+	_, regexErr := timelineFromPaths(w.Paths, regex.AllRegexes())
 
 	// Phase 2: run the structured parser pipeline to extract richer MongoDB identity.
 	if err := fillTranslateDB(w.Paths); err != nil {

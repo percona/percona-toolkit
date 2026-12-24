@@ -26,6 +26,10 @@ func init() {
 	setType(types.StatesRegexType, StatesMap)
 }
 
+// stateMessageRE matches messages that report a state. Others only mention one, such as
+// "Upon transition to SECONDARY, this field will be automatically removed".
+var stateMessageRE = regexp.MustCompile(`^(?:member .*is now in state |transition to |entering .* state|replica set member state:)`)
+
 var StatesMap = types.RegexMap{
 	"RegexTransitionPrimary": &types.LogRegex{
 		Regex:         regexp.MustCompile(`(?i)transition to primary`),
@@ -45,7 +49,7 @@ var StatesMap = types.RegexMap{
 		InternalRegex: regexp.MustCompile(`(?i)(?:in state |transition to (?:member state )?|entering |Member State:\s*)(?:RS_)?(?P<st>PRIMARY|SECONDARY|ARBITER|STARTUP2?|RECOVERING|ROLLBACK|REMOVED|DOWN)`),
 		Handler: func(submatches map[string]string, logCtx types.LogCtx, line string, _ time.Time) (types.LogCtx, types.LogDisplayer) {
 			st := strings.ToUpper(submatches["st"])
-			if msg := logMessage(line); st == "" || !strings.Contains(msg, strings.ToLower(st)) {
+			if msg := logMessage(line); st == "" || !stateMessageRE.MatchString(msg) {
 				return logCtx, nil
 			}
 			// "Member is now in state" with hostAndPort describes a peer.

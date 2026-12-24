@@ -91,8 +91,8 @@ mongodb version            4.4.30                                       4.4.30  
 2026-12-24T02:36:31.961Z   replica set reconfig                         |                                            |                                            
 2026-12-24T02:36:31.965Z   |                                            |                                            replica set reconfig                         
 2026-12-24T02:36:31.966Z   |                                            replica set reconfig                         |                                            
-2026-12-24T02:36:54.419Z   step down                                    |                                            |                                            
 2026-12-24T02:36:54.419Z   SECONDARY                                    |                                            |                                            
+2026-12-24T02:36:54.419Z   step down                                    |                                            |                                            
 2026-12-24T02:36:54.420Z   election activity                            (repeated x3)election activity               |                                            
 2026-12-24T02:36:54.424Z   |                                            election activity                            |                                            
 2026-12-24T02:36:54.424Z   |                                            PRIMARY                                      |                                            
@@ -103,8 +103,8 @@ mongodb version            4.4.30                                       4.4.30  
 2026-12-24T02:36:54.433Z   |                                            PRIMARY                                      |                                            
 2026-12-24T02:36:54.434Z   |                                            |                                            replica set reconfig                         
 2026-12-24T02:36:55.501Z   shutdown                                     |                                            |                                            
-2026-12-24T02:36:56.158Z   |                                            step down                                    |                                            
 2026-12-24T02:36:56.159Z   |                                            SECONDARY                                    |                                            
+2026-12-24T02:36:56.159Z   |                                            step down                                    |                                            
 2026-12-24T02:36:56.159Z   |                                            election activity                            |                                            
 2026-12-24T02:36:56.160Z   |                                            |                                            (repeated x3)election activity               
 2026-12-24T02:36:56.163Z   |                                            |                                            election activity                            

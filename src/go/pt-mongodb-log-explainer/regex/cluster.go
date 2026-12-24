@@ -52,14 +52,21 @@ var ClusterMap = types.RegexMap{
 	},
 
 	"RegexStepDown": &types.LogRegex{
-		Regex:         regexp.MustCompile(`(?i)stepped down|Stepping down|Attempting to step down`),
-		InternalRegex: regexp.MustCompile(`(?i)(stepped down|Stepping down|Attempting to step down)`),
+		Regex:         regexp.MustCompile(`(?i)stepped down|Stepping down|Attempting to step down|"oldState"\s*:\s*"PRIMARY"|from PRIMARY`),
+		InternalRegex: regexp.MustCompile(`(?i)(stepped down|Stepping down|Attempting to step down|"oldState"\s*:\s*"PRIMARY"|from PRIMARY)`),
 		Handler: func(_ map[string]string, logCtx types.LogCtx, line string, _ time.Time) (types.LogCtx, types.LogDisplayer) {
 			msg := logMessage(line)
-			// Every node writes "Stepping down the ReplicationCoordinator for shutdown",
-			// so it counts only on the primary.
-			if (strings.Contains(msg, "stepping down the replicationcoordinator") && !logCtx.IsPrimary()) ||
-				!(strings.Contains(msg, "stepped down") || strings.Contains(msg, "stepping down") || strings.Contains(msg, "step down")) {
+			switch {
+			case strings.HasPrefix(msg, "attempting to step down"), strings.HasPrefix(msg, "stepping down the replicationcoordinator"):
+				// The command can fail, and every node writes the shutdown line.
+				logCtx.StepDownPending = logCtx.State() == "" || logCtx.IsPrimary()
+				return logCtx, nil
+			case msg == "replica set state transition", strings.HasPrefix(msg, "transition to"):
+				if !logCtx.StepDownPending {
+					return logCtx, nil
+				}
+				logCtx.StepDownPending = false
+			case !strings.Contains(msg, "stepped down") && !strings.Contains(msg, "stepping down"):
 				return logCtx, nil
 			}
 			return logCtx, types.SimpleDisplayer(utils.Paint(utils.YellowText, "step down"))

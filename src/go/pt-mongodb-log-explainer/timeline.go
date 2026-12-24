@@ -90,25 +90,21 @@ func (t *timeline) Run() error {
 	labels := parser.FallbackLabels(t.Paths)
 	for _, path := range t.Paths {
 		ctx := &parser.ScanContext{Label: labels[path]}
-		var fileEvents []*types.StructuredEvent
+		var allEvents []*types.StructuredEvent
 		err := collect.ForEachLine(path, CLI.GrepCmd, !t.FullScan && !CLI.ScanWithoutGrep, func(line string) error {
 			ev := parser.ParseLine(path, line, ctx)
 			if ev == nil {
 				return nil
 			}
-			if CLI.Since != nil && ev.Time.Before(*CLI.Since) {
-				return nil
-			}
-			if CLI.Until != nil && ev.Time.After(*CLI.Until) {
-				return nil
-			}
 			ev.Time = ev.Time.In(loc)
-			fileEvents = append(fileEvents, ev)
+			allEvents = append(allEvents, ev)
 			return nil
 		})
 		if err != nil {
 			return err
 		}
+		parser.ConfirmStepDowns(allEvents)
+		fileEvents := inWindow(allEvents)
 		label := ctx.NodeLabel()
 		hp := ctx.HostPort()
 		for _, ev := range fileEvents {
@@ -157,4 +153,20 @@ func (t *timeline) Run() error {
 		return renderer.WriteJSON(os.Stdout, out)
 	}
 	return renderer.WriteHuman(os.Stdout, out, t.Highlight && !CLI.NoColor)
+}
+
+// inWindow applies --since and --until. It runs after a file is read, because lines
+// before the window tell which state the node was in.
+func inWindow(evts []*types.StructuredEvent) []*types.StructuredEvent {
+	if CLI.Since == nil && CLI.Until == nil {
+		return evts
+	}
+	var out []*types.StructuredEvent
+	for _, ev := range evts {
+		if (CLI.Since != nil && ev.Time.Before(*CLI.Since)) || (CLI.Until != nil && ev.Time.After(*CLI.Until)) {
+			continue
+		}
+		out = append(out, ev)
+	}
+	return out
 }

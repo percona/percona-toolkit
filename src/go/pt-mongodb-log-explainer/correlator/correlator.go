@@ -128,7 +128,18 @@ func correlateStepdownChain(evts []*types.StructuredEvent) {
 			continue
 		}
 		t0 := evts[i].Time
-		candidates := map[string]bool{} // nodes that ran in an election after this stepdown
+		// Nodes that ran in this election. On a takeover the new primary wins the vote
+		// just before the old one steps down.
+		candidates := map[string]bool{}
+		for j := i - 1; j >= 0 && t0.Sub(evts[j].Time) <= 5*time.Second; j-- {
+			if evts[j].EventType == "PRIMARY_TRANSITION" && sameReplicaSet(evts[i], evts[j]) {
+				break
+			}
+			if strings.HasPrefix(evts[j].EventType, "ELECTION") && sameReplicaSet(evts[i], evts[j]) {
+				candidates[nodeKey(evts[j])] = true
+			}
+		}
+		tagged := false
 		for j := i + 1; j < len(evts); j++ {
 			if evts[j].Time.Sub(t0) > 30*time.Second {
 				break
@@ -137,13 +148,17 @@ func correlateStepdownChain(evts []*types.StructuredEvent) {
 				continue
 			}
 			if strings.HasPrefix(evts[j].EventType, "ELECTION") {
-				if len(candidates) == 0 {
+				if !tagged {
+					tagged = true
 					link("stepdown", evts[i], evts[j])
 					evts[j].Details = addSeqTag(evts[j].Details, "sequence=stepdown→election")
 				}
 				candidates[nodeKey(evts[j])] = true
 			}
-			if evts[j].EventType == "PRIMARY_TRANSITION" && candidates[nodeKey(evts[j])] {
+			if evts[j].EventType == "PRIMARY_TRANSITION" {
+				if !candidates[nodeKey(evts[j])] {
+					break // a later primary belongs to another step down
+				}
 				link("stepdown", evts[i], evts[j])
 				evts[j].Details = addSeqTag(evts[j].Details, "sequence=stepdown→election→primary")
 				break

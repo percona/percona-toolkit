@@ -10,7 +10,7 @@ Replica Set: cfgrs
     IP:          -
     Host:Port:   mongo-cfg:27019
     Version:     4.4.30
-    State:       SECONDARY (process stopped)
+    State:       PRIMARY (process stopped)
 
 Replica Set: sh0rs
 ──────────────────────────────────────────────────
@@ -18,7 +18,7 @@ Replica Set: sh0rs
     IP:          -
     Host:Port:   mongo-sh0:27018
     Version:     4.4.30
-    State:       SECONDARY (process stopped)
+    State:       PRIMARY (process stopped)
 
 Replica Set: sh1rs
 ──────────────────────────────────────────────────
@@ -26,4 +26,4 @@ Replica Set: sh1rs
     IP:          -
     Host:Port:   mongo-sh1:27018
     Version:     4.4.30
-    State:       SECONDARY (process stopped)
+    State:       PRIMARY (process stopped)

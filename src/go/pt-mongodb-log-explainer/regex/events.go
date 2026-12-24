@@ -38,6 +38,8 @@ var EventsMap = types.RegexMap{
 			case !strings.HasPrefix(msg, "mongodb starting"):
 				return logCtx, nil
 			}
+			logCtx.Stopped = false
+			logCtx.StepDownPending = false
 			return logCtx, types.SimpleDisplayer(utils.Paint(utils.GreenText, process+" starting"))
 		},
 		Verbosity: types.Info,
@@ -47,11 +49,15 @@ var EventsMap = types.RegexMap{
 		Regex:         regexp.MustCompile(`(?i)"msg"\s*:\s*"Shutting down"|now exiting|shutting down with code`),
 		InternalRegex: regexp.MustCompile(`(?i)("msg"\s*:\s*"Shutting down"|now exiting|shutting down with code)`),
 		Handler: func(_ map[string]string, logCtx types.LogCtx, line string, _ time.Time) (types.LogCtx, types.LogDisplayer) {
-			// Both mongod and mongos end with "Shutting down" in JSON logs. mongod then
-			// writes "Now exiting" as well, which would show the same stop twice.
-			if strings.Contains(line, `"msg":"Now exiting"`) {
+			msg := logMessage(line)
+			if msg != "shutting down" && !strings.Contains(msg, "now exiting") && !strings.HasPrefix(msg, "shutting down with code") {
 				return logCtx, nil
 			}
+			// mongod writes two of these lines for one stop, mongos only the first.
+			if logCtx.Stopped {
+				return logCtx, nil
+			}
+			logCtx.Stopped = true
 			return logCtx, types.SimpleDisplayer(utils.Paint(utils.YellowText, "shutdown"))
 		},
 		Verbosity: types.Info,

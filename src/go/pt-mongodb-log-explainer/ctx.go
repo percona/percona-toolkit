@@ -31,6 +31,12 @@ func (c *ctx) Help() string {
 }
 
 func (c *ctx) Run() error {
+	paths, cleanup, err := spoolPipes(c.Paths)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	c.Paths = paths
 
 	timeline, err := timelineFromPaths(c.Paths, regex.AllRegexes())
 	if err != nil {

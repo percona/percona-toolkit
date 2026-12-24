@@ -192,3 +192,20 @@ func TestAnomalyLimits(t *testing.T) {
 		t.Errorf("stalled sync tag = %q", stalled[0].Anomaly)
 	}
 }
+
+func TestTakeoverLinksTheRightPrimary(t *testing.T) {
+	evts := sequence(
+		&types.StructuredEvent{Node: "n0", RSName: "rs0", EventType: "ELECTION_SUCCESS"},
+		&types.StructuredEvent{Node: "n2", RSName: "rs0", EventType: "STEPDOWN"},
+		&types.StructuredEvent{Node: "n0", RSName: "rs0", EventType: "PRIMARY_TRANSITION"},
+		&types.StructuredEvent{Node: "n1", RSName: "rs0", EventType: "ELECTION_SUCCESS"},
+		&types.StructuredEvent{Node: "n1", RSName: "rs0", EventType: "PRIMARY_TRANSITION"},
+	)
+	Correlate(evts)
+	if evts[1].SequenceID == "" || evts[2].SequenceID != evts[1].SequenceID {
+		t.Errorf("step down %q is not linked to its primary %q", evts[1].SequenceID, evts[2].SequenceID)
+	}
+	if evts[4].SequenceID == evts[1].SequenceID {
+		t.Error("step down is linked to a later primary")
+	}
+}

@@ -40,6 +40,9 @@ type LogCtx struct {
 	MyIdx        string
 	MemberCount  int
 	minVerbosity Verbosity
+
+	StepDownPending bool // waits for the state change that confirms a step down
+	Stopped         bool // the stop of this process is already shown
 }
 
 func NewLogCtx() LogCtx {

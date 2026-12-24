@@ -23,7 +23,7 @@ func GrepAlternation() string {
 		`mongos`, `chunk`, `balancer`, `migration`, `sharding`,
 		`authentication failed`, `auth failed`, `network error`, `connection reset`,
 		`MongoDB starting`, `waiting for connections`, `shutting down`, `now exiting`, `bindIp`,
-		`fatal`, `assertion`, `slow query`, `oplog`, `transition to`, `member is now in state`,
+		`fatal`, `assertion`, `slow query`, `oplog`, `transition to`, `is now in state`,
 		`pid=`, `64-bit host=`, `db version`, `Replica Set Member State`,
 		`"msg"`, `"c":"REPL"`, `"c":"SHARDING"`, `"c":"NETWORK"`, `"c":"CONN"`,
 		`Changed sync source`, `sync source`, `oplog window`,

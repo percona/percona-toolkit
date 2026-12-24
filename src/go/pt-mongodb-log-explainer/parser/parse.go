@@ -31,6 +31,7 @@ var reElectionWord = regexp.MustCompile(`(?i)\belection\b`)
 var reMemberStateLine = regexp.MustCompile(`(?i)Replica Set Member State:\s*([A-Z0-9_]+)`)
 var reTextPrefix = regexp.MustCompile(`^\S+\s+[DFEWI][0-9]?\s+(\S+)\s+\[[^\]]*\]\s+`)
 var reTextPeerState = regexp.MustCompile(`(?i)Member (\S+) is now in state (?:RS_)?([A-Z0-9]+)`)
+var reHostPortToken = regexp.MustCompile(`[a-z0-9][a-z0-9._-]*:[0-9]{2,5}\b`)
 var reTextOwnState = regexp.MustCompile(`(?i)transition to ([A-Z0-9]+) from ([A-Z0-9]+)`)
 var reJSONPeerDown = regexp.MustCompile(`(?i)member is now in state (?:RS_)?([A-Z0-9]+)`)
 var reRequestNS = regexp.MustCompile(`(?:^|\s)ns: ([^\s,]+)`)
@@ -51,16 +52,59 @@ func isDataComponent(component string) bool {
 	return false
 }
 
-// isStepDown matches the lines a primary writes when it steps down. Every node
-// writes "Stepping down the ReplicationCoordinator for shutdown", so that line
-// counts only when this node is known to be the primary.
+// isStepDown matches the lines a primary writes when it steps down.
 func isStepDown(low string, ctx *ScanContext) bool {
-	if strings.Contains(low, "stepping down the replicationcoordinator") {
-		return ctx.State == "PRIMARY"
+	if isStepDownAttempt(low) {
+		return ctx.State == "" || ctx.State == "PRIMARY"
 	}
 	return strings.Contains(low, "stepped down") ||
-		(strings.Contains(low, "stepping down") && strings.Contains(low, "primary")) ||
-		strings.Contains(low, "attempting to step down")
+		(strings.Contains(low, "stepping down") && strings.Contains(low, "primary"))
+}
+
+// isStepDownAttempt matches lines that do not prove a step down: the command can
+// fail, and every node writes the shutdown line. See ConfirmStepDowns.
+func isStepDownAttempt(low string) bool {
+	return strings.HasPrefix(low, "attempting to step down") ||
+		strings.HasPrefix(low, "stepping down the replicationcoordinator")
+}
+
+func isStepDownLine(raw string) bool {
+	low := strings.ToLower(raw)
+	return strings.Contains(low, "attempting to step down") || strings.Contains(low, "stepping down the replicationcoordinator")
+}
+
+// ConfirmStepDowns keeps a tentative step down only when this node then leaves the
+// PRIMARY state. evts holds the events of one file in log order. This also works for
+// rotated logs that do not show the node becoming primary.
+func ConfirmStepDowns(evts []*types.StructuredEvent) {
+	for i, ev := range evts {
+		if !ev.Tentative {
+			continue
+		}
+		confirmed := false
+		for _, next := range evts[i+1:] {
+			if next.EventType == "STEPDOWN" || next.Time.Sub(ev.Time) > 2*time.Minute {
+				break
+			}
+			if next.EventType == "SECONDARY_TRANSITION" || (next.EventType == "MEMBER_STATE" && !strings.Contains(next.Details, "peer=")) {
+				confirmed = strings.Contains(next.Details, "oldState=PRIMARY") || strings.Contains(strings.ToLower(next.Raw), "from primary")
+				break
+			}
+		}
+		if !confirmed {
+			ev.EventType, ev.Category, ev.Status = "REPL", types.CatReplication, types.StatusInfo
+		}
+	}
+}
+
+// isReplComponent reports legacy components that write about elections and rollbacks.
+// Lines without a component are accepted too.
+func isReplComponent(component string) bool {
+	switch component {
+	case "", "REPL", "ELECTION", "ROLLBACK", "INITSYNC", "REPL_HB", "COMMAND":
+		return true
+	}
+	return false
 }
 
 func rollbackStatus(low string) types.EventStatus {
@@ -138,6 +182,9 @@ func ParseLine(path, line string, ctx *ScanContext) *types.StructuredEvent {
 	}
 	if IsJSONLine(line) {
 		return parseJSONLine(path, line, ctx)
+	}
+	if line[0] == '{' {
+		return nil // a JSON record cut in the middle
 	}
 	line = stripControls(line)
 	ctx.UpdateFromText(line)
@@ -397,13 +444,18 @@ func parseTextLine(path, line string, ctx *ScanContext) *types.StructuredEvent {
 	if m := reTextPrefix.FindStringSubmatch(line); len(m) > 1 {
 		component, msg = strings.ToUpper(m[1]), line[len(m[0]):]
 	}
-	low := strings.ToLower(msg)
+	// A host name such as "election-1:27017" does not describe the event.
+	low := reHostPortToken.ReplaceAllString(strings.ToLower(msg), "")
+	replLine := isReplComponent(component)
 	var et string
 	var cat types.EventCategory
 	var st types.EventStatus
 	var details string
 
-	if isDataComponent(component) && !isStepDown(low, ctx) {
+	if isStepDownAttempt(low) && !isStepDown(low, ctx) {
+		return nil
+	}
+	if isDataComponent(component) && !isStepDownAttempt(low) {
 		et, cat, st, details = classifyTextData(line, low)
 		if et == "" {
 			return nil
@@ -442,6 +494,8 @@ func parseTextLine(path, line string, ctx *ScanContext) *types.StructuredEvent {
 	case reTextOwnState.MatchString(msg) && !strings.Contains(low, "transition to primary") && !strings.Contains(low, "transition to secondary"):
 		m := reTextOwnState.FindStringSubmatch(msg)
 		et, cat, st, details = "MEMBER_STATE", types.CatRole, types.StatusInfo, "newState="+strings.ToUpper(m[1])+" oldState="+strings.ToUpper(m[2])
+	case reTextOwnState.MatchString(msg) && strings.Contains(low, "transition to secondary"):
+		et, cat, st, details = "SECONDARY_TRANSITION", types.CatRole, types.StatusInfo, shorten(line, 200)
 	case strings.Contains(low, "transition to primary"):
 		et, cat, st, details = "PRIMARY_TRANSITION", types.CatRole, types.StatusSuccess, shorten(line, 200)
 	case isStepDown(low, ctx):
@@ -452,13 +506,13 @@ func parseTextLine(path, line string, ctx *ScanContext) *types.StructuredEvent {
 		et, cat, st, details = "ELECTION", types.CatRole, types.StatusInfo, shorten(line, 200)
 	case strings.Contains(low, "dry election"):
 		et, cat, st, details = "ELECTION", types.CatRole, types.StatusInfo, shorten(line, 200)
-	case !textHasElectionNoise(low) && strings.Contains(low, "election") && strings.Contains(low, "succeed"):
+	case replLine && !textHasElectionNoise(low) && strings.Contains(low, "election") && strings.Contains(low, "succeed"):
 		et, cat, st, details = "ELECTION_SUCCESS", types.CatRole, types.StatusSuccess, shorten(line, 200)
-	case !textHasElectionNoise(low) && strings.Contains(low, "election") && (strings.Contains(low, "fail") || strings.Contains(low, "abort")):
+	case replLine && !textHasElectionNoise(low) && strings.Contains(low, "election") && (strings.Contains(low, "fail") || strings.Contains(low, "abort")):
 		et, cat, st, details = "ELECTION_FAIL", types.CatRole, types.StatusFailure, shorten(line, 200)
-	case textMentionsRealElection(low):
+	case replLine && textMentionsRealElection(low):
 		et, cat, st, details = "ELECTION", types.CatRole, types.StatusInfo, shorten(line, 200)
-	case isRollback(low):
+	case replLine && isRollback(low):
 		et, cat, st, details = "ROLLBACK", types.CatReplication, rollbackStatus(low), shorten(line, 200)
 	case strings.Contains(low, "initial sync"):
 		et, cat, st, details = "INITIAL_SYNC", types.CatReplication, initialSyncStatus(low), shorten(line, 200)
@@ -580,6 +634,7 @@ func finalizeEvent(path, raw string, ctx *ScanContext, ts time.Time, et string, 
 	}
 	ctx.noteState(et, details)
 	return &types.StructuredEvent{
+		Tentative:  et == "STEPDOWN" && isStepDownLine(raw),
 		Time:       ts,
 		Node:       ctx.NodeLabel(),
 		HostPort:   ctx.HostPort(),

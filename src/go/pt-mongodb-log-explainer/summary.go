@@ -54,6 +54,13 @@ func (s *summary) Run() error {
 		return err
 	}
 
+	paths, cleanup, err := spoolPipes(s.Paths)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	s.Paths = paths
+
 	nodes, err := s.collectNodes()
 	if err != nil {
 		return err
@@ -183,8 +190,6 @@ func extractState(ev *types.StructuredEvent) string {
 	switch ev.EventType {
 	case "PRIMARY_TRANSITION":
 		return "PRIMARY"
-	case "STEPDOWN":
-		return "SECONDARY"
 	case "SECONDARY_TRANSITION":
 		return "SECONDARY"
 	case "MEMBER_STATE":

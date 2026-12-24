@@ -54,5 +54,6 @@ type StructuredEvent struct {
 	Raw        string        `json:"raw,omitempty"`
 	Anomaly    string        `json:"anomaly,omitempty"`
 	SequenceID string        `json:"sequence_id,omitempty"`
+	Tentative  bool          `json:"-"` // a step down that needs the state change to confirm it
 	RSName     string        `json:"-"` // replica set of the file, used to match events across nodes
 }

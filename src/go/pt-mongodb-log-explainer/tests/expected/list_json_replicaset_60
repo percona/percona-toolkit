@@ -54,7 +54,7 @@ mongodb version            6.0.28                                       6.0.28  
 2026-12-24T02:37:03.570Z   |                                            PRIMARY                                      |                                            
 2026-12-24T02:37:03.571Z   |                                            PRIMARY                                      |                                            
 2026-12-24T02:37:03.571Z   replica set reconfig                         |                                            replica set reconfig                         
-2026-12-24T02:37:19.676Z   shutdown                                     |                                            |                                            
+2026-12-24T02:37:19.675Z   shutdown                                     |                                            |                                            
 2026-12-24T02:37:19.688Z   |                                            |                                            peer state DOWN                              
 2026-12-24T02:37:19.923Z   mongod starting                              |                                            |                                            
 2026-12-24T02:37:20.326Z   replica set reconfig                         |                                            |                                            
@@ -82,8 +82,8 @@ mongodb version            6.0.28                                       6.0.28  
 2026-12-24T02:37:47.420Z   replica set reconfig                         |                                            |                                            
 2026-12-24T02:37:47.426Z   replica set reconfig                         |                                            |                                            
 2026-12-24T02:37:47.427Z   |                                            replica set reconfig                         replica set reconfig                         
-2026-12-24T02:38:10.281Z   step down                                    |                                            |                                            
 2026-12-24T02:38:10.281Z   SECONDARY                                    |                                            |                                            
+2026-12-24T02:38:10.281Z   step down                                    |                                            |                                            
 2026-12-24T02:38:10.282Z   election activity                            (repeated x3)election activity               |                                            
 2026-12-24T02:38:10.283Z   |                                            election activity                            |                                            
 2026-12-24T02:38:10.283Z   |                                            PRIMARY                                      |                                            
@@ -94,8 +94,8 @@ mongodb version            6.0.28                                       6.0.28  
 2026-12-24T02:38:10.285Z   |                                            PRIMARY                                      |                                            
 2026-12-24T02:38:10.286Z   replica set reconfig                         |                                            replica set reconfig                         
 2026-12-24T02:38:26.297Z   shutdown                                     |                                            |                                            
-2026-12-24T02:38:26.430Z   |                                            step down                                    |                                            
 2026-12-24T02:38:26.430Z   |                                            SECONDARY                                    |                                            
+2026-12-24T02:38:26.430Z   |                                            step down                                    |                                            
 2026-12-24T02:38:26.430Z   |                                            election activity                            |                                            
 2026-12-24T02:38:26.431Z   |                                            |                                            (repeated x3)election activity               
 2026-12-24T02:38:26.433Z   |                                            |                                            election activity                            

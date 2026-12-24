@@ -360,3 +360,95 @@ func TestErrorsAreReported(t *testing.T) {
 		}
 	}
 }
+
+const (
+	stepDownCommand  = "Attempting to step down in response to replSetStepDown command"
+	stepDownShutdown = "Stepping down the ReplicationCoordinator for shutdown"
+	leavePrimary     = `{"newState":"SECONDARY","oldState":"PRIMARY"}`
+)
+
+func TestStepDownNeedsTheStateChange(t *testing.T) {
+	primary := jsonLog("2024-06-01T12:00:01.000Z", "Replica set state transition", `{"newState":"PRIMARY","oldState":"SECONDARY"}`)
+	secondary := stateLine("2024-06-01T12:00:01.000Z", "SECONDARY")
+	left := jsonLog("2024-06-01T12:00:05.001Z", "Replica set state transition", leavePrimary)
+	command := jsonLog("2024-06-01T12:00:05.000Z", stepDownCommand, "{}")
+	shutdown := jsonLog("2024-06-01T12:00:05.000Z", stepDownShutdown, "{}")
+	added := jsonLog("2024-06-01T12:00:02.000Z", "Appended the field. Upon transition to SECONDARY, this field will be automatically removed", "{}")
+	cases := []struct {
+		name  string
+		lines []string
+		want  int
+		state string
+	}{
+		{"command", []string{primary, command, left}, 1, "SECONDARY"},
+		{"failed command", []string{primary, command}, 0, "PRIMARY"},
+		{"shutdown of the primary", []string{primary, shutdown, left}, 1, "SECONDARY"},
+		{"shutdown of a secondary", []string{secondary, shutdown}, 0, "SECONDARY"},
+		{"rotated log of the primary", []string{shutdown, left}, 1, "SECONDARY"},
+		{"rotated log of a secondary", []string{shutdown}, 0, ""},
+		{"after rs.add", []string{primary, added, shutdown, left}, 1, "SECONDARY"},
+		{"live primary after rs.add", []string{primary, added}, 0, "PRIMARY"},
+	}
+	for _, tc := range cases {
+		path := writeLog(t, "n.log", append([]string{startLine("n1", "27017")}, tc.lines...)...)
+		if strings.HasPrefix(tc.name, "rotated") {
+			path = writeLog(t, "n.log", tc.lines...)
+		}
+		if n := strings.Count(string(runTool(t, []string{"--no-color", "-v", "timeline", path}, "")), "[STEPDOWN]"); n != tc.want {
+			t.Errorf("%s: timeline shows %d step downs, want %d", tc.name, n, tc.want)
+		}
+		if n := strings.Count(string(runTool(t, []string{"--no-color", "-v", "list", "--all", path}, "")), "step down"); n != tc.want {
+			t.Errorf("%s: list shows %d step downs, want %d", tc.name, n, tc.want)
+		}
+		if tc.state == "" {
+			continue
+		}
+		if out := string(runTool(t, []string{"--no-color", "summary", path}, "")); !strings.Contains(out, "State:       "+tc.state) {
+			t.Errorf("%s: summary does not say %s:\n%s", tc.name, tc.state, out)
+		}
+		if out := string(runTool(t, []string{"ctx", path}, "")); !strings.Contains(out, `"State": "`+tc.state+`"`) {
+			t.Errorf("%s: ctx does not say %s", tc.name, tc.state)
+		}
+	}
+
+	path := writeLog(t, "n.log", startLine("n1", "27017"), primary, shutdown, left)
+	out := string(runTool(t, []string{"--no-color", "--since=2024-06-01T12:00:04Z", "list", "--cluster", path}, ""))
+	if !strings.Contains(out, "step down") || !strings.Contains(out, "n1") {
+		t.Errorf("--since hides the step down or the node name:\n%s", out)
+	}
+}
+
+func TestPreFilterFindsTheSameEventsAsFullScan(t *testing.T) {
+	path := writeLog(t, "n.log",
+		"2024-06-01T12:00:00.000+0000 I  REPL     [replexec-0] Member b:27017 is now in state RS_DOWN - interrupted at shutdown",
+		"2024-06-01T12:00:01.000+0000 I  REPL     [replexec-0] Member b:27017 is now in state STARTUP2",
+		"2024-06-01T12:00:02.000+0000 I  REPL     [replexec-0] transition to RECOVERING from STARTUP2",
+		"2024-06-01T12:00:03.000+0000 I  ELECTION [replexec-0] Lost election")
+	fast := runTool(t, []string{"--no-color", "timeline", path}, "")
+	full := runTool(t, []string{"--no-color", "timeline", "--full-scan", path}, "")
+	if !bytes.Equal(fast, full) || bytes.Count(fast, []byte("\n")) != 4 {
+		t.Errorf("default scan:\n%s\nfull scan:\n%s", fast, full)
+	}
+}
+
+func TestWhoisReadsAPipe(t *testing.T) {
+	path := writeLog(t, "n.log", startLine("n1", "27017"),
+		jsonLog("2024-06-01T12:00:01.000Z", "New replica set config in use", `{"config":{"_id":"rs0","version":1,"members":[{"_id":0,"host":"n1:27017"},{"_id":1,"host":"n2:27017"}]}}`))
+	for _, search := range []string{"n1", "rs0/1", "n2:27017"} {
+		cat := exec.Command("cat", path)
+		pipe, err := cat.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(toolExecutable, "--no-version-check", "--no-color", "whois", search, "/dev/stdin")
+		cmd.Stdin = pipe
+		if err := cat.Start(); err != nil {
+			t.Fatal(err)
+		}
+		out, err := cmd.CombinedOutput()
+		_ = cat.Wait()
+		if err != nil || !strings.Contains(string(out), "rs0") {
+			t.Errorf("whois %s: %v\n%s", search, err, out)
+		}
+	}
+}

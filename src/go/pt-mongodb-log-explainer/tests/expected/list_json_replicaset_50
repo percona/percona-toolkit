@@ -97,8 +97,8 @@ mongodb version            5.0.33                                       5.0.33  
 2026-12-24T02:37:53.396Z   replica set reconfig                         |                                            |                                            
 2026-12-24T02:37:53.412Z   replica set reconfig                         |                                            |                                            
 2026-12-24T02:37:53.414Z   |                                            replica set reconfig                         replica set reconfig                         
-2026-12-24T02:38:16.277Z   step down                                    |                                            |                                            
 2026-12-24T02:38:16.277Z   SECONDARY                                    |                                            |                                            
+2026-12-24T02:38:16.277Z   step down                                    |                                            |                                            
 2026-12-24T02:38:16.277Z   election activity                            |                                            |                                            
 2026-12-24T02:38:16.278Z   |                                            (repeated x3)election activity               |                                            
 2026-12-24T02:38:16.279Z   |                                            election activity                            |                                            
@@ -111,8 +111,8 @@ mongodb version            5.0.33                                       5.0.33  
 2026-12-24T02:38:16.281Z   replica set reconfig                         |                                            replica set reconfig                         
 2026-12-24T02:38:32.297Z   shutdown                                     |                                            |                                            
 2026-12-24T02:38:32.307Z   |                                            |                                            peer state DOWN                              
-2026-12-24T02:38:32.433Z   |                                            step down                                    |                                            
 2026-12-24T02:38:32.433Z   |                                            SECONDARY                                    |                                            
+2026-12-24T02:38:32.433Z   |                                            step down                                    |                                            
 2026-12-24T02:38:32.434Z   |                                            election activity                            (repeated x6)election activity               
 2026-12-24T02:38:34.286Z   |                                            peer state DOWN                              |                                            
 2026-12-24T02:38:43.428Z   |                                            |                                            election activity                            

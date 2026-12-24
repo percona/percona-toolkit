@@ -14,9 +14,12 @@
 package main
 
 import (
+	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -102,6 +105,56 @@ func scanPath(path string, regexes types.RegexMap, read func(chan<- string) erro
 	}()
 	lt := iterateOnGrepResults(path, regexes, lines)
 	return lt, <-errc
+}
+
+// spoolPipes copies piped input to temporary files for commands that read it twice.
+func spoolPipes(paths []string) ([]string, func(), error) {
+	var dir string
+	cleanup := func() {
+		if dir != "" {
+			_ = os.RemoveAll(dir)
+		}
+	}
+	out := make([]string, len(paths))
+	for i, path := range paths {
+		out[i] = path
+		if err := collect.CheckLogFile(path); err != nil {
+			cleanup()
+			return nil, nil, err
+		}
+		if isRegularFile(path) {
+			continue
+		}
+		if dir == "" {
+			var err error
+			if dir, err = os.MkdirTemp("", toolname); err != nil {
+				return nil, nil, err
+			}
+		}
+		out[i] = filepath.Join(dir, strconv.Itoa(i)+".log")
+		if err := copyFile(path, out[i]); err != nil {
+			cleanup()
+			return nil, nil, errors.Wrapf(err, "could not read %s", path)
+		}
+	}
+	return out, cleanup, nil
+}
+
+func copyFile(from, to string) error {
+	src, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	dst, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(dst, src); err != nil {
+		dst.Close()
+		return err
+	}
+	return dst.Close()
 }
 
 func isRegularFile(path string) bool {
@@ -244,6 +297,12 @@ func iterateOnGrepResults(path string, regexes types.RegexMap, grepStdout <-chan
 		// If it's recentEnough, it means we already validated a log: every next logs necessarily happened later
 		// this is useful because not every logs have a date attached, and some without date are very useful
 		if CLI.Since != nil && CLI.Since.After(timestamp) {
+			// Not shown, but it tells the node name, version and state at that point.
+			for _, key := range sortedRegexKeys(regexes) {
+				if regexes[key].Regex.MatchString(line) && !utils.SliceContains(CLI.ExcludeRegexes, key) {
+					logCtx, _ = regexes[key].Handle(logCtx, line, timestamp)
+				}
+			}
 			continue
 		}
 		if CLI.Until != nil && CLI.Until.Before(timestamp) {

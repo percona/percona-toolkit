@@ -197,6 +197,13 @@ func TestEventOutcome(t *testing.T) {
 		{"mongos start", jsonLine("CONTROL", "mongosMain", "Build Info", `{"buildInfo":{"version":"8.0.4"}}`), "", "PROCESS_START", types.StatusSuccess, "mongos"},
 		{"mongod build info", jsonLine("CONTROL", "initandlisten", "Build Info", `{"buildInfo":{"version":"8.0.4"}}`), "", "", "", ""},
 
+		{"text recovery from rollback", textLine("REPL     [rsBackgroundSync] transition to SECONDARY from ROLLBACK"), "", "SECONDARY_TRANSITION", types.StatusInfo, ""},
+		{"text shutdown of a secondary", textLine("REPL     [signalProcessingThread] Stepping down the ReplicationCoordinator for shutdown, waitTime: 10000ms"), "SECONDARY", "", "", ""},
+		{"text host named election", textLine("REPL_HB  [replexec-0] Heartbeat to election-down-2:27017 failed after 2 retries"), "", "HEARTBEAT_FAIL", types.StatusFailure, ""},
+		{"text host named rollback", textLine("REPL     [rsBackgroundSync] Changed sync source from empty to rollback-primary-3:27017"), "", "SYNC_SOURCE_CHANGE", types.StatusInfo, ""},
+		{"text user named election", textLine("ACCESS   [conn4] authentication failed for election on admin"), "", "AUTH_FAILURE", types.StatusFailure, ""},
+		{"text write that says stepped down", textLine("WRITE    [conn4] insert shop.notes { t: 'he stepped down' }"), "", "", "", ""},
+		{"truncated JSON", `{"t":{"$date":"2024-06-01T12:00:00.000Z"},"s":"I","c":"COMMAND","msg":"Slow query","attr":{"ns":"db.rollb`, "", "", "", ""},
 		{"auth failure", jsonLine("ACCESS", "conn1", "Authentication failed", "{}"), "", "AUTH_FAILURE", types.StatusFailure, ""},
 		{"slow query", jsonLine("COMMAND", "conn1", "Slow query", `{"ns":"db.a","durationMillis":1234567}`), "", "SLOW_QUERY", types.StatusWarn, "durationMillis=1234567"},
 		{"initiate", jsonLine("REPL", "conn1", "replSetInitiate admin command received from client", "{}"), "", "RS_INITIATE", types.StatusSuccess, ""},
