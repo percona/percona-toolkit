@@ -1,8 +1,8 @@
 .. _pt-mongodb-log-explainer:
 
-================================
+===================================
 :program:`pt-mongodb-log-explainer`
-================================
+===================================
 
 Filter, aggregate, and summarize **MongoDB** (``mongod`` / ``mongos``) logs—especially **replica set** and **sharded cluster** deployments.
 
@@ -15,7 +15,7 @@ Usage
 
    pt-mongodb-log-explainer [--config=...] [--since=TIME] [--until=TIME] [-v|-vv] [--no-color]
        [--merge-by-directory] [--skip-merge] [--exclude-regexes=...] [--grep-cmd=PATH]
-       [--custom-regexes=...] [--version] [--version-check]
+       [--custom-regexes=...] [--version] [--no-version-check]
        <command> <paths ...>
 
 
@@ -178,7 +178,7 @@ Global flags (before ``<command>``)
    regexes are not applied to ``timeline`` / ``summary``. When custom regexes
    are set, those commands scan the files directly instead of using ``grep -P``.
 
-``--version`` / ``--version-check``
+``--version`` / ``--no-version-check``
    Print version. Version check is on by default; use ``--no-version-check`` to skip the Percona update API.
 
 
@@ -362,3 +362,56 @@ Requirements
 * ``grep`` or ``ggrep``. PCRE support (``grep -P``) is used when available.
 * If ``grep -P`` is not available, the tool scans the log files directly.
 * On macOS, install GNU grep (``ggrep``) for the faster pre-filter, or let the tool scan without it.
+
+
+Compatibility
+=============
+
+* MongoDB and Percona Server for MongoDB 4.4 and later: structured JSON logs. Tested with MongoDB 4.4, 5.0, 6.0, 7.0 and 8.0
+* MongoDB 4.2: text logs
+* Replica sets, sharded clusters (``mongod`` and ``mongos`` logs) and standalone servers
+
+Known issues
+============
+
+* ``whois`` reads its input twice. When the log is passed as a pipe, for example ``<(zcat mongod.log.gz)``, the replica set member ID can be missing from the output. Decompress the file first to get the full result
+
+Authors
+=======
+
+Deepak Rai
+
+ABOUT PERCONA TOOLKIT
+=====================
+
+This tool is part of Percona Toolkit, a collection of advanced command-line
+tools for MySQL developed by Percona.  Percona Toolkit was forked from two
+projects in June, 2011: Maatkit and Aspersa.  Those projects were created by
+Baron Schwartz and primarily developed by him and Daniel Nichter.  Visit
+`http://www.percona.com/software/ <http://www.percona.com/software/>`_ to learn about other free, open-source
+software from Percona.
+
+COPYRIGHT, LICENSE, AND WARRANTY
+================================
+
+This program is copyright 2011-2026 Percona LLC and/or its affiliates.
+
+THIS PROGRAM IS PROVIDED "AS IS" AND WITHOUT ANY EXPRESS OR IMPLIED
+WARRANTIES, INCLUDING, WITHOUT LIMITATION, THE IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE.
+
+This program is free software; you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, version 2; OR the Perl Artistic License.  On UNIX and similar
+systems, you can issue \`man perlgpl' or \`man perlartistic' to read these
+licenses.
+
+You should have received a copy of the GNU General Public License along with
+this program; if not, write to the Free Software Foundation, Inc., 59 Temple
+Place, Suite 330, Boston, MA  02111-1307  USA.
+
+VERSION
+=======
+
+:program:`pt-mongodb-log-explainer` 3.7.1
+
