@@ -31,7 +31,6 @@ var reElectionWord = regexp.MustCompile(`(?i)\belection\b`)
 var reMemberStateLine = regexp.MustCompile(`(?i)Replica Set Member State:\s*([A-Z0-9_]+)`)
 var reTextPrefix = regexp.MustCompile(`^\S+\s+[DFEWI][0-9]?\s+(\S+)\s+\[[^\]]*\]\s+`)
 var reTextPeerState = regexp.MustCompile(`(?i)Member (\S+) is now in state (?:RS_)?([A-Z0-9]+)`)
-var reHostPortToken = regexp.MustCompile(`[a-z0-9][a-z0-9._-]*:[0-9]{2,5}\b`)
 var reTextOwnState = regexp.MustCompile(`(?i)transition to ([A-Z0-9]+) from ([A-Z0-9]+)`)
 var reJSONPeerDown = regexp.MustCompile(`(?i)member is now in state (?:RS_)?([A-Z0-9]+)`)
 var reRequestNS = regexp.MustCompile(`(?:^|\s)ns: ([^\s,]+)`)
@@ -83,7 +82,7 @@ func ConfirmStepDowns(evts []*types.StructuredEvent) {
 		}
 		confirmed := false
 		for _, next := range evts[i+1:] {
-			if next.EventType == "STEPDOWN" || next.Time.Sub(ev.Time) > 2*time.Minute {
+			if next.EventType == "STEPDOWN" {
 				break
 			}
 			if next.EventType == "SECONDARY_TRANSITION" || (next.EventType == "MEMBER_STATE" && !strings.Contains(next.Details, "peer=")) {
@@ -95,16 +94,6 @@ func ConfirmStepDowns(evts []*types.StructuredEvent) {
 			ev.EventType, ev.Category, ev.Status = "REPL", types.CatReplication, types.StatusInfo
 		}
 	}
-}
-
-// isReplComponent reports legacy components that write about elections and rollbacks.
-// Lines without a component are accepted too.
-func isReplComponent(component string) bool {
-	switch component {
-	case "", "REPL", "ELECTION", "ROLLBACK", "INITSYNC", "REPL_HB", "COMMAND":
-		return true
-	}
-	return false
 }
 
 func rollbackStatus(low string) types.EventStatus {
@@ -444,9 +433,8 @@ func parseTextLine(path, line string, ctx *ScanContext) *types.StructuredEvent {
 	if m := reTextPrefix.FindStringSubmatch(line); len(m) > 1 {
 		component, msg = strings.ToUpper(m[1]), line[len(m[0]):]
 	}
-	// A host name such as "election-1:27017" does not describe the event.
-	low := reHostPortToken.ReplaceAllString(strings.ToLower(msg), "")
-	replLine := isReplComponent(component)
+	low := regex.StripHosts(strings.ToLower(msg))
+	replLine := regex.IsReplComponent(component)
 	var et string
 	var cat types.EventCategory
 	var st types.EventStatus

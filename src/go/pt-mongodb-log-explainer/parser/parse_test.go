@@ -243,6 +243,13 @@ func TestMongosShutdown(t *testing.T) {
 	}
 }
 
+func TestLegacyMongosExitCode(t *testing.T) {
+	ev := ParseLine("m.log", textLine("CONTROL  [mongosMain] shutting down with code:48"), &ScanContext{Process: "mongos"})
+	if ev == nil || ev.EventType != "PROCESS_SHUTDOWN" {
+		t.Errorf("mongos stop = %#v", ev)
+	}
+}
+
 func TestDonorNamespaceFromTextRequest(t *testing.T) {
 	ev := ParseLine("donor.log", jsonLine("MIGRATE", "conn1", "Starting chunk migration donation", `{"requestParameters":"ns: demo.a, [{ k: 1 }, { k: 2 }), fromShard: s0, toShard: s1"}`), &ScanContext{})
 	if ev == nil || !strings.Contains(ev.Details, "namespace=demo.a") {

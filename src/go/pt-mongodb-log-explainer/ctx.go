@@ -47,6 +47,8 @@ func (c *ctx) Run() error {
 		return err
 	}
 
+	cleanup()
+
 	out := struct {
 		DB       any
 		Contexts []any

@@ -17,10 +17,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/percona/percona-toolkit/src/go/pt-mongodb-log-explainer/collect"
@@ -64,25 +66,25 @@ func timelineFromPaths(paths []string, regexes types.RegexMap) (types.Timeline, 
 		})
 		if err != nil && !CLI.ScanWithoutGrep && isRegularFile(path) {
 			// grep gives up on very long lines. Read the file again without it.
-			logger.Warn().Str("path", path).Err(err).Msg("grep failed, scanning the file directly")
+			logger.Warn().Str("path", displayPath(path)).Err(err).Msg("grep failed, scanning the file directly")
 			localTimeline, err = scanPath(path, regexes, func(lines chan<- string) error {
 				return scanFileLines(path, lines)
 			})
 		}
 		if err != nil {
-			return nil, errors.Wrapf(err, "could not read %s", path)
+			return nil, errors.Wrapf(err, "could not read %s", displayPath(path))
 		}
 		if len(localTimeline) == 0 {
 			continue
 		}
 		found = true
-		logger.Debug().Str("path", path).Msg("finished searching")
+		logger.Debug().Str("path", displayPath(path)).Msg("finished searching")
 
 		// Why it should not just identify using the file path:
 		// so that we are able to merge files that belong to the same nodes
 		// we wouldn't want them to be shown as from different nodes
 		if CLI.SkipMerge {
-			timeline[utils.StripControls(path)] = localTimeline
+			timeline[utils.StripControls(displayPath(path))] = localTimeline
 		} else if CLI.MergeByDirectory {
 			timeline.MergeByDirectory(path, localTimeline)
 		} else {
@@ -107,7 +109,18 @@ func scanPath(path string, regexes types.RegexMap, read func(chan<- string) erro
 	return lt, <-errc
 }
 
+// spooled maps the temporary copy of a pipe to the path the user gave.
+var spooled = map[string]string{}
+
+func displayPath(path string) string {
+	if original, ok := spooled[path]; ok {
+		return original
+	}
+	return path
+}
+
 // spoolPipes copies piped input to temporary files for commands that read it twice.
+// Call the returned function before printing: a closed output pipe ends the process.
 func spoolPipes(paths []string) ([]string, func(), error) {
 	var dir string
 	cleanup := func() {
@@ -128,10 +141,18 @@ func spoolPipes(paths []string) ([]string, func(), error) {
 		if dir == "" {
 			var err error
 			if dir, err = os.MkdirTemp("", toolname); err != nil {
-				return nil, nil, err
+				return nil, nil, errors.Wrap(err, "cannot copy the piped log to a temporary file")
 			}
+			interrupted := make(chan os.Signal, 1)
+			signal.Notify(interrupted, os.Interrupt, syscall.SIGTERM)
+			go func() {
+				<-interrupted
+				cleanup()
+				os.Exit(1)
+			}()
 		}
 		out[i] = filepath.Join(dir, strconv.Itoa(i)+".log")
+		spooled[out[i]] = path
 		if err := copyFile(path, out[i]); err != nil {
 			cleanup()
 			return nil, nil, errors.Wrapf(err, "could not read %s", path)
@@ -279,7 +300,7 @@ func iterateOnGrepResults(path string, regexes types.RegexMap, grepStdout <-chan
 		timestamp time.Time
 	)
 	logCtx := types.NewLogCtx()
-	logCtx.FilePath = utils.StripControls(path)
+	logCtx.FilePath = utils.StripControls(displayPath(path))
 
 	for line := range grepStdout {
 		line = sanitizeLine(line)

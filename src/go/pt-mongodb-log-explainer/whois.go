@@ -70,6 +70,7 @@ func (w *whois) Run() error {
 	if err := fillTranslateDB(w.Paths); err != nil {
 		return err
 	}
+	cleanup()
 	if regexErr != nil && !errors.Is(regexErr, errNoData) {
 		return regexErr
 	}
@@ -185,9 +186,13 @@ func resolveAmbiguous(search string) string {
 // fillTranslateDB reads the files with the structured parser, which knows host:port,
 // replica set and member identities that the regex pipeline does not extract.
 func fillTranslateDB(paths []string) error {
-	labels := parser.FallbackLabels(paths)
+	shown := make([]string, len(paths))
+	for i, path := range paths {
+		shown[i] = displayPath(path)
+	}
+	labels := parser.FallbackLabels(shown)
 	for _, path := range paths {
-		ctx := &parser.ScanContext{Label: labels[path]}
+		ctx := &parser.ScanContext{Label: labels[displayPath(path)]}
 		var lastTS time.Time
 		if err := collect.ForEachLine(path, CLI.GrepCmd, false, func(line string) error {
 			ev := parser.ParseLine(path, line, ctx)
@@ -196,7 +201,7 @@ func fillTranslateDB(paths []string) error {
 			}
 			return nil
 		}); err != nil {
-			return errors.Wrapf(err, "could not read %s", path)
+			return errors.Wrapf(err, "could not read %s", displayPath(path))
 		}
 		if lastTS.IsZero() {
 			lastTS = time.Now()

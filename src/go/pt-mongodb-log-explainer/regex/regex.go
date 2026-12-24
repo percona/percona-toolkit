@@ -33,6 +33,35 @@ const (
 var jsonMsgRE = regexp.MustCompile(`"msg"\s*:\s*"((?:[^"\\]|\\.)*)"`)
 var textPrefixRE = regexp.MustCompile(`^\S+\s+[DFEWI][0-9]?\s+(\S+)\s+\[[^\]]*\]\s+`)
 
+var hostPortRE = regexp.MustCompile(`[a-z0-9][a-z0-9._-]*:[0-9]{2,5}\b`)
+
+// StripHosts removes host:port from a lower-case message. A host name such as
+// "election-1:27017" does not describe the event. An exit code looks the same but stays.
+func StripHosts(low string) string {
+	return hostPortRE.ReplaceAllStringFunc(low, func(s string) string {
+		if strings.HasPrefix(s, "code:") {
+			return s
+		}
+		return ""
+	})
+}
+
+// IsReplComponent reports legacy components that write about elections and rollbacks.
+// Lines without a component are accepted too.
+func IsReplComponent(component string) bool {
+	switch component {
+	case "", "REPL", "ELECTION", "ROLLBACK", "INITSYNC", "REPL_HB", "COMMAND":
+		return true
+	}
+	return false
+}
+
+// isReplLine is false for legacy lines of components that only quote names.
+func isReplLine(line string) bool {
+	m := textPrefixRE.FindStringSubmatch(line)
+	return len(m) < 2 || IsReplComponent(strings.ToUpper(m[1]))
+}
+
 // logMessage returns the lower-case message of a log line, without the attributes
 // of a JSON line. Attributes and quoted commands hold field and collection names
 // such as "local.replset.election", which do not describe an event.
@@ -41,7 +70,7 @@ func logMessage(line string) string {
 		return strings.ToLower(m[1])
 	}
 	if m := textPrefixRE.FindStringSubmatch(line); len(m) > 1 {
-		msg := strings.ToLower(line[len(m[0]):])
+		msg := StripHosts(strings.ToLower(line[len(m[0]):]))
 		switch strings.ToUpper(m[1]) {
 		case "COMMAND", "WRITE", "INDEX", "QUERY", "STORAGE":
 			if !strings.HasPrefix(msg, "attempting to step down") {

@@ -452,3 +452,57 @@ func TestWhoisReadsAPipe(t *testing.T) {
 		}
 	}
 }
+
+func TestStepDownWithoutTheStateChange(t *testing.T) {
+	primary := jsonLog("2024-06-01T12:00:01.000Z", "Replica set state transition", `{"newState":"PRIMARY","oldState":"SECONDARY"}`)
+	path := writeLog(t, "n.log", startLine("n1", "27017"), primary, jsonLog("2024-06-01T12:00:05.000Z", "Stepping down from primary in response to heartbeat", "{}"))
+	if out := string(runTool(t, []string{"--no-color", "summary", path}, "")); !strings.Contains(out, "SECONDARY") {
+		t.Errorf("summary:\n%s", out)
+	}
+	if out := string(runTool(t, []string{"ctx", path}, "")); !strings.Contains(out, `"State": "SECONDARY"`) {
+		t.Errorf("ctx:\n%s", out)
+	}
+	slow := writeLog(t, "n.log", startLine("n1", "27017"), primary, jsonLog("2024-06-01T12:00:05.000Z", stepDownCommand, "{}"),
+		jsonLog("2024-06-01T12:10:05.000Z", "Replica set state transition", leavePrimary))
+	if out := string(runTool(t, []string{"--no-color", "timeline", slow}, "")); !strings.Contains(out, "[STEPDOWN]") {
+		t.Errorf("a slow step down is missing:\n%s", out)
+	}
+}
+
+func TestLegacyNamesAreNotEvents(t *testing.T) {
+	path := writeLog(t, "n.log",
+		"2024-06-01T12:00:00.000+0000 I  REPL     [r] transition to RECOVERING from STARTUP2",
+		"2024-06-01T12:00:01.000+0000 I  REPL_HB  [r] Heartbeat to election-down-2:27017 failed after 2 retries",
+		"2024-06-01T12:00:02.000+0000 I  SHARDING [r] Refresh for collection shop.rollback took 1 ms",
+		"2024-06-01T12:00:03.000+0000 I  NETWORK  [r] query on shop.election")
+	out := string(runTool(t, []string{"--no-color", "list", "--all", path}, ""))
+	if strings.Contains(out, "election") || strings.Contains(out, "rollback") {
+		t.Errorf("a name was shown as an event:\n%s", out)
+	}
+}
+
+func TestPipedLogLeavesNoFileAndNoTemporaryName(t *testing.T) {
+	path := writeLog(t, "n.log", stateLine("2024-06-01T12:00:05.000Z", "SECONDARY"))
+	for _, args := range [][]string{{"ctx", "/dev/stdin"}, {"summary", "/dev/stdin"}, {"whois", "nosuch", "/dev/stdin"}} {
+		tmp := t.TempDir()
+		cat := exec.Command("cat", path)
+		pipe, err := cat.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(toolExecutable, append([]string{"--no-version-check", "--no-color"}, args...)...)
+		cmd.Stdin = pipe
+		cmd.Env = append(os.Environ(), "TMPDIR="+tmp)
+		if err := cat.Start(); err != nil {
+			t.Fatal(err)
+		}
+		out, _ := cmd.CombinedOutput()
+		_ = cat.Wait()
+		if strings.Contains(string(out), tmp) {
+			t.Errorf("%v shows the temporary file:\n%s", args, out)
+		}
+		if left, _ := os.ReadDir(tmp); len(left) != 0 {
+			t.Errorf("%v left %d temporary entries", args, len(left))
+		}
+	}
+}

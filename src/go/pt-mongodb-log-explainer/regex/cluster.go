@@ -68,6 +68,11 @@ var ClusterMap = types.RegexMap{
 				logCtx.StepDownPending = false
 			case !strings.Contains(msg, "stepped down") && !strings.Contains(msg, "stepping down"):
 				return logCtx, nil
+			default:
+				logCtx.StepDownPending = false
+				if strings.Contains(msg, "primary") {
+					logCtx.SetState("SECONDARY")
+				}
 			}
 			return logCtx, types.SimpleDisplayer(utils.Paint(utils.YellowText, "step down"))
 		},
@@ -79,7 +84,7 @@ var ClusterMap = types.RegexMap{
 		InternalRegex: regexp.MustCompile(`(?i)(election|voteRequest)`),
 		Handler: func(_ map[string]string, logCtx types.LogCtx, line string, _ time.Time) (types.LogCtx, types.LogDisplayer) {
 			msg := logMessage(line)
-			if strings.Contains(msg, "not starting an election") || strings.Contains(msg, "electiontimeout") ||
+			if strings.Contains(msg, "not starting an election") || strings.Contains(msg, "electiontimeout") || !isReplLine(line) ||
 				!(strings.Contains(msg, "election") || strings.Contains(msg, "vote")) {
 				return logCtx, nil
 			}
@@ -96,7 +101,7 @@ var ClusterMap = types.RegexMap{
 			// Startup lines talk about the rollback ID. That is not a rollback.
 			if strings.Contains(low, "rollback id") || strings.Contains(low, "rollbackid") ||
 				strings.Contains(low, "rollback.id") || strings.Contains(low, "system.rollback") ||
-				strings.Contains(low, "rollback to stable") ||
+				strings.Contains(low, "rollback to stable") || !isReplLine(line) ||
 				!(strings.Contains(low, "rollback") || strings.Contains(low, "rolling back")) {
 				return logCtx, nil
 			}
