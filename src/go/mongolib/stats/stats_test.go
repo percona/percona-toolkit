@@ -146,8 +146,8 @@ func TestStats(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	docs := []proto.SystemProfile{}
-	err := tutil.LoadJson(vars.RootPath+samples+"profiler_docs_stats.json", &docs)
+	doc := proto.SystemProfile{}
+	err := tutil.LoadBson(vars.RootPath+samples+"profiler_docs_stats.json", &doc)
 	if err != nil {
 		t.Fatalf("cannot load samples: %s", err.Error())
 	}
@@ -155,7 +155,7 @@ func TestStats(t *testing.T) {
 	fp := fingerprinter.NewFingerprinter(fingerprinter.DefaultKeyFilters())
 	s := New(fp)
 
-	err = s.Add(docs[1])
+	err = s.Add(doc)
 	if err != nil {
 		t.Errorf("Error processing doc: %s\n", err.Error())
 	}
@@ -163,10 +163,10 @@ func TestStats(t *testing.T) {
 		ID:             "d7088d6b50551d1f2f5f34b006c0140d",
 		Namespace:      "samples.col1",
 		Operation:      "FIND",
-		Query:          "{\"ns\":\"samples.col1\",\"op\":\"query\",\"query\":{\"find\":\"col1\",\"filter\":{\"s2\":{\"$gte\":\"41991\",\"$lt\":\"33754\"}},\"shardVersion\":[0,\"000000000000000000000000\"]}}\n",
+		Query:          "{\"ns\":\"samples.col1\",\"op\":\"query\",\"query\":{\"find\":\"col1\",\"filter\":{\"s2\":{\"$gte\":\"41991\",\"$lt\":\"33754\"}},\"shardVersion\":[{\"$numberInt\":\"0\"},\"000000000000000000000000\"]}}",
 		Fingerprint:    "FIND col1 s2",
-		FirstSeen:      parseDate("2017-04-10T13:15:53.532-03:00"),
-		LastSeen:       parseDate("2017-04-10T13:15:53.532-03:00"),
+		FirstSeen:      parseDate("2017-04-10T16:15:53.532Z"),
+		LastSeen:       parseDate("2017-04-10T16:15:53.532Z"),
 		TableScan:      false,
 		Count:          1,
 		BlockedTime:    nil,
@@ -175,6 +175,19 @@ func TestStats(t *testing.T) {
 		QueryTime:      []float64{7},
 		ResponseLength: []float64{215},
 		DocsExamined:   []float64{10000},
+		Client:         "127.0.0.1",
+
+		SampleTs:        parseDate("2017-04-10T16:15:53.532Z"),
+		SampleQueryTime: 7,
+		Clients:         map[string]int{"127.0.0.1": 1},
+		Users:           map[string]int{},
+		PlanSummaries:   map[string]int{},
+		AppNames:        map[string]int{},
+
+		LocksGlobalAcquireCountReadSharedCount:   1,
+		LocksGlobalAcquireCountReadShared:        158,
+		LocksDatabaseAcquireCountReadSharedCount: 1,
+		LocksDatabaseAcquireCountReadShared:      79,
 	}
 
 	want := Queries{
@@ -290,6 +303,11 @@ func TestAvailableMetrics(t *testing.T) {
 		"3.2.19",
 		"3.4.12",
 		"3.6.2",
+		"4.4.30",
+		"6.0.28",
+		"7.0.50",
+		"8.0.40",
+		"9.0.9",
 	}
 
 	samples := []string{
@@ -327,6 +345,9 @@ func TestAvailableMetrics(t *testing.T) {
 			f := sample + "_" + v
 			s := sp{}
 			err = tutil.LoadBson(dir+f, &s)
+			if os.IsNotExist(err) {
+				continue
+			}
 			if err != nil {
 				t.Fatalf("cannot load sample %s: %s", dir+f, err)
 			}

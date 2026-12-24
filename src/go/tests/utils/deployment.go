@@ -1,12 +1,15 @@
 package utils
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -29,11 +32,14 @@ const (
 )
 
 type ClusterConfig struct {
-	Port        int
-	OperatorURL string
-	CRURL       string
-	Job         string
-	ServerSide  bool
+	Port                 int
+	OperatorURL          string
+	OperatorKustomizeURL string
+	CRURL                string
+	CR                   string
+	Job                  string
+	ServerSide           bool
+	PatchCR              func(*unstructured.Unstructured) error
 }
 
 var CLUSTERS = map[string]ClusterConfig{
@@ -42,6 +48,7 @@ var CLUSTERS = map[string]ClusterConfig{
 		OperatorURL: "https://raw.githubusercontent.com/percona/percona-xtradb-cluster-operator/main/deploy/bundle.yaml",
 		CRURL:       "https://raw.githubusercontent.com/percona/percona-xtradb-cluster-operator/main/deploy/cr.yaml",
 		ServerSide:  true,
+		PatchCR:     shrinkPXC,
 	},
 	"ps": {
 		Port:        6444,
@@ -67,7 +74,49 @@ var CLUSTERS = map[string]ClusterConfig{
 		CRURL:       "https://raw.githubusercontent.com/percona/percona-postgresql-operator/main/deploy/cr.yaml",
 		ServerSide:  true,
 	},
+	"crunchy": {
+		Port:                 6448,
+		OperatorKustomizeURL: "https://github.com/CrunchyData/postgres-operator//config/default",
+		CR:                   CRUNCHY_CR,
+	},
 }
+
+const CRUNCHY_PG_LOG_DIRECTORY = "/pgdata/pt-custom-log"
+
+const CRUNCHY_CR = `
+apiVersion: postgres-operator.crunchydata.com/v1beta1
+kind: PostgresCluster
+metadata:
+  name: hippo
+spec:
+  postgresVersion: 18
+  instances:
+    - name: instance1
+      replicas: 2
+      dataVolumeClaimSpec:
+        accessModes:
+        - "ReadWriteOnce"
+        resources:
+          requests:
+            storage: 1Gi
+  patroni:
+    dynamicConfiguration:
+      postgresql:
+        parameters:
+          logging_collector: "on"
+          log_directory: ` + CRUNCHY_PG_LOG_DIRECTORY + `
+  backups:
+    pgbackrest:
+      repos:
+      - name: repo1
+        volume:
+          volumeClaimSpec:
+            accessModes:
+            - "ReadWriteOnce"
+            resources:
+              requests:
+                storage: 1Gi
+`
 
 func run(cmd *exec.Cmd, capture bool) (string, error) {
 	if capture {
@@ -192,7 +241,19 @@ func waitForCRDReady(ctx context.Context, dynamicClient *dynamic.DynamicClient, 
 	})
 }
 
-func downloadAndApplyYAML(ctx context.Context, dynamicClient *dynamic.DynamicClient, url, namespace string, waitForCRDs bool) error {
+func shrinkPXC(obj *unstructured.Unstructured) error {
+	if obj.GetKind() != "PerconaXtraDBCluster" {
+		return nil
+	}
+	if err := unstructured.SetNestedField(obj.Object, false, "spec", "pxc", "autoConfig", "enabled"); err != nil {
+		return err
+	}
+	return unstructured.SetNestedMap(obj.Object, map[string]interface{}{
+		"requests": map[string]interface{}{"memory": "1G", "cpu": "600m"},
+	}, "spec", "pxc", "resources")
+}
+
+func downloadAndApplyYAML(ctx context.Context, dynamicClient *dynamic.DynamicClient, url, namespace string, waitForCRDs bool, patch func(*unstructured.Unstructured) error) error {
 	resp, err := http.Get(url)
 	if err != nil {
 		return fmt.Errorf("failed to download YAML: %w", err)
@@ -203,8 +264,36 @@ func downloadAndApplyYAML(ctx context.Context, dynamicClient *dynamic.DynamicCli
 		return fmt.Errorf("failed to download YAML: status %d", resp.StatusCode)
 	}
 
+	return applyYAML(ctx, dynamicClient, resp.Body, namespace, waitForCRDs, patch)
+}
+
+func kustomizeAndApplyYAML(ctx context.Context, dynamicClient *dynamic.DynamicClient, url, namespace string) error {
+	dir, err := os.MkdirTemp("", "kustomize-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+
+	kustomization := fmt.Sprintf("namespace: %s\nresources:\n- %s\n", namespace, url)
+	if err := os.WriteFile(filepath.Join(dir, "kustomization.yaml"), []byte(kustomization), 0o644); err != nil {
+		return err
+	}
+
+	out, err := exec.CommandContext(ctx, "kubectl", "kustomize", dir).Output()
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			return fmt.Errorf("failed to build kustomization %s: %w: %s", url, err, bytes.TrimSpace(exitErr.Stderr))
+		}
+		return fmt.Errorf("failed to build kustomization %s: %w", url, err)
+	}
+
+	return applyYAML(ctx, dynamicClient, bytes.NewReader(out), namespace, true, nil)
+}
+
+func applyYAML(ctx context.Context, dynamicClient *dynamic.DynamicClient, r io.Reader, namespace string, waitForCRDs bool, patch func(*unstructured.Unstructured) error) error {
 	var objects []unstructured.Unstructured
-	decoder := yaml.NewYAMLOrJSONDecoder(resp.Body, 4096)
+	decoder := yaml.NewYAMLOrJSONDecoder(r, 4096)
 
 	for {
 		var obj unstructured.Unstructured
@@ -217,6 +306,12 @@ func downloadAndApplyYAML(ctx context.Context, dynamicClient *dynamic.DynamicCli
 
 		if obj.Object == nil {
 			continue
+		}
+
+		if patch != nil {
+			if err := patch(&obj); err != nil {
+				return fmt.Errorf("failed to patch %s %s: %w", obj.GetKind(), obj.GetName(), err)
+			}
 		}
 
 		objects = append(objects, obj)
@@ -373,7 +468,12 @@ func DeployK3d(ctx context.Context, name string) (string, error) {
 	}
 
 	fmt.Printf("deploying operator %s\n", name)
-	if err := downloadAndApplyYAML(ctx, dynamicClient, cfg.OperatorURL, name, true); err != nil {
+	if cfg.OperatorKustomizeURL != "" {
+		err = kustomizeAndApplyYAML(ctx, dynamicClient, cfg.OperatorKustomizeURL, name)
+	} else {
+		err = downloadAndApplyYAML(ctx, dynamicClient, cfg.OperatorURL, name, true, nil)
+	}
+	if err != nil {
 		return "", fmt.Errorf("failed to deploy operator %s: %w", name, err)
 	}
 
@@ -388,7 +488,12 @@ func DeployK3d(ctx context.Context, name string) (string, error) {
 	}
 
 	err = wait.PollUntilContextTimeout(ctx, 5*time.Second, 120*time.Second, true, func(ctx context.Context) (bool, error) {
-		err := downloadAndApplyYAML(ctx, dynamicClient, cfg.CRURL, name, false)
+		var err error
+		if cfg.CR != "" {
+			err = applyYAML(ctx, dynamicClient, strings.NewReader(cfg.CR), name, false, nil)
+		} else {
+			err = downloadAndApplyYAML(ctx, dynamicClient, cfg.CRURL, name, false, cfg.PatchCR)
+		}
 		if err != nil {
 			if strings.Contains(err.Error(), "could not find the requested resource") {
 				fmt.Printf("CRD not ready yet, retrying...\n")

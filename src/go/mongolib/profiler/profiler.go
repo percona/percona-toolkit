@@ -21,7 +21,7 @@ import (
 	"github.com/percona/percona-toolkit/src/go/mongolib/proto"
 	"github.com/percona/percona-toolkit/src/go/mongolib/stats"
 	"github.com/percona/percona-toolkit/src/go/pt-mongodb-query-digest/filter"
-	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 // DocsBufferSize is the buffer size to store documents from the MongoDB profiler
@@ -140,9 +140,8 @@ func (p *Profile) getDocs(ctx context.Context) {
 	defer p.Stop()
 	defer p.FlushQueries()
 
-	var doc proto.SystemProfile
-
 	for p.cursor.Next(ctx) {
+		var doc proto.SystemProfile
 		if err := p.cursor.Decode(&doc); err != nil {
 			p.lastError = err
 			return

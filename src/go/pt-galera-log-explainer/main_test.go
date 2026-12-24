@@ -185,6 +185,7 @@ TESTS:
 		if err != nil {
 			t.Fatalf("error during filepath.Glob(%s): %v", test.path, err)
 		}
+		test.cmd = append(test.cmd, "--no-version-check")
 		test.cmd = append(test.cmd, filepaths...)
 
 		// because there has been some cases that created few different outputs

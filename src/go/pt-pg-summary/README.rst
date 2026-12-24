@@ -11,16 +11,25 @@ Usage
 
 .. code-block:: bash
 
-   pt-pg-summary [OPTIONS] [HOST:[PORT]]
+   pt-pg-summary [OPTIONS]
 
 Options
 -------
 
-``--help``,  ``--help-long``, ``--help-man``
-  Shows context-sensitive help. ``--help-long`` and ``--help-man`` provide more verbose output.
+``--config``
+  List of Percona Toolkit configuration file(s) separated by a comma without an equal sign. Must be a first flag. Uses default config file locations if not specified.
+
+``--help``
+  Show help message and exit.
 
 ``--version``
-  Show application version and exit.                                                  |
+  Show application version and exit.
+
+``--version-check``
+  Check for updates (enabled by default).
+
+``--no-version-check``
+  Disable update checks.
 
 ``--databases``
   Summarizes this comma-separated list of databases.
@@ -31,10 +40,12 @@ Options
   Host or local Unix socket for connection.
 
 ``-W``, ``--password``
-  Password to use when connecting.                                           |
+  Password to use when connecting.
+
+  If the value is omitted, the tool prompts for the password.
 
 ``-p``, ``--port``
-  Port number to use for connection.                                         |
+  Port number to use for connection.
 
 ``--sleep``
   Seconds to sleep when gathering status counters.
@@ -48,6 +59,12 @@ Options
   Disable SSL for the connection.
 
   Enabled by default.
+
+``-l``, ``--log-level``
+  Specifies the log level:
+  ``panic``, ``fatal``, ``error``, ``warn``, ``info``, ``debug``
+
+  Default: ``info``.
 
 ``--verbose``
   Show verbose log.
@@ -64,9 +81,6 @@ Experimental Options
 
 ``--ask-pass``
   Prompt for a password when connecting to PostgreSQL.
-
-``--config``
-  Configuration file.
 
 ``--defaults-file``
   Only read PostgreSQL options from the given file.
@@ -106,7 +120,7 @@ Output example
      Client Hostname:
      Version        : PostgreSQL 9.6.17 on x86_64-pc-linux-gnu (Debian 9.6.17-2.pgdg90+1), compiled by
      Started        : 2020-04-21 13:36:59.909175 +0000 UTC
-     Is Slave       : false
+     Is Replica     : false
     +------------------------------------------------------------------------------------------------------+
 
     ##### --- Databases --- ####
@@ -489,11 +503,11 @@ Output is separated into the following sections:
     
   Selects ``name`` and ``setting`` from ``pg_settings``.
 
-* **SlaveHosts10**
+* **ReplicaHosts10**
     
   Selects information for PostgreSQL version 10.
 
-* **SlaveHosts96**
+* **ReplicaHosts96**
     
   Selects information for PostgreSQL version 9.6.
 
@@ -546,5 +560,5 @@ Place, Suite 330, Boston, MA  02111-1307  USA.
 VERSION
 =======
 
-:program:`pt-pg-summary` 3.7.1
+:program:`pt-pg-summary` 3.7.2
 

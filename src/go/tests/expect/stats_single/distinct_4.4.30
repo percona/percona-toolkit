@@ -1,0 +1,62 @@
+[
+  {
+    "ID": "e4122a58c99ab0a4020ce7d195c5a8cb",
+    "Namespace": "test.coll",
+    "Operation": "DISTINCT",
+    "Query": "{\"ns\":\"test.coll\",\"op\":\"command\",\"command\":{\"distinct\":\"coll\",\"key\":\"a\",\"query\":{\"b\":{\"$gte\":{\"$numberInt\":\"5\"}}},\"lsid\":{\"id\":{\"$binary\":{\"base64\":\"ayvP4EnWR320jTK8U9+Lkw==\",\"subType\":\"04\"}}},\"$db\":\"test\"}}",
+    "Fingerprint": "DISTINCT coll a,b",
+    "FirstSeen": "2020-01-01T00:00:00Z",
+    "LastSeen": "2020-01-01T00:00:00Z",
+    "TableScan": false,
+    "Count": 1,
+    "BlockedTime": null,
+    "LockTime": null,
+    "NReturned": [
+      0
+    ],
+    "QueryTime": [
+      42
+    ],
+    "ResponseLength": [
+      86
+    ],
+    "PlanSummary": "IXSCAN",
+    "CollScanCount": 0,
+    "DocsExamined": [
+      5
+    ],
+    "KeysExamined": [
+      5
+    ],
+    "QueryHash": "0E87FD37",
+    "AppName": "mongosh 2.14.4",
+    "Client": "172.30.0.3",
+    "User": "",
+    "Comments": "",
+    "SampleTs": "2020-01-01T00:00:00Z",
+    "SampleQueryTime": 42,
+    "PlanSummaries": {
+      "IXSCAN { b: 1 }": 1
+    },
+    "AppNames": {
+      "mongosh 2.14.4": 1
+    },
+    "Clients": {
+      "172.30.0.3": 1
+    },
+    "Users": {},
+    "LocksGlobalAcquireCountReadSharedCount": 1,
+    "LocksGlobalAcquireCountReadShared": 1,
+    "LocksGlobalAcquireCountWriteSharedCount": 0,
+    "LocksGlobalAcquireCountWriteShared": 0,
+    "LocksDatabaseAcquireCountReadSharedCount": 1,
+    "LocksDatabaseAcquireCountReadShared": 1,
+    "LocksDatabaseAcquireWaitCountReadSharedCount": 0,
+    "LocksDatabaseAcquireWaitCountReadShared": 0,
+    "LocksDatabaseTimeAcquiringMicrosReadShared": null,
+    "LocksCollectionAcquireCountReadSharedCount": 1,
+    "LocksCollectionAcquireCountReadShared": 1,
+    "StorageBytesRead": null,
+    "StorageTimeReadingMicros": null
+  }
+]
