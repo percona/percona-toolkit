@@ -42,10 +42,6 @@ func initComponentLogger() {
 	}
 }
 
-var (
-	errDirectoriesUnsupported = errors.New("directories are not supported")
-)
-
 // timelineFromPaths takes every path, search them using a list of regexes
 // and organize them in a timeline that will be ready to aggregate or read
 func timelineFromPaths(paths []string, regexes types.RegexMap) (types.Timeline, error) {

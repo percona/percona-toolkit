@@ -105,10 +105,7 @@ func electionRelated(et string, cat types.EventCategory) bool {
 		"QUORUM_LOSS", "QUORUM_OK":
 		return true
 	}
-	if strings.HasPrefix(et, "ELECTION") {
-		return true
-	}
-	return false
+	return strings.HasPrefix(et, "ELECTION")
 }
 
 func replicationRelated(et string, cat types.EventCategory) bool {

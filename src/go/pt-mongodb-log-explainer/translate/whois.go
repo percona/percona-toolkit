@@ -211,8 +211,6 @@ func (n *WhoisNode) filterDBUsingIP() {
 			}
 		}
 	}
-
-	return
 }
 
 func (n *WhoisNode) FilterDBUsingUUID() {
@@ -230,8 +228,6 @@ func (n *WhoisNode) FilterDBUsingUUID() {
 			}
 		}
 	}
-
-	return
 }
 
 func (n *WhoisNode) filterDBUsingHostPort() {
@@ -265,6 +261,4 @@ func (n *WhoisNode) FilterDBUsingNodeName() {
 			}
 		}
 	}
-
-	return
 }

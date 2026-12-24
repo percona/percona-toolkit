@@ -14,8 +14,6 @@
 package regex
 
 import (
-	"errors"
-	"fmt"
 	"regexp"
 
 	"github.com/percona/percona-toolkit/src/go/pt-mongodb-log-explainer/types"
@@ -26,13 +24,10 @@ var uuidFullRE = regexp.MustCompile(`(?i)^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a
 var uuidShortRE = regexp.MustCompile(`(?i)^[a-f0-9]{8}-[a-f0-9]{4}$`)
 var ipv4RE = regexp.MustCompile(`^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$`)
 
-func internalRegexSubmatch(regex *regexp.Regexp, log string) ([]string, error) {
-	slice := regex.FindStringSubmatch(log)
-	if len(slice) == 0 {
-		return nil, errors.New(fmt.Sprintf("could not find submatch from log \"%s\" using pattern \"%s\"", log, regex.String()))
-	}
-	return slice, nil
-}
+const (
+	groupHost = "host"
+	groupPort = "port"
+)
 
 func setType(t types.RegexType, regexes types.RegexMap) {
 	for _, regex := range regexes {
@@ -50,22 +45,6 @@ func AllRegexes() types.RegexMap {
 	IdentsMap.Merge(TopologyMap).Merge(ReplicationMap).Merge(EventsMap).Merge(StatesMap).Merge(ClusterMap).Merge(CustomMap)
 	return IdentsMap
 }
-
-var (
-	groupHost      = "host"
-	groupPort      = "port"
-	groupNodeName  = "nodename"
-	groupUUID      = "_id"
-	groupMembers   = "members"
-	groupVersion   = "version"
-	regexHostPort  = "(?P<" + groupHost + `>[a-zA-Z0-9._-]+):(?P<` + groupPort + `>[0-9]{2,6})`
-	regexNodeIP    = "(?P<" + groupHost + ">[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3})"
-	regexNodeName  = "(?P<" + groupNodeName + `>[a-zA-Z0-9._-]+)`
-	regexUUID      = "(?P<" + groupUUID + ">[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})"
-	regexShortUUID = "(?P<" + groupUUID + ">[a-f0-9]{8}-[a-f0-9]{4})"
-	regexMembers   = "(?P<" + groupMembers + ">[0-9]{1,3})"
-	regexVersion   = "(?P<" + groupVersion + `>([0-9]+)\.([0-9]+)\.([0-9]+))`
-)
 
 func IsNodeUUID(s string) bool {
 	return uuidFullRE.MatchString(s) || uuidShortRE.MatchString(s)

@@ -371,5 +371,4 @@ func (t *transition) summarizeIfDifferent() {
 	for i := range t.summary {
 		t.summary[i] = t.summary[i] + "\t"
 	}
-	return
 }

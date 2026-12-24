@@ -107,10 +107,7 @@ func forEachLineGrep(path, grepCmd string, fn func(string) error) error {
 	s := bufio.NewScanner(out)
 	s.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 	for s.Scan() {
-		line := s.Text()
-		if strings.HasPrefix(line, "\t") {
-			line = line[1:]
-		}
+		line := strings.TrimPrefix(s.Text(), "\t")
 		if err := fn(line); err != nil {
 			_ = cmd.Process.Kill()
 			return err
