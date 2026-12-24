@@ -197,6 +197,10 @@ func TestEventOutcome(t *testing.T) {
 		{"mongos start", jsonLine("CONTROL", "mongosMain", "Build Info", `{"buildInfo":{"version":"8.0.4"}}`), "", "PROCESS_START", types.StatusSuccess, "mongos"},
 		{"mongod build info", jsonLine("CONTROL", "initandlisten", "Build Info", `{"buildInfo":{"version":"8.0.4"}}`), "", "", "", ""},
 
+		{"auth failure", jsonLine("ACCESS", "conn1", "Authentication failed", "{}"), "", "AUTH_FAILURE", types.StatusFailure, ""},
+		{"slow query", jsonLine("COMMAND", "conn1", "Slow query", `{"ns":"db.a","durationMillis":1234567}`), "", "SLOW_QUERY", types.StatusWarn, "durationMillis=1234567"},
+		{"initiate", jsonLine("REPL", "conn1", "replSetInitiate admin command received from client", "{}"), "", "RS_INITIATE", types.StatusSuccess, ""},
+		{"config", jsonLine("REPL", "conn1", "New replica set config in use", `{"config":{"_id":"rs0","version":3,"members":[{"_id":0,"host":"a:1"},{"_id":1,"host":"b:1"}]}}`), "", "RS_CONFIG", types.StatusInfo, "version=3 members=2"},
 		{"text stepdown", textLine("REPL     [conn5] stepping down self from primary; stepping down to secondary"), "", "STEPDOWN", types.StatusWarn, ""},
 		{"text peer down", textLine("REPL     [replexec-0] Member b:27017 is now in state RS_DOWN - SocketException: Host not found"), "", "MEMBER_UNREACHABLE", types.StatusFailure, "peer=b:27017 state=DOWN"},
 		{"text config", textLine(`REPL     [conn2] New replica set config in use: { _id: "rs0", members: [ { _id: 0, host: "a:27017" } ], settings: { heartbeatTimeoutSecs: 10, electionTimeoutMillis: 10000 } }`), "", "RS_CONFIG", types.StatusInfo, ""},

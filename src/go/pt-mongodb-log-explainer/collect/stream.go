@@ -14,7 +14,7 @@
 package collect
 
 import (
-	"bufio"
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,10 +43,17 @@ func CheckLogFile(path string) error {
 	if info.IsDir() {
 		return errors.Errorf("%s is a directory", path)
 	}
-	if !info.Mode().IsRegular() && info.Mode()&os.ModeNamedPipe == 0 {
-		return errors.Errorf("%s is not a regular file or a pipe", path)
+	if !info.Mode().IsRegular() {
+		if info.Mode()&os.ModeNamedPipe == 0 {
+			return errors.Errorf("%s is not a regular file or a pipe", path)
+		}
+		return nil
 	}
-	return nil
+	f, err := os.Open(path) // report a permission problem before grep does
+	if err != nil {
+		return err
+	}
+	return f.Close()
 }
 
 // GrepPath rewrites a relative path that starts with '-' so grep treats it as a file.
@@ -84,19 +91,16 @@ func ForEachLine(path, grepCmd string, useGrep bool, fn func(string) error) erro
 		return err
 	}
 	defer f.Close()
-	s := bufio.NewScanner(f)
-	s.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	for s.Scan() {
-		if err := fn(s.Text()); err != nil {
-			return err
-		}
-	}
-	return s.Err()
+	return ScanLines(f, path, fn)
 }
 
 func forEachLineGrep(path, grepCmd string, fn func(string) error) error {
 	pat := GrepAlternation()
 	cmd := exec.Command(grepCmd, "-a", "-P", pat, "--", GrepPath(path))
+	cmd.Env = GrepEnv()
+	cmd.Stdin = os.Stdin // for /dev/stdin
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
@@ -104,21 +108,18 @@ func forEachLineGrep(path, grepCmd string, fn func(string) error) error {
 	if err := cmd.Start(); err != nil {
 		return errors.Wrapf(err, "grep start on %s", path)
 	}
-	s := bufio.NewScanner(out)
-	s.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	for s.Scan() {
-		line := strings.TrimPrefix(s.Text(), "\t")
-		if err := fn(line); err != nil {
-			_ = cmd.Process.Kill()
-			return err
-		}
+	if err := ScanLines(out, path, func(line string) error {
+		return fn(strings.TrimPrefix(line, "\t"))
+	}); err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return err
 	}
-	_ = out.Close()
 	if err := cmd.Wait(); err != nil {
 		if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() == 1 {
 			return nil
 		}
-		return errors.Wrap(err, "grep")
+		return errors.Errorf("grep failed on %s: %v %s", path, err, strings.TrimSpace(stderr.String()))
 	}
-	return s.Err()
+	return nil
 }

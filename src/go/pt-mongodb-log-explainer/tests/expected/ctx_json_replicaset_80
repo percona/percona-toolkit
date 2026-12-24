@@ -1,0 +1,137 @@
+{
+	"DB": {
+		"HashToIP": {},
+		"HashToNodeNames": {
+			"0": [
+				{
+					"Value": "mongo-0",
+					"Timestamp": "2026-12-24T02:35:39.824Z"
+				}
+			],
+			"rs0/0": [
+				{
+					"Value": "mongo-0",
+					"Timestamp": "2026-12-24T02:38:07.836Z"
+				}
+			],
+			"rs0/1": [
+				{
+					"Value": "mongo-1",
+					"Timestamp": "2026-12-24T02:38:07.836Z"
+				}
+			],
+			"rs0/2": [
+				{
+					"Value": "mongo-2",
+					"Timestamp": "2026-12-24T02:38:07.836Z"
+				}
+			]
+		},
+		"IPToNodeNames": {},
+		"IPToMethods": {},
+		"HostPortToNodeNames": {
+			"mongo-0:27017": [
+				{
+					"Value": "mongo-0",
+					"Timestamp": "2026-12-24T02:35:39.824Z"
+				}
+			],
+			"mongo-1:27017": [
+				{
+					"Value": "mongo-1",
+					"Timestamp": "2026-12-24T02:37:10.524Z"
+				}
+			],
+			"mongo-2:27017": [
+				{
+					"Value": "mongo-2",
+					"Timestamp": "2026-12-24T02:38:07.836Z"
+				}
+			]
+		},
+		"NodeNameToHostPorts": {
+			"mongo-0": [
+				{
+					"Value": "mongo-0:27017",
+					"Timestamp": "2026-12-24T02:35:39.824Z"
+				}
+			],
+			"mongo-1": [
+				{
+					"Value": "mongo-1:27017",
+					"Timestamp": "2026-12-24T02:37:10.524Z"
+				}
+			],
+			"mongo-2": [
+				{
+					"Value": "mongo-2:27017",
+					"Timestamp": "2026-12-24T02:38:07.836Z"
+				}
+			]
+		},
+		"NodeNameToRSNames": {
+			"mongo-0": [
+				{
+					"Value": "rs0",
+					"Timestamp": "2026-12-24T02:38:07.836Z"
+				}
+			],
+			"mongo-1": [
+				{
+					"Value": "rs0",
+					"Timestamp": "2026-12-24T02:38:07.836Z"
+				}
+			],
+			"mongo-2": [
+				{
+					"Value": "rs0",
+					"Timestamp": "2026-12-24T02:38:07.836Z"
+				}
+			]
+		}
+	},
+	"Contexts": [
+		{
+			"FilePath": "tests/logs/json-replicaset/8.0/mongo-0.log",
+			"FileType": "mongod.log",
+			"OwnIPs": null,
+			"OwnHashes": null,
+			"OwnNames": [
+				"mongo-0"
+			],
+			"State": "SECONDARY",
+			"Version": "8.0.40",
+			"MyIdx": "",
+			"MemberCount": 3,
+			"MinVerbosity": 0
+		},
+		{
+			"FilePath": "tests/logs/json-replicaset/8.0/mongo-1.log",
+			"FileType": "mongod.log",
+			"OwnIPs": null,
+			"OwnHashes": null,
+			"OwnNames": [
+				"mongo-1"
+			],
+			"State": "SECONDARY",
+			"Version": "8.0.40",
+			"MyIdx": "",
+			"MemberCount": 3,
+			"MinVerbosity": 0
+		},
+		{
+			"FilePath": "tests/logs/json-replicaset/8.0/mongo-2.log",
+			"FileType": "mongod.log",
+			"OwnIPs": null,
+			"OwnHashes": null,
+			"OwnNames": [
+				"mongo-2"
+			],
+			"State": "SECONDARY",
+			"Version": "8.0.40",
+			"MyIdx": "",
+			"MemberCount": 3,
+			"MinVerbosity": 0
+		}
+	]
+}

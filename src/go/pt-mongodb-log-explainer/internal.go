@@ -14,7 +14,6 @@
 package main
 
 import (
-	"bufio"
 	"os"
 	"os/exec"
 	"sort"
@@ -80,7 +79,7 @@ func timelineFromPaths(paths []string, regexes types.RegexMap) (types.Timeline, 
 		// so that we are able to merge files that belong to the same nodes
 		// we wouldn't want them to be shown as from different nodes
 		if CLI.SkipMerge {
-			timeline[path] = localTimeline
+			timeline[utils.StripControls(path)] = localTimeline
 		} else if CLI.MergeByDirectory {
 			timeline.MergeByDirectory(path, localTimeline)
 		} else {
@@ -116,7 +115,10 @@ func prepareGrepArgument(regexes types.RegexMap) string {
 
 	grepRegex := "^"
 	if CLI.Since != nil {
-		grepRegex += "(" + regex.BetweenDateRegex(CLI.Since, false) + "|" + regex.NoDatesRegex(false) + ")"
+		// The filter compares dates as text. A log can use any UTC offset, so start a
+		// day early. The exact time is checked on each line later.
+		day := CLI.Since.UTC().AddDate(0, 0, -1)
+		grepRegex += "(" + regex.BetweenDateRegex(&day, false) + "|" + regex.NoDatesRegex(false) + ")"
 	}
 	grepRegex += ".*"
 	grepRegex += "(" + strings.Join(regexToSendSlice, "|") + ")"
@@ -146,6 +148,8 @@ func execGrepAndIterate(path, compiledRegex string, stdout chan<- string) error 
 	}
 
 	cmd := exec.Command(CLI.GrepCmd, "-a", "-P", compiledRegex, "--", collect.GrepPath(path))
+	cmd.Env = collect.GrepEnv()
+	cmd.Stdin = os.Stdin // for /dev/stdin
 
 	out, err := cmd.StdoutPipe()
 	if err != nil {
@@ -159,12 +163,7 @@ func execGrepAndIterate(path, compiledRegex string, stdout chan<- string) error 
 	}
 
 	// grep treatment
-	s := bufio.NewScanner(out)
-	s.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	for s.Scan() {
-		stdout <- s.Text()
-	}
-	if scanErr := s.Err(); scanErr != nil {
+	if scanErr := collect.ScanLines(out, path, send(stdout)); scanErr != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 		return errors.Wrap(scanErr, "grep scan")
@@ -175,10 +174,17 @@ func execGrepAndIterate(path, compiledRegex string, stdout chan<- string) error 
 		if exiterr, ok := err.(*exec.ExitError); ok && exiterr.ExitCode() == 1 {
 			return nil
 		}
-		return errors.Wrap(err, "grep subprocess error")
+		return errors.Errorf("grep: %v", err)
 	}
 
 	return nil
+}
+
+func send(lines chan<- string) func(string) error {
+	return func(line string) error {
+		lines <- line
+		return nil
+	}
 }
 
 func scanFileLines(path string, stdout chan<- string) error {
@@ -190,12 +196,7 @@ func scanFileLines(path string, stdout chan<- string) error {
 		return err
 	}
 	defer f.Close()
-	s := bufio.NewScanner(f)
-	s.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	for s.Scan() {
-		stdout <- s.Text()
-	}
-	return s.Err()
+	return collect.ScanLines(f, path, send(stdout))
 }
 
 func sanitizeLine(s string) string {
@@ -225,7 +226,7 @@ func iterateOnGrepResults(path string, regexes types.RegexMap, grepStdout <-chan
 		timestamp time.Time
 	)
 	logCtx := types.NewLogCtx()
-	logCtx.FilePath = path
+	logCtx.FilePath = utils.StripControls(path)
 
 	for line := range grepStdout {
 		line = sanitizeLine(line)
@@ -246,9 +247,8 @@ func iterateOnGrepResults(path string, regexes types.RegexMap, grepStdout <-chan
 			continue
 		}
 		if CLI.Until != nil && CLI.Until.Before(timestamp) {
-			for range grepStdout {
-			}
-			return lt
+			// Keep reading: a clock that steps back can bring later lines into the window.
+			continue
 		}
 
 		filetype := regex.FileType(line, false)

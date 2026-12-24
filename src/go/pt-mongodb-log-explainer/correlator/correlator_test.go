@@ -158,3 +158,37 @@ func TestAnomalyScope(t *testing.T) {
 		t.Errorf("flapping tags = %q %q", evts[2].Anomaly, evts[3].Anomaly)
 	}
 }
+
+func TestAnomalyLimits(t *testing.T) {
+	auth := func(n int) []*types.StructuredEvent {
+		var evts []*types.StructuredEvent
+		for i := 0; i < n; i++ {
+			evts = append(evts, &types.StructuredEvent{Node: "a", EventType: "AUTH_FAILURE"})
+		}
+		return sequence(evts...)
+	}
+	evts := auth(5)
+	MarkAnomalies(evts)
+	if evts[3].Anomaly != "" || evts[4].Anomaly != "AUTH_BURST" {
+		t.Errorf("auth tags = %q %q", evts[3].Anomaly, evts[4].Anomaly)
+	}
+
+	lag := []*types.StructuredEvent{
+		{EventType: "REPL_LAG", Details: "lag=10"},
+		{EventType: "REPL_LAG", Details: "replicationLag=600"},
+	}
+	MarkAnomalies(lag)
+	if lag[0].Anomaly != "LAG" || lag[1].Anomaly != "LAG,LAG_SPIKE" {
+		t.Errorf("lag tags = %q %q", lag[0].Anomaly, lag[1].Anomaly)
+	}
+
+	start := time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC)
+	stalled := []*types.StructuredEvent{
+		{Time: start, Node: "a", EventType: "INITIAL_SYNC", Status: types.StatusInfo},
+		{Time: start.Add(121 * time.Minute), Node: "a", EventType: "NODE_LISTEN", Status: types.StatusInfo},
+	}
+	MarkAnomalies(stalled)
+	if stalled[0].Anomaly != "SYNC_TIMEOUT" {
+		t.Errorf("stalled sync tag = %q", stalled[0].Anomaly)
+	}
+}

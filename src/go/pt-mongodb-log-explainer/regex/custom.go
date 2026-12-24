@@ -15,7 +15,6 @@ package regex
 
 import (
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/percona/percona-toolkit/src/go/pt-mongodb-log-explainer/types"
@@ -56,14 +55,4 @@ func AddCustomRegexes(regexes map[string]string) error {
 	return nil
 }
 
-func stripControls(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r == '\t' {
-			return ' '
-		}
-		if r < 32 || r == 127 {
-			return -1
-		}
-		return r
-	}, s)
-}
+func stripControls(s string) string { return utils.StripControls(s) }

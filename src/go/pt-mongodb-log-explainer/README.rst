@@ -13,7 +13,7 @@ Usage
 
 .. code-block:: bash
 
-   pt-mongodb-log-explainer [--config=...] [--since=TIME] [--until=TIME] [-v|-vv] [--no-color]
+   pt-mongodb-log-explainer [--config FILE] [--since=TIME] [--until=TIME] [-v|-vv] [--no-color]
        [--merge-by-directory] [--skip-merge] [--exclude-regexes=...] [--grep-cmd=PATH]
        [--custom-regexes=...] [--version] [--no-version-check]
        <command> <paths ...>
@@ -69,6 +69,9 @@ Merged chronological timeline (one event per line, or JSON).
 ``--full-scan``
    Read entire files (no ``grep -P`` pre-filter).
 
+``--show-repl``
+   Show generic ``REPL`` events, which are hidden by default.
+
 ``--json``
    JSON array output.
 
@@ -104,6 +107,17 @@ Columnar output: one column per log / node slice. Pick **one** of ``--all`` **or
 
 ``--skip-state-colored-column``
    Do not color idle columns by inferred member state.
+
+
+summary
+~~~~~~~
+
+Show each node with its IP, host:port, replica set, MongoDB version and last known member state.
+``(process stopped)`` marks a node whose log ends with a stop.
+
+.. code-block:: bash
+
+   pt-mongodb-log-explainer summary <paths ...>
 
 
 whois
@@ -148,7 +162,7 @@ Global flags (before ``<command>``)
 ===================================
 
 ``--config``
-   Toolkit configuration file(s); must be first if specified.
+   Toolkit configuration file(s). Must be the first argument, written as ``--config FILE``.
 
 ``--since`` / ``--until``
    RFC3339 timestamps; only events inside the window are kept.
@@ -157,7 +171,8 @@ Global flags (before ``<command>``)
    Strip ANSI color sequences from stderr/stdout helpers.
 
 ``-v`` / ``-vv``
-   Verbose / debug logging.
+   Verbose / debug logging. ``-v`` also shows ``REPL`` events in ``timeline`` and identity
+   details in ``list``.
 
 ``--merge-by-directory`` / ``--skip-merge``
    Control how multi-file logs are merged for identity / columns.
@@ -188,7 +203,7 @@ Example outputs
 .. code-block:: text
 
    [2026-04-22 10:15:32] [node1] [10.0.0.1:27017] [ELECTION_SUCCESS] [SUCCESS] [term=5]
-   [ANOMALY:ELECTION_STORM] [2026-04-22 10:16:01] [node1] [10.0.0.1:27017] [ELECTION] [INFO] [rs=rs0]
+   [ANOMALY:ELECTION_STORM] [2026-04-22 10:16:01] [node1] [10.0.0.1:27017] [ELECTION_SUCCESS] [SUCCESS] [rs=rs0 term=7]
 
 
 Event Type Reference
@@ -322,7 +337,7 @@ Event Correlation
 =================
 
 The correlator detects cross-node causal sequences and annotates event details
-with ``sequence=`` tags:
+with ``sequence=`` tags. Migrations get only the ``sequence_id``:
 
 - **heartbeat_loss -> election**: Heartbeat failure followed by election within 3 minutes
 - **stepdown -> election -> primary**: Stepdown chain with new primary within 30 seconds
@@ -416,5 +431,5 @@ Place, Suite 330, Boston, MA  02111-1307  USA.
 VERSION
 =======
 
-:program:`pt-mongodb-log-explainer` 3.7.1
+:program:`pt-mongodb-log-explainer` 3.7.2
 

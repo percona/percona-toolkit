@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/percona/percona-toolkit/src/go/pt-mongodb-log-explainer/translate"
+	"github.com/percona/percona-toolkit/src/go/pt-mongodb-log-explainer/utils"
 )
 
 // Identifier picks a column header key for a node's timeline (hostname, listen port, IP, etc.).
@@ -37,5 +38,5 @@ func Identifier(logCtx LogCtx, date time.Time) string {
 			return out
 		}
 	}
-	return logCtx.FilePath
+	return utils.StripControls(logCtx.FilePath)
 }

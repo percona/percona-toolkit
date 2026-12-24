@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"strings"
+	"unicode"
 
 	"k8s.io/utils/net"
 )
@@ -157,4 +158,18 @@ func ShortNodeName(s string) string {
 	}
 	before, _, _ := strings.Cut(s, ".")
 	return before
+}
+
+// StripControls removes characters that a terminal acts on instead of printing: C0 and
+// C1 control characters, and the Unicode marks that reverse the text direction.
+func StripControls(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\t':
+			return ' '
+		case unicode.IsControl(r), r == '\u200e', r == '\u200f', r >= '\u202a' && r <= '\u202e', r >= '\u2066' && r <= '\u2069':
+			return -1
+		}
+		return r
+	}, s)
 }

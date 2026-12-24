@@ -126,7 +126,7 @@ func FallbackLabels(paths []string) map[string]string {
 	for _, p := range paths {
 		labels[p] = shortPathLabel(p)
 		if len(users[labels[p]]) > 1 {
-			labels[p] = p
+			labels[p] = stripControls(p)
 		}
 	}
 	return labels
@@ -143,6 +143,7 @@ func shortHost(h string) string {
 }
 
 func shortPathLabel(path string) string {
+	path = stripControls(path)
 	base := strings.TrimSuffix(filepath.Base(path), ".log")
 	dir := filepath.Base(filepath.Dir(path))
 	if dir != "" && dir != "." && dir != string(filepath.Separator) {

@@ -32,8 +32,11 @@ var EventsMap = types.RegexMap{
 		InternalRegex: regexp.MustCompile(`(?i)MongoDB starting|"mongosMain","msg":"Build Info"|mongos version v`),
 		Handler: func(_ map[string]string, logCtx types.LogCtx, line string, _ time.Time) (types.LogCtx, types.LogDisplayer) {
 			process := "mongod"
-			if !strings.Contains(strings.ToLower(line), "mongodb starting") {
+			switch msg := logMessage(line); {
+			case msg == "build info", strings.HasPrefix(msg, "mongos version v"):
 				process = "mongos"
+			case !strings.HasPrefix(msg, "mongodb starting"):
+				return logCtx, nil
 			}
 			return logCtx, types.SimpleDisplayer(utils.Paint(utils.GreenText, process+" starting"))
 		},

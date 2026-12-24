@@ -14,10 +14,11 @@
 package types
 
 import (
-	"math"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/percona/percona-toolkit/src/go/pt-mongodb-log-explainer/utils"
 )
 
 // It should be kept already sorted by timestamp
@@ -81,7 +82,7 @@ func (timeline Timeline) nodeKey(name, port string) string {
 }
 
 func (timeline Timeline) MergeByDirectory(path string, lt LocalTimeline) {
-	node := filepath.Base(filepath.Dir(path))
+	node := utils.StripControls(filepath.Base(filepath.Dir(path)))
 	for _, lt2 := range timeline {
 		if len(lt2) > 0 && node == filepath.Base(filepath.Dir(lt2[0].LogCtx.FilePath)) {
 			lt = MergeTimeline(lt2, lt)
@@ -233,13 +234,12 @@ func (t Timeline) IterateNode() []string {
 		nextDate  time.Time
 		nextNodes []string
 	)
-	nextDate = time.Unix(math.MaxInt32, 0)
 	for node := range t {
 		if len(t[node]) == 0 {
 			continue
 		}
 		curDate := getfirsttime(t[node])
-		if curDate.Before(nextDate) {
+		if nextNodes == nil || curDate.Before(nextDate) {
 			nextDate = curDate
 			nextNodes = []string{node}
 		} else if curDate.Equal(nextDate) {

@@ -67,6 +67,8 @@ func (t *timeline) Run() error {
 		return err
 	}
 
+	t.Paths = collect.UniquePaths(t.Paths)
+
 	loc, err := time.LoadLocation(t.Timezone)
 	if err != nil {
 		return errors.Wrapf(err, "invalid timezone %q", t.Timezone)

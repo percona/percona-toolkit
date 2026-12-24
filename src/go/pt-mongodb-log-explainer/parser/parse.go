@@ -20,10 +20,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/percona/percona-toolkit/src/go/pt-mongodb-log-explainer/regex"
 	"github.com/percona/percona-toolkit/src/go/pt-mongodb-log-explainer/types"
+	"github.com/percona/percona-toolkit/src/go/pt-mongodb-log-explainer/utils"
 )
 
 var reSlowMS = regexp.MustCompile(`(?i)([0-9]{3,})ms\s*$`)
@@ -284,6 +284,10 @@ func classifyJSON(msg, c string, attr map[string]interface{}, ctx *ScanContext) 
 		return "MEMBER_JOIN", types.CatTopology, types.StatusSuccess, jsonAttrSummary(attr, msg)
 	case strings.Contains(lm, "member") && (strings.Contains(lm, "removed") || strings.Contains(lm, "left")):
 		return "MEMBER_LEAVE", types.CatTopology, types.StatusWarn, jsonAttrSummary(attr, msg)
+	case strings.HasPrefix(lm, "replsetinitiate admin command received"):
+		return "RS_INITIATE", types.CatTopology, types.StatusSuccess, msg
+	case lm == "new replica set config in use":
+		return "RS_CONFIG", types.CatTopology, types.StatusInfo, configSummary(attr, msg)
 	case strings.Contains(lm, "replset") && strings.Contains(lm, "reconfig"):
 		return "RECONFIG", types.CatTopology, types.StatusInfo, msg
 
@@ -583,8 +587,8 @@ func finalizeEvent(path, raw string, ctx *ScanContext, ts time.Time, et string, 
 		Status:     st,
 		Details:    strings.TrimSpace(details),
 		Category:   cat,
-		SourceFile: path,
-		Raw:        raw,
+		SourceFile: stripControls(path),
+		Raw:        stripControls(raw),
 	}
 }
 
@@ -601,13 +605,22 @@ func jsonAttrSummary(attr map[string]interface{}, msg string) string {
 		"durationMillis", "planSummary", "target",
 	} {
 		if v, ok := attr[k]; ok {
-			parts = append(parts, fmt.Sprintf("%s=%v", k, v))
+			parts = append(parts, fmt.Sprintf("%s=%s", k, attrText(v)))
 		}
 	}
 	if len(parts) == 0 {
 		return msg
 	}
 	return strings.Join(parts, " ")
+}
+
+func configSummary(attr map[string]interface{}, msg string) string {
+	cfg, ok := attr["config"].(map[string]interface{})
+	if !ok {
+		return msg
+	}
+	members, _ := cfg["members"].([]interface{})
+	return fmt.Sprintf("version=%s members=%d", attrText(cfg["version"]), len(members))
 }
 
 // replDetails keeps the message and adds the attributes, because the message of
@@ -709,7 +722,7 @@ func jsonLagSummary(attr map[string]interface{}, msg string) string {
 	parts := []string{}
 	for _, k := range []string{"lag", "replicationLag", "member", "syncSource"} {
 		if v, ok := attr[k]; ok {
-			parts = append(parts, fmt.Sprintf("%s=%v", k, v))
+			parts = append(parts, fmt.Sprintf("%s=%s", k, attrText(v)))
 		}
 	}
 	if len(parts) == 0 {
@@ -800,6 +813,15 @@ func internalIndexNS(attr map[string]interface{}) bool {
 	return strings.HasPrefix(ns, "config.") || strings.HasPrefix(ns, "local.") || strings.HasPrefix(ns, "admin.")
 }
 
+// attrText prints whole numbers in full. JSON numbers are floats in Go, which would
+// show 1500000 as 1.5e+06.
+func attrText(v interface{}) string {
+	if n, ok := v.(float64); ok {
+		return strconv.FormatFloat(n, 'f', -1, 64)
+	}
+	return fmt.Sprintf("%v", v)
+}
+
 func slowQuerySummary(attr map[string]interface{}, msg string) string {
 	if attr == nil {
 		return msg
@@ -807,7 +829,7 @@ func slowQuerySummary(attr map[string]interface{}, msg string) string {
 	parts := []string{}
 	for _, k := range []string{"ns", "durationMillis", "planSummary"} {
 		if v, ok := attr[k]; ok {
-			parts = append(parts, fmt.Sprintf("%s=%v", k, v))
+			parts = append(parts, fmt.Sprintf("%s=%s", k, attrText(v)))
 		}
 	}
 	if len(parts) == 0 {
@@ -824,21 +846,15 @@ func shorten(s string, n int) string {
 	return s[:n] + "…"
 }
 
-func stripControls(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r == '\t' {
-			return ' '
-		}
-		if unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, s)
-}
+func stripControls(s string) string { return utils.StripControls(s) }
 
 func stripControlsInMap(m map[string]interface{}) {
 	for k, v := range m {
-		m[k] = stripControlsInValue(v)
+		clean := stripControls(k)
+		if clean != k {
+			delete(m, k)
+		}
+		m[clean] = stripControlsInValue(v)
 	}
 }
 

@@ -30,7 +30,10 @@ var StatesMap = types.RegexMap{
 	"RegexTransitionPrimary": &types.LogRegex{
 		Regex:         regexp.MustCompile(`(?i)transition to primary`),
 		InternalRegex: regexp.MustCompile(`(?i)transition to primary`),
-		Handler: func(_ map[string]string, logCtx types.LogCtx, _ string, _ time.Time) (types.LogCtx, types.LogDisplayer) {
+		Handler: func(_ map[string]string, logCtx types.LogCtx, line string, _ time.Time) (types.LogCtx, types.LogDisplayer) {
+			if !strings.Contains(logMessage(line), "transition to primary") {
+				return logCtx, nil
+			}
 			logCtx.SetState("PRIMARY")
 			return logCtx, types.SimpleDisplayer(utils.PaintForState("PRIMARY", "PRIMARY"))
 		},
@@ -42,7 +45,7 @@ var StatesMap = types.RegexMap{
 		InternalRegex: regexp.MustCompile(`(?i)(?:in state |transition to (?:member state )?|entering |Member State:\s*)(?:RS_)?(?P<st>PRIMARY|SECONDARY|ARBITER|STARTUP2?|RECOVERING|ROLLBACK|REMOVED|DOWN)`),
 		Handler: func(submatches map[string]string, logCtx types.LogCtx, line string, _ time.Time) (types.LogCtx, types.LogDisplayer) {
 			st := strings.ToUpper(submatches["st"])
-			if st == "" {
+			if msg := logMessage(line); st == "" || !strings.Contains(msg, strings.ToLower(st)) {
 				return logCtx, nil
 			}
 			// "Member is now in state" with hostAndPort describes a peer.
@@ -61,6 +64,9 @@ var StatesMap = types.RegexMap{
 		InternalRegex: regexp.MustCompile(`"newState"\s*:\s*"(?P<st>PRIMARY|SECONDARY|ARBITER|STARTUP2?|RECOVERING|ROLLBACK|REMOVED|DOWN)"`),
 		Handler: func(submatches map[string]string, logCtx types.LogCtx, line string, _ time.Time) (types.LogCtx, types.LogDisplayer) {
 			st := strings.ToUpper(submatches["st"])
+			if msg := logMessage(line); msg != "replica set state transition" && msg != "member is in new state" {
+				return logCtx, nil
+			}
 			// "Member is in new state" describes a peer. Only this node's own
 			// "Replica set state transition" updates the column state.
 			if strings.Contains(line, "hostAndPort") && !strings.Contains(line, "Replica set state transition") {

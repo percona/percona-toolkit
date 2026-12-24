@@ -263,7 +263,7 @@ func markRollback(evts []*types.StructuredEvent, i int) {
 	}
 }
 
-var reLagNum = regexp.MustCompile(`lag=([0-9]+(?:\.[0-9]+)?)`)
+var reLagNum = regexp.MustCompile(`(?i)lag=([0-9]+(?:\.[0-9]+)?)`)
 
 func markLag(evts []*types.StructuredEvent, i int) {
 	if evts[i].EventType == "REPL_LAG" {

@@ -31,6 +31,11 @@ var toolExecutable string
 const expectedDir = "tests/expected"
 
 func TestMain(m *testing.M) {
+	os.Exit(runTests(m))
+}
+
+// runTests returns before the process exits, so the temporary folder is removed.
+func runTests(m *testing.M) int {
 	tmp, err := os.MkdirTemp("", "pt-mongodb-log-explainer-test")
 	if err != nil {
 		panic("cannot create temp dir: " + err.Error())
@@ -45,7 +50,7 @@ func TestMain(m *testing.M) {
 	}
 	toolExecutable = bin
 
-	os.Exit(m.Run())
+	return m.Run()
 }
 
 // runTool executes the built binary with the given arguments, expanding the
@@ -124,6 +129,14 @@ func TestCommands(t *testing.T) {
 		{"summary_json_replicaset_80", []string{"summary", "--no-color"}, "tests/logs/json-replicaset/8.0/*.log"},
 		{"list_json_replicaset_80", []string{"list", "--all", "--no-color"}, "tests/logs/json-replicaset/8.0/*.log"},
 		{"timeline_json_replicaset_80", []string{"timeline", "--no-color"}, "tests/logs/json-replicaset/8.0/*.log"},
+		{"list_cluster", []string{"list", "--cluster", "--no-color"}, "tests/logs/replicaset/*.log"},
+		{"list_skip_merge", []string{"--skip-merge", "list", "--states", "--no-color"}, "tests/logs/replicaset/*.log"},
+		{"list_merge_by_directory", []string{"--merge-by-directory", "list", "--states", "--no-color"}, "tests/logs/json-replicaset/*/mongo-0.log"},
+		{"list_custom_regex", []string{"--custom-regexes=transition to primary=custom event", "list", "--events", "--no-color"}, "tests/logs/replicaset/*.log"},
+		{"timeline_window", []string{"--since=2024-06-01T12:00:03Z", "--until=2024-06-01T12:00:10Z", "timeline", "--no-color"}, "tests/logs/replicaset/*.log"},
+		{"timeline_timezone_limit", []string{"timeline", "--timezone=America/New_York", "--limit=3", "--no-color"}, "tests/logs/replicaset/*.log"},
+		{"ctx_json_replicaset_80", []string{"ctx"}, "tests/logs/json-replicaset/8.0/*.log"},
+		{"timeline_mongos_80", []string{"timeline", "--no-color"}, "tests/logs/json-sharded/8.0/mongos.log"},
 		{"summary_json_sharded_44", []string{"summary", "--no-color"}, "tests/logs/json-sharded/4.4/*.log"},
 		{"timeline_json_sharded_44", []string{"timeline", "--sharding", "--no-color"}, "tests/logs/json-sharded/4.4/*.log"},
 		{"summary_json_sharded_80", []string{"summary", "--no-color"}, "tests/logs/json-sharded/8.0/*.log"},
@@ -227,5 +240,123 @@ func TestVersionOption(t *testing.T) {
 	re := regexp.MustCompile(`(?s)` + regexp.QuoteMeta(toolname) + `.*Version.*Build:.*Commit:`)
 	if !re.Match(out) {
 		t.Errorf("%s --version produced unexpected output:\n%s", toolname, out)
+	}
+}
+
+func writeLog(t *testing.T, name string, lines ...string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func jsonLog(ts, msg, attr string) string {
+	return `{"t":{"$date":"` + ts + `"},"s":"I","c":"REPL","id":1,"ctx":"main","msg":"` + msg + `","attr":` + attr + `}`
+}
+
+func startLine(host, port string) string {
+	return jsonLog("2024-06-01T12:00:00.000Z", "MongoDB starting", `{"pid":1,"port":`+port+`,"host":"`+host+`"}`)
+}
+
+func stateLine(ts, state string) string {
+	return jsonLog(ts, "Replica set state transition", `{"newState":"`+state+`","oldState":"RECOVERING"}`)
+}
+
+func TestTwoServersOnOneHostStaySeparate(t *testing.T) {
+	a := writeLog(t, "a.log", startLine("box", "27017"), stateLine("2024-06-01T12:09:00.000Z", "SECONDARY"))
+	b := writeLog(t, "b.log", startLine("box", "27018"), stateLine("2024-06-01T12:03:00.000Z", "ARBITER"))
+	out := string(runTool(t, []string{"list", "--all", "--no-color", a, b}, ""))
+	for _, want := range []string{"box:27017", "box:27018", "SECONDARY", "ARBITER"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("%q is missing in:\n%s", want, out)
+		}
+	}
+}
+
+func TestDamagedLogsKeepTheOtherLines(t *testing.T) {
+	long := `{"x":"` + strings.Repeat("a", 17*1024*1024) + `"}`
+	files := map[string]string{
+		"long line": writeLog(t, "long.log", startLine("n1", "27017"), long, stateLine("2024-06-01T12:00:05.000Z", "ARBITER")),
+		"NUL block": writeLog(t, "nul.log", strings.Repeat("\x00", 17*1024*1024)+startLine("n1", "27017"), stateLine("2024-06-01T12:00:05.000Z", "ARBITER")),
+		"bad UTF-8": writeLog(t, "utf8.log", startLine("n1", "27017"), "2024-06-01T12:00:05.000+0000 I  REPL     [caf\xe9] transition to ARBITER from STARTUP2"),
+	}
+	for name, path := range files {
+		for _, args := range [][]string{{"timeline"}, {"timeline", "--full-scan"}, {"summary"}, {"list", "--all"}} {
+			out := string(runTool(t, append(append([]string{"--no-color"}, args...), path), ""))
+			if !strings.Contains(out, "ARBITER") || !strings.Contains(out, "n1") {
+				t.Errorf("%s: %v lost events:\n%.500s", name, args, out)
+			}
+		}
+	}
+}
+
+func TestQueryTextDoesNotChangeTheNode(t *testing.T) {
+	path := writeLog(t, "q.log", startLine("real", "27017"), stateLine("2024-06-01T12:00:05.000Z", "SECONDARY"),
+		jsonLog("2024-06-01T12:00:06.000Z", "Slow query", `{"ns":"shop.rollbacks","command":{"q":"MongoDB starting transition to primary","host":"evil","newState":"PRIMARY"},"durationMillis":1500000}`))
+	out := string(runTool(t, []string{"--no-color", "list", "--all", path}, ""))
+	for _, bad := range []string{"evil", "rollback", "PRIMARY"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("%q came from the query text:\n%s", bad, out)
+		}
+	}
+	if out := string(runTool(t, []string{"--no-color", "timeline", path}, "")); !strings.Contains(out, "durationMillis=1500000") {
+		t.Errorf("duration is not printed in full:\n%s", out)
+	}
+}
+
+func TestSinceUsesTheTimeNotTheLocalDate(t *testing.T) {
+	path := writeLog(t, "tz.log", "2024-06-01T12:00:00.000-0500 I  CONTROL  [main] MongoDB starting : pid=1 port=27017 64-bit host=n1",
+		"2024-06-01T23:30:00.000-0500 I  REPL     [main] transition to ARBITER from STARTUP2")
+	out := string(runTool(t, []string{"--no-color", "--since=2024-06-02T04:00:00Z", "list", "--all", path}, ""))
+	if !strings.Contains(out, "ARBITER") {
+		t.Errorf("an event inside the window is missing:\n%s", out)
+	}
+}
+
+func TestStdinAndRepeatedFiles(t *testing.T) {
+	path := writeLog(t, "n.log", startLine("n1", "27017"))
+	for _, args := range [][]string{{"timeline"}, {"list", "--all"}, {"summary"}} {
+		in, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(toolExecutable, append(append([]string{"--no-version-check", "--no-color"}, args...), "/dev/stdin")...)
+		cmd.Stdin = in
+		out, err := cmd.Output()
+		in.Close()
+		if err != nil || !strings.Contains(string(out), "n1") {
+			t.Errorf("%v from /dev/stdin: %v\n%s", args, err, out)
+		}
+	}
+	out := string(runTool(t, []string{"--no-color", "timeline", path, path}, ""))
+	if n := strings.Count(out, "PROCESS_START"); n != 1 {
+		t.Errorf("a file given twice produced %d start events", n)
+	}
+}
+
+func TestControlCharactersNeverReachTheOutput(t *testing.T) {
+	path := writeLog(t, "e\x1b[2J\u009b31m\u202e.log", stateLine("2024-06-01T12:00:05.000Z", "SECONDARY"),
+		`{"t":{"$date":"2024-06-01T12:00:06.000Z"},"s":"I","c":"REPL","ctx":"m","msg":"Lost election \u009b31m","attr":{"error":{"\u009b31mX":1}}}`)
+	for _, args := range [][]string{{"timeline", path}, {"timeline", "--json", path}, {"list", "--all", path}, {"summary", path}, {"timeline", path + ".missing"}} {
+		cmd := exec.Command(toolExecutable, append([]string{"--no-version-check", "--no-color"}, args...)...)
+		out, _ := cmd.CombinedOutput()
+		if strings.ContainsAny(string(out), "\x1b\u009b\u202e") {
+			t.Errorf("%v printed a control character: %q", args[0], out)
+		}
+	}
+}
+
+func TestErrorsAreReported(t *testing.T) {
+	good := writeLog(t, "good.log", startLine("n1", "27017"))
+	for _, args := range [][]string{
+		{"list", "--all", good, "/nonexistent.log"}, {"whois", "n1", good, "/nonexistent.log"},
+		{"summary", good, "/nonexistent.log"}, {"timeline", good, "/nonexistent.log"}, {"ctx", good, "/nonexistent.log"},
+		{"whois", "unknown-node", good}, {"--grep-cmd=/bin/sh", "timeline", good}, {"--exclude-regexes=x", "timeline", good},
+	} {
+		if err := exec.Command(toolExecutable, append([]string{"--no-version-check"}, args...)...).Run(); err == nil {
+			t.Errorf("%v returned success", args)
+		}
 	}
 }

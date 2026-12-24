@@ -111,6 +111,10 @@ func (s *summary) collectNodes() ([]nodeSummary, error) {
 		if hostname == "" || hostname == "unknown" {
 			continue
 		}
+		if lastTS.IsZero() && ctx.HostPort() == "" && ctx.Version == "" {
+			logger.Warn().Str("path", utils.StripControls(path)).Msg("no MongoDB log lines found, skipping the file")
+			continue
+		}
 
 		if lastTS.IsZero() {
 			lastTS = time.Now()

@@ -75,7 +75,8 @@ var IdentsMap = types.RegexMap{
 		InternalRegex: regexp.MustCompile(`(?i)(?:"host"\s*:\s*"|host=)(?P<h>[a-zA-Z0-9._-]+)`),
 		Handler: func(submatches map[string]string, logCtx types.LogCtx, line string, date time.Time) (types.LogCtx, types.LogDisplayer) {
 			h := utils.ShortNodeName(submatches["h"])
-			if h == "" {
+			// A logged query can contain the same words.
+			if h == "" || !strings.HasPrefix(logMessage(line), "mongodb starting") {
 				return logCtx, nil
 			}
 			logCtx.AddOwnName(h, date)

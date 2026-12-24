@@ -103,14 +103,4 @@ func formatHumanPlain(e *types.StructuredEvent, ts, hp, node string, highlight b
 	return prefix + "[" + ts + "] [" + node + "] [" + hp + "] [" + e.EventType + "] [" + string(e.Status) + "] [" + stripControls(e.Details) + "]"
 }
 
-func stripControls(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r == '\t' {
-			return ' '
-		}
-		if r < 32 || r == 127 {
-			return -1
-		}
-		return r
-	}, s)
-}
+func stripControls(s string) string { return utils.StripControls(s) }

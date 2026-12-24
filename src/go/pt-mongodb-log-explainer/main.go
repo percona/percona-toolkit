@@ -118,7 +118,7 @@ func main() {
 		}
 	}
 	if err := collect.CheckGrepCmd(CLI.GrepCmd); err != nil {
-		fmt.Fprintln(os.Stderr, err.Error())
+		fmt.Fprintln(os.Stderr, utils.StripControls(err.Error()))
 		os.Exit(1)
 	}
 	grepErr := collect.CheckGrep(CLI.GrepCmd)
@@ -137,7 +137,7 @@ func main() {
 	log.Logger = zerolog.New(zerolog.ConsoleWriter{Out: os.Stderr, NoColor: CLI.NoColor, FormatTimestamp: func(_ interface{}) string { return "" }})
 	initComponentLogger()
 	if grepErr != nil {
-		log.Warn().Msg(grepErr.Error() + ". Scanning log files without grep.")
+		log.Warn().Msg(utils.StripControls(grepErr.Error()) + ". Scanning log files without grep.")
 	}
 	if CLI.Verbosity == types.Debug {
 		zerolog.SetGlobalLevel(zerolog.DebugLevel)
@@ -148,6 +148,8 @@ func main() {
 	err = regex.AddCustomRegexes(CLI.CustomRegexes)
 	kCtx.FatalIfErrorf(err)
 
-	err = kCtx.Run()
-	kCtx.FatalIfErrorf(err)
+	if err = kCtx.Run(); err != nil {
+		// File names can hold terminal control characters too.
+		kCtx.Fatalf("%s", utils.StripControls(err.Error()))
+	}
 }
