@@ -98,12 +98,12 @@ func (s *summary) collectNodes() ([]nodeSummary, error) {
 					firstTS = ts
 				}
 			}
+			if m := peerHost.FindStringSubmatch(line); m != nil && !strings.Contains(line, `"Found self in config"`) {
+				peers[strings.ToLower(m[1]+m[2])] = true
+			}
 			ev := parser.ParseLine(path, line, ctx)
 			if ev == nil {
 				return nil
-			}
-			if m := peerHost.FindStringSubmatch(line); m != nil {
-				peers[strings.ToLower(m[1]+m[2])] = true
 			}
 			switch {
 			case ev.EventType == "PROCESS_START":
@@ -159,10 +159,11 @@ func (s *summary) collectNodes() ([]nodeSummary, error) {
 	return mergeFiles(files), nil
 }
 
-// peerHost finds the other member in a heartbeat, member state or sync source line. A node
-// never writes its own host:port there, but it does in connection pool lines.
-var peerHost = regexp.MustCompile(`(?:"msg":"Member is[^"]*".*"hostAndPort"|"(?:target|syncSource|newSyncSource|senderHost)"):"([^":]+:[0-9]+)"` +
-	`|(?i:\bMember |heartbeat[^"]* to |sync source candidate: )([^\s",:]+:[0-9]+)`)
+// peerHost finds the other server in a heartbeat, member state, sync source or connection
+// line. A shard sometimes connects to itself. Its files then stay separate, which is better
+// than hiding another node.
+var peerHost = regexp.MustCompile(`"(?:hostAndPort|target|syncSource|oldSyncSource|newSyncSource|senderHost)":"([^":]+:[0-9]+)"` +
+	`|(?i:\bMember |heartbeat[^"]* to |sync source[^"{]*? |\bconnecting to |\bconnection to )([^\s",:]+:[0-9]+)`)
 
 // rotatedLog matches the names given by logRotate ("mongod.log.2026-12-24T10-00-00") and
 // by logrotate ("mongod.log.1", "mongod.log-20261224").

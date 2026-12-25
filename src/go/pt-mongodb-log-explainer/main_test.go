@@ -549,8 +549,7 @@ func TestSummaryJoinsRotatedLogs(t *testing.T) {
 		}
 		return string(runTool(t, args, ""))
 	}
-	// Connection pool lines can name the node itself.
-	self := jsonLog("2024-06-01T13:00:00.000Z", "Connecting", `{"hostAndPort":"n1:27017"}`)
+	self := jsonLog("2024-06-01T13:00:00.000Z", "Found self in config", `{"hostAndPort":"n1:27017"}`)
 	old := []string{startLine("n1", "27017"), primary}
 	for _, rotated := range []string{"mongod.log.1", "mongod.log-20240601", "mongod.log.2024-06-01T13-00-00"} {
 		// Either file can be the newer one: mongod renames the old log.
@@ -575,18 +574,24 @@ func TestSummaryJoinsRotatedLogs(t *testing.T) {
 	peer := jsonLog("2024-06-01T13:00:00.000Z", "Member is in new state", `{"hostAndPort":"n1:27017","newState":"PRIMARY"}`)
 	later := stateLine("2024-06-01T14:00:00.000Z", "PRIMARY")
 	for name, files := range map[string]map[string][]string{
-		"names the other as peer":      {"mongod.log": old, "mongod.log.1": {peer, later}},
-		"heartbeat to the other":       {"mongod.log": old, "mongod.log.1": {jsonLog("2024-06-01T13:00:00.000Z", "Heartbeat failed after max retries", `{"target":"n1:27017","error":{"code":6,"errmsg":"x"}}`), later}},
-		"syncs from the other":         {"mongod.log": old, "mongod.log.1": {jsonLog("2024-06-01T13:00:00.000Z", "Changed sync source", `{"syncSource":"n1:27017"}`), later}},
-		"peer with its domain":         {"mongod.log": old, "mongod.log.1": {strings.Replace(peer, "n1:27017", "N1.example.com:27017", 1), later}},
-		"text peer without its domain": {"mongod.log": {startLine("n1.example.com", "27017"), primary}, "mongod.log.1": {peer, later}},
-		"text peer":                    {"mongod.log": old, "mongod.log.1": {"2024-06-01T13:00:00.000+0000 I  REPL     [r] Member n1:27017 is now in state PRIMARY", "2024-06-01T14:00:00.000+0000 I  REPL     [r] transition to SECONDARY from RECOVERING"}},
-		"written at the same time":     {"mongod.log": append(old[:2:2], later), "mongod.log.1": {newer, stateLine("2024-06-01T13:30:00.000Z", "SECONDARY")}},
-		"same short host name":         {"a.log": {startLine("n1.east.com", "27017"), primary}, "b.log": {otherDomain, newer}},
-		"other replica set":            {"mongod.log": {configLine("rsa", "x")}, "mongod.log.1": {strings.Replace(configLine("rsb", "x"), "12:00:01", "13:00:01", 1)}},
-		"other folder":                 {"a/mongod.log": old, "b/mongod.log.1": {newer}},
-		"numbered nodes":               {"mongo-0.log": old, "mongo-1.log": {newer}},
-		"two ports on host":            {"a.log": old, "b.log": {startLine("n1", "27018"), primary}, "c.log": {hostOnly, newer}},
+		"names the other as peer":                                  {"mongod.log": old, "mongod.log.1": {peer, later}},
+		"heartbeat to the other":                                   {"mongod.log": old, "mongod.log.1": {jsonLog("2024-06-01T13:00:00.000Z", "Heartbeat failed after max retries", `{"target":"n1:27017","error":{"code":6,"errmsg":"x"}}`), later}},
+		"syncs from the other":                                     {"mongod.log": old, "mongod.log.1": {jsonLog("2024-06-01T13:00:00.000Z", "Changed sync source", `{"syncSource":"n1:27017"}`), later}},
+		"peer with its domain":                                     {"mongod.log": old, "mongod.log.1": {strings.Replace(peer, "n1:27017", "N1.example.com:27017", 1), later}},
+		"text peer without its domain":                             {"mongod.log": {startLine("n1.example.com", "27017"), primary}, "mongod.log.1": {peer, later}},
+		"text: Changed sync source from empty to n1:27017":         {"mongod.log": old, "mongod.log.1": {"2024-06-01T13:00:00.000+0000 I  REPL     [r] Changed sync source from empty to n1:27017", "2024-06-01T14:00:00.000+0000 I  REPL     [r] transition to SECONDARY from RECOVERING"}},
+		"text: Clearing sync source n1:27017 to choose a new one.": {"mongod.log": old, "mongod.log.1": {"2024-06-01T13:00:00.000+0000 I  REPL     [r] Clearing sync source n1:27017 to choose a new one.", "2024-06-01T14:00:00.000+0000 I  REPL     [r] transition to SECONDARY from RECOVERING"}},
+		"text: Resetting sync source to empty, which was n1:27017": {"mongod.log": old, "mongod.log.1": {"2024-06-01T13:00:00.000+0000 I  REPL     [r] Resetting sync source to empty, which was n1:27017", "2024-06-01T14:00:00.000+0000 I  REPL     [r] transition to SECONDARY from RECOVERING"}},
+		"text: sync source candidate: n1:27017":                    {"mongod.log": old, "mongod.log.1": {"2024-06-01T13:00:00.000+0000 I  REPL     [r] sync source candidate: n1:27017", "2024-06-01T14:00:00.000+0000 I  REPL     [r] transition to SECONDARY from RECOVERING"}},
+		"connects to the other":                                    {"mongod.log": old, "mongod.log.1": {jsonLog("2024-06-01T13:00:00.000Z", "Connecting", `{"hostAndPort":"n1:27017"}`), later}},
+		"text: Connecting to n1:27017":                             {"mongod.log": old, "mongod.log.1": {"2024-06-01T13:00:00.000+0000 I  ASIO     [r] Connecting to n1:27017", "2024-06-01T14:00:00.000+0000 I  REPL     [r] transition to SECONDARY from RECOVERING"}},
+		"text peer":                                                {"mongod.log": old, "mongod.log.1": {"2024-06-01T13:00:00.000+0000 I  REPL     [r] Member n1:27017 is now in state PRIMARY", "2024-06-01T14:00:00.000+0000 I  REPL     [r] transition to SECONDARY from RECOVERING"}},
+		"written at the same time":                                 {"mongod.log": append(old[:2:2], later), "mongod.log.1": {newer, stateLine("2024-06-01T13:30:00.000Z", "SECONDARY")}},
+		"same short host name":                                     {"a.log": {startLine("n1.east.com", "27017"), primary}, "b.log": {otherDomain, newer}},
+		"other replica set":                                        {"mongod.log": {configLine("rsa", "x")}, "mongod.log.1": {strings.Replace(configLine("rsb", "x"), "12:00:01", "13:00:01", 1)}},
+		"other folder":                                             {"a/mongod.log": old, "b/mongod.log.1": {newer}},
+		"numbered nodes":                                           {"mongo-0.log": old, "mongo-1.log": {newer}},
+		"two ports on host":                                        {"a.log": old, "b.log": {startLine("n1", "27018"), primary}, "c.log": {hostOnly, newer}},
 	} {
 		if out := summary(files); strings.Count(out, "State:") != len(files) {
 			t.Errorf("%s: different nodes were joined:\n%s", name, out)
