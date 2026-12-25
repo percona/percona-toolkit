@@ -71,12 +71,14 @@ var IdentsMap = types.RegexMap{
 	},
 
 	"RegexStartupHost": &types.LogRegex{
-		Regex:         regexp.MustCompile(`(?i)MongoDB starting`),
+		Regex:         regexp.MustCompile(`(?i)MongoDB starting|"Process Details"|pid=[0-9]+ port=[0-9]+ 64-bit host=`),
 		InternalRegex: regexp.MustCompile(`(?i)(?:"host"\s*:\s*"|host=)(?P<h>[a-zA-Z0-9._-]+)`),
 		Handler: func(submatches map[string]string, logCtx types.LogCtx, line string, date time.Time) (types.LogCtx, types.LogDisplayer) {
 			h := utils.ShortNodeName(submatches["h"])
-			// A logged query can contain the same words.
-			if h == "" || !strings.HasPrefix(logMessage(line), "mongodb starting") {
+			// A logged query can contain the same words. The other two lines are written at
+			// the top of the new file when the log is rotated.
+			msg := logMessage(line)
+			if h == "" || !(strings.HasPrefix(msg, "mongodb starting") || msg == "process details" || strings.HasPrefix(msg, "pid=")) {
 				return logCtx, nil
 			}
 			logCtx.AddOwnName(h, date)

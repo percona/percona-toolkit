@@ -151,7 +151,12 @@ func correlateStepdownChain(evts []*types.StructuredEvent) {
 				break // nobody won after the first step down, the next primary belongs to this one
 			}
 			if strings.HasPrefix(evts[j].EventType, "ELECTION") {
-				lost = evts[j].EventType == "ELECTION_FAIL"
+				switch {
+				case evts[j].EventType == "ELECTION_SUCCESS":
+					lost = false
+				case evts[j].EventType == "ELECTION_FAIL", strings.Contains(evts[j].Details, "insufficient votes"):
+					lost = true // the lines of a retry do not change this
+				}
 				if !tagged {
 					tagged = true
 					link("stepdown", evts[i], evts[j])

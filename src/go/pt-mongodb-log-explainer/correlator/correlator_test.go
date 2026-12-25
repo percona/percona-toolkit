@@ -245,6 +245,15 @@ func TestPrimaryBelongsToTheSecondStepDown(t *testing.T) {
 	}
 	evts := sequence(ev("a", "STEPDOWN"), ev("b", "ELECTION_FAIL"), ev("a", "STEPDOWN"), ev("b", "ELECTION_SUCCESS"), ev("b", "PRIMARY_TRANSITION"))
 	Correlate(evts)
+	retry := func() {
+		// The candidate tries again before the second step down.
+		evts := sequence(ev("a", "STEPDOWN"), ev("b", "ELECTION_FAIL"), ev("b", "ELECTION"), ev("a", "STEPDOWN"), ev("b", "ELECTION_SUCCESS"), ev("b", "PRIMARY_TRANSITION"))
+		Correlate(evts)
+		if evts[5].SequenceID != evts[3].SequenceID || evts[5].SequenceID == evts[0].SequenceID {
+			t.Errorf("retry: the primary is in chain %q, want %q", evts[5].SequenceID, evts[3].SequenceID)
+		}
+	}
+	retry()
 	if evts[0].SequenceID != evts[1].SequenceID || evts[0].SequenceID == evts[2].SequenceID {
 		t.Errorf("step downs share a chain: %q %q %q", evts[0].SequenceID, evts[1].SequenceID, evts[2].SequenceID)
 	}

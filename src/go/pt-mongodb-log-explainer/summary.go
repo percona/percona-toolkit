@@ -37,16 +37,18 @@ Usage:
 }
 
 type nodeSummary struct {
-	Hostname string
-	IP       string
-	HostPort string
-	RSName   string
-	Version  string
-	State    string
-	LogFile  string
-	Stopped  bool // the log ends with a process stop
-	named    bool // the log gives the host name
-	lastSeen time.Time
+	Hostname  string
+	IP        string
+	HostPort  string
+	RSName    string
+	Version   string
+	State     string
+	LogFile   string
+	Stopped   bool            // the log ends with a process stop
+	named     bool            // the log gives the host name
+	peers     map[string]bool // host:port of other members named in the log
+	firstSeen time.Time
+	lastSeen  time.Time
 }
 
 func (s *summary) Run() error {
@@ -84,7 +86,8 @@ func (s *summary) collectNodes() ([]nodeSummary, error) {
 		ctx := &parser.ScanContext{Label: labels[path]}
 		stopped := false
 		lastState := ""
-		var lastTS time.Time
+		var firstTS, lastTS time.Time
+		peers := map[string]bool{}
 
 		if err := collect.ForEachLine(path, CLI.GrepCmd, false, func(line string) error {
 			ev := parser.ParseLine(path, line, ctx)
@@ -93,6 +96,12 @@ func (s *summary) collectNodes() ([]nodeSummary, error) {
 			}
 			if !ev.Time.IsZero() {
 				lastTS = ev.Time
+				if firstTS.IsZero() {
+					firstTS = ev.Time
+				}
+			}
+			if peer := types.DetailField(ev.Details, "peer="); peer != "" {
+				peers[peer] = true
 			}
 			switch {
 			case ev.EventType == "PROCESS_START":
@@ -130,16 +139,18 @@ func (s *summary) collectNodes() ([]nodeSummary, error) {
 
 		hp := ctx.HostPort()
 		files = append(files, nodeSummary{
-			Hostname: hostname,
-			IP:       ctx.ServerIP,
-			HostPort: hp,
-			RSName:   ctx.RSName,
-			Version:  ctx.Version,
-			State:    lastState,
-			LogFile:  path,
-			Stopped:  stopped,
-			lastSeen: lastTS,
-			named:    ctx.ServerHost != "",
+			Hostname:  hostname,
+			IP:        ctx.ServerIP,
+			HostPort:  hp,
+			RSName:    ctx.RSName,
+			Version:   ctx.Version,
+			State:     lastState,
+			LogFile:   path,
+			Stopped:   stopped,
+			peers:     peers,
+			firstSeen: firstTS,
+			lastSeen:  lastTS,
+			named:     ctx.ServerHost != "",
 		})
 	}
 	return mergeFiles(files), nil
@@ -157,51 +168,77 @@ func logFamily(path string) string {
 	return path
 }
 
-// mergeFiles joins the log files of one node. A rotated log often has no startup line, so
-// a file without host:port joins the only node with the same host name, or the only node
-// whose log it is a rotated part of. When two nodes fit, the file stays separate.
+// mergeFiles joins the log files of one node. A rotated log can lack the host:port. Such a
+// file joins another one with the same full host name, or, when it has no host name, one
+// that it is a rotated part of. When no node or several nodes fit, it stays separate.
 func mergeFiles(files []nodeSummary) []nodeSummary {
-	complete := func(n nodeSummary) bool { return strings.Contains(n.HostPort, ":") }
-	keys := make([]string, len(files))
-	for i, f := range files {
-		switch {
-		case f.HostPort != "":
-			keys[i] = f.HostPort
-		case !f.named:
-			keys[i] = logFamily(f.LogFile)
-		default:
-			keys[i] = f.Hostname
-		}
-		if complete(f) {
+	var groups [][]nodeSummary
+	byHostPort := map[string]int{}
+	for _, f := range files {
+		if !strings.Contains(f.HostPort, ":") {
 			continue
 		}
-		owners := map[string]bool{}
-		for _, o := range files {
-			if !complete(o) || (o.RSName != "" && f.RSName != "" && o.RSName != f.RSName) {
-				continue
-			}
-			if (f.named && o.Hostname == f.Hostname) || (!f.named && logFamily(o.LogFile) == logFamily(f.LogFile)) {
-				owners[o.HostPort] = true
+		at, ok := byHostPort[f.HostPort]
+		if !ok {
+			at = len(groups)
+			byHostPort[f.HostPort] = at
+			groups = append(groups, nil)
+		}
+		groups[at] = append(groups[at], f)
+	}
+	for _, f := range files {
+		if strings.Contains(f.HostPort, ":") {
+			continue
+		}
+		fits := -1
+		count := 0
+		for i, group := range groups {
+			if f.belongsTo(group) {
+				fits = i
+				count++
 			}
 		}
-		if len(owners) == 1 {
-			for owner := range owners {
-				keys[i] = owner
-			}
+		if count == 1 {
+			groups[fits] = append(groups[fits], f)
+		} else {
+			groups = append(groups, []nodeSummary{f})
 		}
 	}
 
-	seen := map[string]int{}
-	var nodes []nodeSummary
-	for i, f := range files {
-		if at, ok := seen[keys[i]]; ok {
-			nodes[at].merge(f)
-			continue
+	nodes := make([]nodeSummary, 0, len(groups))
+	for _, group := range groups {
+		node := group[0]
+		for _, f := range group[1:] {
+			node.merge(f)
 		}
-		seen[keys[i]] = len(nodes)
-		nodes = append(nodes, f)
+		nodes = append(nodes, node)
 	}
 	return nodes
+}
+
+// belongsTo reports whether a file without host:port is from the same node as the group.
+// Equal names are not enough: logs of different nodes are often copied into one folder.
+// One node writes its files one after the other, and never names itself as a peer.
+func (n nodeSummary) belongsTo(group []nodeSummary) bool {
+	related := false
+	for _, o := range group {
+		if n.RSName != "" && o.RSName != "" && n.RSName != o.RSName {
+			return false
+		}
+		if n.firstSeen.Before(o.lastSeen) && o.firstSeen.Before(n.lastSeen) {
+			return false
+		}
+		if n.peers[o.HostPort] || o.peers[n.HostPort] {
+			return false
+		}
+		if n.named {
+			host, _, _ := strings.Cut(o.HostPort, ":")
+			related = related || (o.named && strings.EqualFold(host, n.HostPort))
+		} else {
+			related = related || logFamily(o.LogFile) == logFamily(n.LogFile)
+		}
+	}
+	return related
 }
 
 // merge adds another log file of the same node. The newer file wins, and the older
@@ -210,6 +247,9 @@ func (n *nodeSummary) merge(o nodeSummary) {
 	newer, older := *n, o
 	if !o.lastSeen.Before(n.lastSeen) {
 		newer, older = o, *n
+	}
+	if older.firstSeen.Before(newer.firstSeen) {
+		newer.firstSeen = older.firstSeen
 	}
 	if !newer.named && older.named {
 		newer.Hostname, newer.named = older.Hostname, true

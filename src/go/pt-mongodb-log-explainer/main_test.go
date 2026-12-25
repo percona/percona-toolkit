@@ -566,10 +566,17 @@ func TestSummaryJoinsRotatedLogs(t *testing.T) {
 		t.Errorf("same host name is not joined:\n%s", out)
 	}
 
+	otherDomain := strings.Replace(hostOnly, `"n1"`, `"n1.west.com"`, 1)
+	peer := jsonLog("2024-06-01T13:00:00.000Z", "Member is in new state", `{"hostAndPort":"n1:27017","newState":"PRIMARY"}`)
+	later := stateLine("2024-06-01T14:00:00.000Z", "PRIMARY")
 	for name, files := range map[string]map[string][]string{
-		"other folder":      {"a/mongod.log": old, "b/mongod.log.1": {newer}},
-		"numbered nodes":    {"mongo-0.log": old, "mongo-1.log": {newer}},
-		"two ports on host": {"a.log": old, "b.log": {startLine("n1", "27018"), primary}, "c.log": {hostOnly, newer}},
+		"names the other as peer":  {"mongod.log": old, "mongod.log.1": {peer, later}},
+		"written at the same time": {"mongod.log": append(old[:2:2], later), "mongod.log.1": {newer, stateLine("2024-06-01T13:30:00.000Z", "SECONDARY")}},
+		"same short host name":     {"a.log": {startLine("n1.east.com", "27017"), primary}, "b.log": {otherDomain, newer}},
+		"other replica set":        {"mongod.log": {configLine("rsa", "x")}, "mongod.log.1": {strings.Replace(configLine("rsb", "x"), "12:00:01", "13:00:01", 1)}},
+		"other folder":             {"a/mongod.log": old, "b/mongod.log.1": {newer}},
+		"numbered nodes":           {"mongo-0.log": old, "mongo-1.log": {newer}},
+		"two ports on host":        {"a.log": old, "b.log": {startLine("n1", "27018"), primary}, "c.log": {hostOnly, newer}},
 	} {
 		if out := summary(files); strings.Count(out, "State:") != len(files) {
 			t.Errorf("%s: different nodes were joined:\n%s", name, out)
@@ -595,6 +602,45 @@ func TestMemberIDsBelongToAReplicaSet(t *testing.T) {
 	for _, search := range []string{"0", "rsa/0"} {
 		if err := exec.Command(toolExecutable, "--no-version-check", "whois", "--type", "nodename", search, a, b).Run(); err == nil {
 			t.Errorf("whois --type nodename %s returned success", search)
+		}
+	}
+}
+
+func TestRotatedLogsShareOneColumn(t *testing.T) {
+	primary := stateLine("2024-06-01T12:00:05.000Z", "PRIMARY")
+	details := strings.Replace(jsonLog("2024-06-01T13:00:00.000Z", "Process Details", `{"pid":"1","port":27017,"architecture":"64-bit","host":"n1"}`), `"c":"REPL"`, `"c":"CONTROL"`, 1)
+	for name, first := range map[string]string{
+		"JSON": details,
+		"text": "2024-06-01T13:00:00.000+0000 I  CONTROL  [conn3] pid=1 port=27017 64-bit host=n1",
+	} {
+		dir := t.TempDir()
+		current, rotated := filepath.Join(dir, "mongod.log"), filepath.Join(dir, "mongod.log.1")
+		for path, lines := range map[string][]string{
+			rotated: {startLine("n1", "27017"), primary},
+			current: {first, stateLine("2024-06-01T13:00:05.000Z", "SECONDARY")},
+		} {
+			if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out := string(runTool(t, []string{"--no-color", "list", "--all", current, rotated}, ""))
+		header, _, _ := strings.Cut(out, "\n")
+		if strings.Join(strings.Fields(header), " ") != "identifier n1" || !strings.Contains(out, "SECONDARY") || !strings.Contains(out, "PRIMARY") {
+			t.Errorf("%s: list:\n%s", name, out)
+		}
+		if out := string(runTool(t, []string{"ctx", current, rotated}, "")); strings.Count(out, `"FilePath"`) != 1 {
+			t.Errorf("%s: ctx has more than one context for the node", name)
+		}
+	}
+}
+
+func TestReplicaSetNameCannotCarryControlCharacters(t *testing.T) {
+	path := writeLog(t, "n.log", "2024-06-01T12:00:00.000+0000 I  CONTROL  [i] MongoDB starting : pid=1 port=27017 64-bit host=n1",
+		"2024-06-01T12:00:01.000+0000 I  REPL     [r] New replica set config in use: { _id: \"rs\x1b[31m\u009bX\u202e\", version: 1, members: [ { _id: 0, host: \"n1:27017\" } ] }")
+	for _, args := range [][]string{{"whois", "0", path}, {"whois", "n1", path}, {"whois", "--json", "n1", path}, {"ctx", path}, {"summary", path}, {"timeline", path}, {"list", "--all", path}} {
+		out := string(runTool(t, append([]string{"--no-color"}, args...), ""))
+		if strings.ContainsAny(out, "\x1b\u009b\u202e") {
+			t.Errorf("%v printed a control character: %q", args[:1], out)
 		}
 	}
 }

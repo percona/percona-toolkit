@@ -107,6 +107,7 @@ func (tu *translationUnit) UpdateTimestamp(ts time.Time) {
 }
 
 func AddHashToIP(hash, ip string, ts time.Time) {
+	hash, ip = utils.StripControls(hash), utils.StripControls(ip)
 	db.rwlock.Lock()
 	defer db.rwlock.Unlock()
 	latestValue, ok := db.HashToIP[hash]
@@ -124,8 +125,9 @@ func getLatestValue(m map[string][]translationUnit, key string) *translationUnit
 	return &m[key][len(m[key])-1]
 }
 
+// upsertToMap removes control characters, because every value here can be printed.
 func upsertToMap(m map[string][]translationUnit, key string, tu translationUnit) {
-
+	key, tu.Value = utils.StripControls(key), utils.StripControls(tu.Value)
 	latestValue := getLatestValue(m, key)
 	if latestValue == nil || latestValue.Value != tu.Value {
 		m[key] = append(m[key], tu)
