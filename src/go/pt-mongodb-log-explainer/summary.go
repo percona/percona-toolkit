@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -90,15 +91,16 @@ func (s *summary) collectNodes() ([]nodeSummary, error) {
 		peers := map[string]bool{}
 
 		if err := collect.ForEachLine(path, CLI.GrepCmd, false, func(line string) error {
+			// Every line counts here, because a quiet log can have no events at all.
+			if ts, _, ok := regex.SearchDateFromLog(line); ok {
+				lastTS = ts
+				if firstTS.IsZero() {
+					firstTS = ts
+				}
+			}
 			ev := parser.ParseLine(path, line, ctx)
 			if ev == nil {
 				return nil
-			}
-			if !ev.Time.IsZero() {
-				lastTS = ev.Time
-				if firstTS.IsZero() {
-					firstTS = ev.Time
-				}
 			}
 			if m := peerHost.FindStringSubmatch(line); m != nil {
 				peers[strings.ToLower(m[1]+m[2])] = true
@@ -127,10 +129,11 @@ func (s *summary) collectNodes() ([]nodeSummary, error) {
 			continue
 		}
 
-		if lastTS.IsZero() {
-			lastTS = time.Now()
+		flushTS := lastTS
+		if flushTS.IsZero() {
+			flushTS = time.Now()
 		}
-		ctx.FlushToTranslateDB(lastTS)
+		ctx.FlushToTranslateDB(flushTS)
 
 		// Fall back: if structured parser didn't catch state, try regex pipeline.
 		if lastState == "" && isRegularFile(path) {
@@ -178,15 +181,15 @@ func logFamily(path string) string {
 // that it is a rotated part of. When no node or several nodes fit, it stays separate.
 func mergeFiles(files []nodeSummary) []nodeSummary {
 	var groups [][]nodeSummary
-	byHostPort := map[string]int{}
 	for _, f := range files {
 		if !strings.Contains(f.HostPort, ":") {
 			continue
 		}
-		at, ok := byHostPort[f.HostPort]
-		if !ok {
+		at := slices.IndexFunc(groups, func(group []nodeSummary) bool {
+			return group[0].HostPort == f.HostPort && f.sameReplicaSet(group)
+		})
+		if at < 0 {
 			at = len(groups)
-			byHostPort[f.HostPort] = at
 			groups = append(groups, nil)
 		}
 		groups[at] = append(groups[at], f)
@@ -216,6 +219,8 @@ func mergeFiles(files []nodeSummary) []nodeSummary {
 
 	nodes := make([]nodeSummary, 0, len(groups))
 	for _, group := range groups {
+		// Oldest first, so that the newest value of every field wins.
+		sort.SliceStable(group, func(i, j int) bool { return group[i].lastSeen.Before(group[j].lastSeen) })
 		node := group[0]
 		for _, f := range group[1:] {
 			node.merge(f)
@@ -229,11 +234,11 @@ func mergeFiles(files []nodeSummary) []nodeSummary {
 // Equal names are not enough: logs of different nodes are often copied into one folder.
 // One node writes its files one after the other, and never names itself as a peer.
 func (n nodeSummary) belongsTo(group []nodeSummary) bool {
+	if !n.sameReplicaSet(group) {
+		return false
+	}
 	related := false
 	for _, o := range group {
-		if n.RSName != "" && o.RSName != "" && n.RSName != o.RSName {
-			return false
-		}
 		if n.firstSeen.Before(o.lastSeen) && o.firstSeen.Before(n.lastSeen) {
 			return false
 		}
@@ -250,6 +255,17 @@ func (n nodeSummary) belongsTo(group []nodeSummary) bool {
 		}
 	}
 	return related
+}
+
+// sameReplicaSet reports whether no file of the group names another replica set. Pods and
+// containers in different sets can have the same host name.
+func (n nodeSummary) sameReplicaSet(group []nodeSummary) bool {
+	for _, o := range group {
+		if n.RSName != "" && o.RSName != "" && n.RSName != o.RSName {
+			return false
+		}
+	}
+	return true
 }
 
 // sameHostPort compares two host:port values. One of them can lack the domain.

@@ -270,3 +270,24 @@ func TestPrimaryBelongsToTheSecondStepDown(t *testing.T) {
 		t.Errorf("second chain is split: %q %q %q", evts[2].SequenceID, evts[3].SequenceID, evts[4].SequenceID)
 	}
 }
+
+func TestStepDownChainEndsWithItsWinner(t *testing.T) {
+	ev := func(node, eventType string) *types.StructuredEvent {
+		return &types.StructuredEvent{Node: node, RSName: "rs0", EventType: eventType}
+	}
+	// b wins, then steps down before it is ready. The later primary is not part of the first chain.
+	evts := sequence(ev("a", "STEPDOWN"), ev("b", "ELECTION"), ev("b", "ELECTION_SUCCESS"), ev("b", "STEPDOWN"), ev("b", "ELECTION"), ev("b", "ELECTION_SUCCESS"), ev("b", "PRIMARY_TRANSITION"))
+	Correlate(evts)
+	if evts[6].SequenceID != evts[3].SequenceID || evts[6].SequenceID == evts[0].SequenceID {
+		t.Errorf("second step down: the primary is in chain %q, want %q", evts[6].SequenceID, evts[3].SequenceID)
+	}
+
+	// One step down written as two lines, and another candidate that gives up after b won.
+	rival := ev("c", "ELECTION")
+	rival.Details = "Not running for primary, we have been superseded already"
+	evts = sequence(ev("b", "ELECTION"), ev("b", "ELECTION_SUCCESS"), ev("a", "STEPDOWN"), rival, ev("a", "STEPDOWN"), ev("b", "PRIMARY_TRANSITION"))
+	Correlate(evts)
+	if evts[5].SequenceID != evts[2].SequenceID {
+		t.Errorf("one step down in two lines: the primary is in chain %q, want %q", evts[5].SequenceID, evts[2].SequenceID)
+	}
+}

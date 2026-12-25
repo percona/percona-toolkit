@@ -869,20 +869,29 @@ func attrText(v interface{}) string {
 		if text := errorText(x); text != "" {
 			return text
 		}
-		var out strings.Builder
-		enc := json.NewEncoder(&out)
-		enc.SetEscapeHTML(false)
-		if err := enc.Encode(x); err == nil {
-			return stripControls(strings.TrimSpace(out.String()))
-		}
+		return jsonText(x)
 	case []interface{}:
 		items := make([]string, len(x))
 		for i, item := range x {
-			items[i] = attrText(item)
+			if _, nested := item.([]interface{}); nested {
+				items[i] = jsonText(item)
+			} else {
+				items[i] = attrText(item)
+			}
 		}
 		return "[" + strings.Join(items, " ") + "]"
 	}
 	return fmt.Sprintf("%v", v)
+}
+
+func jsonText(v interface{}) string {
+	var out strings.Builder
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return ""
+	}
+	return stripControls(strings.TrimSpace(out.String()))
 }
 
 // errorText formats a MongoDB error object as "HostUnreachable (6): message".

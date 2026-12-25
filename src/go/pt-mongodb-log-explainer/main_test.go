@@ -15,6 +15,8 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -338,8 +340,9 @@ func TestStdinAndRepeatedFiles(t *testing.T) {
 
 func TestControlCharactersNeverReachTheOutput(t *testing.T) {
 	path := writeLog(t, "e\x1b[2J\u009b31m\u202e.log", stateLine("2024-06-01T12:00:05.000Z", "SECONDARY"),
-		`{"t":{"$date":"2024-06-01T12:00:06.000Z"},"s":"I","c":"REPL","ctx":"m","msg":"Lost election \u009b31m","attr":{"error":{"\u009b31mX":1}}}`)
-	for _, args := range [][]string{{"timeline", path}, {"timeline", "--json", path}, {"list", "--all", path}, {"summary", path}, {"timeline", path + ".missing"}} {
+		`{"t":{"$date":"2024-06-01T12:00:06.000Z"},"s":"I","c":"REPL","ctx":"m","msg":"Lost election \u009b31m","attr":{"error":{"\u009b31mX":1}}}`,
+		"{\"t\":{\"$date\":\"2024-06-01T12:00:07.000Z\"},\"s\":\"I\",\"c\":\"NETWORK\",\"ctx\":\"m\",\"msg\":\"client metadata\",\"attr\":{\"doc\":{\"mongos\":{\"host\":\"\x1b[2J\u009bevil\u202e:27017\"}}}}")
+	for _, args := range [][]string{{"timeline", path}, {"timeline", "--json", path}, {"list", "--all", path}, {"list", "--all", "-v", path}, {"list", "--all", "--custom-regexes=client=", path}, {"ctx", path}, {"whois", "evil", path}, {"summary", path}, {"timeline", path + ".missing"}} {
 		cmd := exec.Command(toolExecutable, append([]string{"--no-version-check", "--no-color"}, args...)...)
 		out, _ := cmd.CombinedOutput()
 		if strings.ContainsAny(string(out), "\x1b\u009b\u202e") {
@@ -572,17 +575,18 @@ func TestSummaryJoinsRotatedLogs(t *testing.T) {
 	peer := jsonLog("2024-06-01T13:00:00.000Z", "Member is in new state", `{"hostAndPort":"n1:27017","newState":"PRIMARY"}`)
 	later := stateLine("2024-06-01T14:00:00.000Z", "PRIMARY")
 	for name, files := range map[string]map[string][]string{
-		"names the other as peer":  {"mongod.log": old, "mongod.log.1": {peer, later}},
-		"heartbeat to the other":   {"mongod.log": old, "mongod.log.1": {jsonLog("2024-06-01T13:00:00.000Z", "Heartbeat failed after max retries", `{"target":"n1:27017","error":{"code":6,"errmsg":"x"}}`), later}},
-		"syncs from the other":     {"mongod.log": old, "mongod.log.1": {jsonLog("2024-06-01T13:00:00.000Z", "Changed sync source", `{"syncSource":"n1:27017"}`), later}},
-		"peer with its domain":     {"mongod.log": old, "mongod.log.1": {strings.Replace(peer, "n1:27017", "N1.example.com:27017", 1), later}},
-		"text peer":                {"mongod.log": old, "mongod.log.1": {"2024-06-01T13:00:00.000+0000 I  REPL     [r] Member n1:27017 is now in state PRIMARY", "2024-06-01T14:00:00.000+0000 I  REPL     [r] transition to SECONDARY from RECOVERING"}},
-		"written at the same time": {"mongod.log": append(old[:2:2], later), "mongod.log.1": {newer, stateLine("2024-06-01T13:30:00.000Z", "SECONDARY")}},
-		"same short host name":     {"a.log": {startLine("n1.east.com", "27017"), primary}, "b.log": {otherDomain, newer}},
-		"other replica set":        {"mongod.log": {configLine("rsa", "x")}, "mongod.log.1": {strings.Replace(configLine("rsb", "x"), "12:00:01", "13:00:01", 1)}},
-		"other folder":             {"a/mongod.log": old, "b/mongod.log.1": {newer}},
-		"numbered nodes":           {"mongo-0.log": old, "mongo-1.log": {newer}},
-		"two ports on host":        {"a.log": old, "b.log": {startLine("n1", "27018"), primary}, "c.log": {hostOnly, newer}},
+		"names the other as peer":      {"mongod.log": old, "mongod.log.1": {peer, later}},
+		"heartbeat to the other":       {"mongod.log": old, "mongod.log.1": {jsonLog("2024-06-01T13:00:00.000Z", "Heartbeat failed after max retries", `{"target":"n1:27017","error":{"code":6,"errmsg":"x"}}`), later}},
+		"syncs from the other":         {"mongod.log": old, "mongod.log.1": {jsonLog("2024-06-01T13:00:00.000Z", "Changed sync source", `{"syncSource":"n1:27017"}`), later}},
+		"peer with its domain":         {"mongod.log": old, "mongod.log.1": {strings.Replace(peer, "n1:27017", "N1.example.com:27017", 1), later}},
+		"text peer without its domain": {"mongod.log": {startLine("n1.example.com", "27017"), primary}, "mongod.log.1": {peer, later}},
+		"text peer":                    {"mongod.log": old, "mongod.log.1": {"2024-06-01T13:00:00.000+0000 I  REPL     [r] Member n1:27017 is now in state PRIMARY", "2024-06-01T14:00:00.000+0000 I  REPL     [r] transition to SECONDARY from RECOVERING"}},
+		"written at the same time":     {"mongod.log": append(old[:2:2], later), "mongod.log.1": {newer, stateLine("2024-06-01T13:30:00.000Z", "SECONDARY")}},
+		"same short host name":         {"a.log": {startLine("n1.east.com", "27017"), primary}, "b.log": {otherDomain, newer}},
+		"other replica set":            {"mongod.log": {configLine("rsa", "x")}, "mongod.log.1": {strings.Replace(configLine("rsb", "x"), "12:00:01", "13:00:01", 1)}},
+		"other folder":                 {"a/mongod.log": old, "b/mongod.log.1": {newer}},
+		"numbered nodes":               {"mongo-0.log": old, "mongo-1.log": {newer}},
+		"two ports on host":            {"a.log": old, "b.log": {startLine("n1", "27018"), primary}, "c.log": {hostOnly, newer}},
 	} {
 		if out := summary(files); strings.Count(out, "State:") != len(files) {
 			t.Errorf("%s: different nodes were joined:\n%s", name, out)
@@ -669,5 +673,115 @@ func TestSummaryWarnsWhenJoiningByFileName(t *testing.T) {
 		if strings.Contains(string(out), "by its file name only") != want || strings.Count(string(out), "State:") != 1 {
 			t.Errorf("warning expected: %v, got:\n%s", want, out)
 		}
+	}
+}
+
+func TestSummaryUsesTheNewestLog(t *testing.T) {
+	day := func(d int, clock string) string { return fmt.Sprintf("2024-06-%02dT%s.000Z", d, clock) }
+	start := func(d int) string {
+		return strings.Replace(startLine("n1", "27017"), "2024-06-01T12:00:00.000Z", day(d, "00:00:00"), 1)
+	}
+	quiet := strings.Replace(jsonLog(day(3, "01:00:00"), "Connection accepted", `{"remote":"10.0.0.1:1"}`), `"c":"REPL"`, `"c":"NETWORK"`, 1)
+	newest := []string{start(3), quiet}
+	middle := []string{start(2), stateLine(day(2, "01:00:00"), "PRIMARY")}
+	oldest := []string{start(1), stateLine(day(1, "01:00:00"), "SECONDARY")}
+	unnamed := []string{stateLine(day(2, "01:00:00"), "PRIMARY")}
+
+	for name, files := range map[string][3][]string{
+		"newest has no state":          {newest, middle, oldest},
+		"newest is quiet, older named": {{quiet}, unnamed, oldest},
+	} {
+		dir := t.TempDir()
+		paths := []string{filepath.Join(dir, "mongod.log"), filepath.Join(dir, "mongod.log.1"), filepath.Join(dir, "mongod.log.2")}
+		for i, lines := range files {
+			if err := os.WriteFile(paths[i], []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, order := range [][]int{{0, 1, 2}, {2, 1, 0}, {1, 2, 0}} {
+			out := string(runTool(t, []string{"--no-color", "summary", paths[order[0]], paths[order[1]], paths[order[2]]}, ""))
+			if strings.Count(out, "State:") != 1 || !strings.Contains(out, "PRIMARY") {
+				t.Errorf("%s, order %v:\n%s", name, order, out)
+			}
+		}
+	}
+
+	// An old log without events must not look like the newest one.
+	dir := t.TempDir()
+	oldLog, newLog := filepath.Join(dir, "a.log"), filepath.Join(dir, "b.log")
+	version := func(d int, v string) string {
+		return strings.Replace(jsonLog(day(d, "00:00:01"), "Build Info", `{"buildInfo":{"version":"`+v+`"}}`), `"c":"REPL"`, `"c":"CONTROL"`, 1)
+	}
+	details := strings.Replace(jsonLog(day(1, "00:00:00"), "Process Details", `{"port":27017,"host":"n1"}`), `"c":"REPL"`, `"c":"CONTROL"`, 1)
+	for path, lines := range map[string][]string{oldLog: {details, version(1, "7.0.1")}, newLog: {start(2), version(2, "8.0.4")}} {
+		if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out := string(runTool(t, []string{"--no-color", "summary", newLog, oldLog}, "")); !strings.Contains(out, "8.0.4") {
+		t.Errorf("version of the old log is shown:\n%s", out)
+	}
+}
+
+func TestSameHostInTwoReplicaSetsIsTwoNodes(t *testing.T) {
+	a := writeLog(t, "a.log", startLine("n1", "27017"), configLine("rsa", "n1"), stateLine("2024-06-01T12:00:05.000Z", "PRIMARY"))
+	b := writeLog(t, "b.log", startLine("n1", "27017"), configLine("rsb", "n1"), stateLine("2024-06-01T12:00:06.000Z", "SECONDARY"))
+	out := string(runTool(t, []string{"--no-color", "summary", a, b}, ""))
+	if strings.Count(out, "State:") != 2 || !strings.Contains(out, "rsa") || !strings.Contains(out, "rsb") {
+		t.Errorf("a node is missing:\n%s", out)
+	}
+}
+
+func TestSummaryPeerOnAnotherPortIsNotTheNode(t *testing.T) {
+	if sameHostPort("n1:27018", "n1:27017") || !sameHostPort("N1.example.com:27017", "n1:27017") || sameHostPort("n1.east:27017", "n1.west:27017") {
+		t.Error("host:port values are not compared correctly")
+	}
+}
+
+// The messages are the ones mongod 8.0 writes. The first election is lost, and the old
+// primary comes back and steps down again.
+func TestLostElectionThenSecondStepDownInRealWording(t *testing.T) {
+	line := func(clock, component, msg, attr string) string {
+		return strings.Replace(jsonLog("2024-06-01T"+clock+"Z", msg, attr), `"c":"REPL"`, `"c":"`+component+`"`, 1)
+	}
+	toSecondary := `{"newState":"SECONDARY","oldState":"PRIMARY"}`
+	toPrimary := `{"newState":"PRIMARY","oldState":"SECONDARY"}`
+	a := writeLog(t, "a.log", startLine("n1", "27017"), configLine("rs0", "n1"),
+		line("12:01:00.000", "REPL", "Replica set state transition", toPrimary),
+		line("12:01:01.000", "REPL", "Stepping down from primary in response to heartbeat", "{}"),
+		line("12:01:01.001", "REPL", "Replica set state transition", toSecondary),
+		line("12:01:09.000", "REPL", "Stepping down from primary in response to heartbeat", "{}"),
+		line("12:01:09.001", "REPL", "Replica set state transition", toSecondary))
+	b := writeLog(t, "b.log", startLine("n2", "27017"), configLine("rs0", "n2"),
+		line("12:01:02.000", "ELECTION", "Starting an election, since we've seen no PRIMARY in election timeout period", `{"electionTimeoutPeriodMillis":10000}`),
+		line("12:01:02.001", "ELECTION", "Conducting a dry run election to see if we could be elected", `{"currentTerm":1}`),
+		line("12:01:02.100", "ELECTION", "VoteRequester processResponse", `{"term":1,"dryRun":true,"vote":"no"}`),
+		line("12:01:02.200", "ELECTION", "Not running for primary, we received insufficient votes", "{}"),
+		line("12:01:02.201", "ELECTION", "Lost election", `{"isDryRun":true}`),
+		line("12:01:05.000", "ELECTION", "Starting an election, since we've seen no PRIMARY in election timeout period", `{"electionTimeoutPeriodMillis":10000}`),
+		line("12:01:10.000", "ELECTION", "Starting an election, since we've seen no PRIMARY in election timeout period", `{"electionTimeoutPeriodMillis":10000}`),
+		line("12:01:10.100", "ELECTION", "Dry election run succeeded, running for election", `{"newTerm":2}`),
+		line("12:01:10.200", "ELECTION", "Election succeeded, assuming primary role", `{"term":2}`),
+		line("12:01:10.300", "REPL", "Replica set state transition", toPrimary),
+		line("12:01:11.000", "REPL", "Starting to transition to primary.", "{}"))
+	var events []struct {
+		Type string `json:"event_type"`
+		Seq  string `json:"sequence_id"`
+	}
+	if err := json.Unmarshal(runTool(t, []string{"timeline", "--json", a, b}, ""), &events); err != nil {
+		t.Fatal(err)
+	}
+	var stepDowns []string
+	primary := ""
+	for _, e := range events {
+		if e.Type == "STEPDOWN" {
+			stepDowns = append(stepDowns, e.Seq)
+		}
+		if e.Type == "PRIMARY_TRANSITION" {
+			primary = e.Seq
+		}
+	}
+	if len(stepDowns) != 2 || primary == "" || primary != stepDowns[1] || primary == stepDowns[0] {
+		t.Errorf("step downs %q, primary %q: want the primary in the second one", stepDowns, primary)
 	}
 }

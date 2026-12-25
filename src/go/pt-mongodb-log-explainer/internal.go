@@ -303,7 +303,8 @@ func iterateOnGrepResults(path string, regexes types.RegexMap, grepStdout <-chan
 	logCtx.FilePath = utils.StripControls(displayPath(path))
 
 	for line := range grepStdout {
-		line = sanitizeLine(line)
+		// Names and messages taken from the line are printed later.
+		line = utils.StripControls(sanitizeLine(line))
 
 		var date *types.Date
 		t, layout, ok := regex.SearchDateFromLog(line)

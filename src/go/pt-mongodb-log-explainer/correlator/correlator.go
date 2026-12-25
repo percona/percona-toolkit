@@ -127,6 +127,10 @@ var reGaveUp = regexp.MustCompile(`(?i)not (?:becoming|running for) primary`)
 
 // correlateStepdownChain: STEPDOWN -> ELECTION -> PRIMARY_TRANSITION within 30s
 func correlateStepdownChain(evts []*types.StructuredEvent) {
+	gaveUp := make([]bool, len(evts))
+	for i, e := range evts {
+		gaveUp[i] = e.EventType == "ELECTION_FAIL" || e.EventType == "ELECTION" && reGaveUp.MatchString(e.Details)
+	}
 	for i := range evts {
 		if evts[i].EventType != "STEPDOWN" {
 			continue
@@ -135,12 +139,14 @@ func correlateStepdownChain(evts []*types.StructuredEvent) {
 		// Nodes that ran in this election. On a takeover the new primary wins the vote
 		// just before the old one steps down.
 		candidates := map[string]bool{}
+		won := false
 		for j := i - 1; j >= 0 && t0.Sub(evts[j].Time) <= 5*time.Second; j-- {
 			if evts[j].EventType == "PRIMARY_TRANSITION" && sameReplicaSet(evts[i], evts[j]) {
 				break
 			}
 			if strings.HasPrefix(evts[j].EventType, "ELECTION") && sameReplicaSet(evts[i], evts[j]) {
 				candidates[nodeKey(evts[j])] = true
+				won = won || evts[j].EventType == "ELECTION_SUCCESS"
 			}
 		}
 		tagged, lost := false, false
@@ -151,15 +157,17 @@ func correlateStepdownChain(evts []*types.StructuredEvent) {
 			if !sameReplicaSet(evts[i], evts[j]) {
 				continue
 			}
-			if lost && evts[j].EventType == "STEPDOWN" {
-				break // nobody won after the first step down, the next primary belongs to this one
+			// Another node can only step down after it won, and after a lost election nobody
+			// did. In both cases the next primary belongs to the second step down.
+			if evts[j].EventType == "STEPDOWN" && (lost || !sameNode(evts[i], evts[j])) {
+				break
 			}
 			if strings.HasPrefix(evts[j].EventType, "ELECTION") {
 				switch {
 				case evts[j].EventType == "ELECTION_SUCCESS":
-					lost = false
-				case evts[j].EventType == "ELECTION_FAIL", reGaveUp.MatchString(evts[j].Details):
-					lost = true // the lines of a retry do not change this
+					won, lost = true, false
+				case gaveUp[j]:
+					lost = !won // the lines of a retry do not change this
 				}
 				if !tagged {
 					tagged = true

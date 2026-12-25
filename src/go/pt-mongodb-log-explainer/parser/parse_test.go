@@ -16,6 +16,7 @@ package parser
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/percona/percona-toolkit/src/go/pt-mongodb-log-explainer/types"
 )
@@ -339,5 +340,26 @@ func TestAttrTextPrintsLists(t *testing.T) {
 	got := attrText([]interface{}{map[string]interface{}{"code": 6.0, "errmsg": "x"}, "y", map[string]interface{}{"reason": "<z>"}})
 	if want := `[(6): x y {"reason":"<z>"}]`; got != want {
 		t.Errorf("got %s, want %s", got, want)
+	}
+}
+
+func TestStoppedCandidateIsAnElectionEvent(t *testing.T) {
+	msg := "Not running for primary, we have been superseded already"
+	for _, line := range []string{jsonLine("ELECTION", "x", msg, `{}`), textLine("ELECTION [x] " + msg)} {
+		if e := ParseLine("a.log", line, &ScanContext{}); e == nil || e.EventType != "ELECTION" {
+			t.Errorf("%s: got %+v", line, e)
+		}
+	}
+}
+
+func TestNestedListIsPrintedInOnePass(t *testing.T) {
+	var v interface{} = strings.Repeat("a", 1<<20)
+	for i := 0; i < 5000; i++ {
+		v = []interface{}{v}
+	}
+	start := time.Now()
+	attrText(v)
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("a deeply nested list took %s", d)
 	}
 }

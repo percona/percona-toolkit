@@ -62,6 +62,9 @@ type StructuredEvent struct {
 // DetailField returns the value of a key such as "rs=" in an event's details. The key
 // must start a word, so "errors=3" is not read as a replica set.
 func DetailField(details, key string) string {
+	if !strings.Contains(details, key) {
+		return ""
+	}
 	for _, field := range strings.Fields(details) {
 		if value, ok := strings.CutPrefix(field, key); ok {
 			return value
