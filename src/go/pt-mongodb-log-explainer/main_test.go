@@ -888,3 +888,59 @@ func TestSummaryAfterRestartIsNotStopped(t *testing.T) {
 		t.Errorf("a running node is shown as stopped:\n%s", out)
 	}
 }
+
+func TestOneNodeWithTwoSpellings(t *testing.T) {
+	log := func(host, hour, state string) string {
+		return writeLog(t, "mongod.log", strings.Replace(startLine(host, "27017"), "T12:", "T"+hour+":", 1), stateLine("2024-06-01T"+hour+":00:05.000Z", state))
+	}
+	count := func(want int, paths ...string) {
+		t.Helper()
+		if out := string(runTool(t, append([]string{"--no-color", "summary"}, paths...), "")); strings.Count(out, "State:") != want {
+			t.Errorf("summary: want %d nodes:\n%s", want, out)
+		}
+	}
+	for _, host := range []string{"n1.example.com", "N1"} {
+		a, b := log("n1", "12", "PRIMARY"), log(host, "13", "SECONDARY")
+		for _, paths := range [][]string{{a, b}, {b, a}} {
+			count(1, paths...)
+			out := string(runTool(t, append([]string{"--no-color", "list", "--all"}, paths...), ""))
+			if header, _, _ := strings.Cut(out, "\n"); len(strings.Fields(header)) != 2 {
+				t.Errorf("list: want one node:\n%s", out)
+			}
+			if out := string(runTool(t, append([]string{"ctx"}, paths...), "")); strings.Count(out, `"FilePath"`) != 1 {
+				t.Errorf("ctx: want one node:\n%s", out)
+			}
+		}
+	}
+	count(2, log("n1.east.com", "12", "PRIMARY"), log("n1.west.com", "13", "SECONDARY"))
+	count(3, log("n1", "11", "PRIMARY"), log("n1.east.com", "12", "PRIMARY"), log("n1.west.com", "13", "SECONDARY"))
+	count(2, log("n1", "12", "PRIMARY"), writeLog(t, "mongod.log", startLine("n1.example.com", "27017"), stateLine("2024-06-01T12:00:09.000Z", "SECONDARY")))
+}
+
+func TestIPv6Node(t *testing.T) {
+	config := jsonLog("2024-06-01T12:00:01.000Z", "New replica set config in use", `{"config":{"_id":"rs0","version":1,"members":[{"_id":0,"host":"[fd00::1]:27017"},{"_id":1,"host":"[fd00::2]:27017"}]}}`)
+	self := jsonLog("2024-06-01T12:00:02.000Z", "Found self in config", `{"hostAndPort":"[fd00::1]:27017"}`)
+	for name, lines := range map[string][]string{
+		"from the config": {config, self, stateLine("2024-06-01T12:00:05.000Z", "PRIMARY")},
+		"in brackets":     {startLine("[fd00::1]", "27017"), stateLine("2024-06-01T12:00:05.000Z", "PRIMARY")},
+		"bare":            {startLine("fd00::1", "27017"), stateLine("2024-06-01T12:00:05.000Z", "PRIMARY")},
+		"4.2 text": {
+			"2024-06-01T12:00:00.000+0000 I  CONTROL  [initandlisten] MongoDB starting : pid=1 port=27017 dbpath=/d 64-bit host=fd00::1",
+			"2024-06-01T12:00:05.000+0000 I  REPL     [x] transition to PRIMARY from SECONDARY",
+		},
+	} {
+		path := writeLog(t, "a.log", lines...)
+		if out := string(runTool(t, []string{"--no-color", "summary", path}, "")); !strings.Contains(out, "  [fd00::1]\n") || !strings.Contains(out, " [fd00::1]:27017\n") {
+			t.Errorf("%s: summary:\n%s", name, out)
+		}
+		if out := string(runTool(t, []string{"--no-color", "list", "--all", path}, "")); name != "from the config" && !strings.Contains(out, "[fd00::1] ") {
+			t.Errorf("%s: list:\n%s", name, out)
+		}
+	}
+	path := writeLog(t, "a.log", config, self)
+	for _, search := range []string{"fd00::2", "[fd00::2]", "[fd00::2]:27017", "1"} {
+		if out := string(runTool(t, []string{"--no-color", "whois", search, path}, "")); !strings.Contains(out, "[fd00::2]") || strings.Contains(out, "fd00::1") {
+			t.Errorf("whois %s:\n%s", search, out)
+		}
+	}
+}

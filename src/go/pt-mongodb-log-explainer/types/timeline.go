@@ -64,6 +64,12 @@ func (timeline Timeline) MergeByIdentifier(lt LocalTimeline) {
 // nodeKey returns the column for a server. Two processes on one host have the same
 // name, so the port is added to both as soon as a second port shows up.
 func (timeline Timeline) nodeKey(name, port string) string {
+	for key := range timeline {
+		if host, _ := utils.SplitHostPort(key); strings.EqualFold(host, name) {
+			name = host // the same host can be logged as n1 and N1
+			break
+		}
+	}
 	if port == "" {
 		return name
 	}
@@ -74,7 +80,7 @@ func (timeline Timeline) nodeKey(name, port string) string {
 	existing, ok := timeline[name]
 	if !ok {
 		for key := range timeline {
-			if host, _, found := strings.Cut(key, ":"); found && host == name {
+			if host, otherPort := utils.SplitHostPort(key); otherPort != "" && host == name {
 				return withPort
 			}
 		}

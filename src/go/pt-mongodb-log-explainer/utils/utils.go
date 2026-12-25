@@ -149,11 +149,26 @@ func UUIDToShortUUID(uuid string) string {
 	return split[0] + "-" + split[3]
 }
 
+// SplitHostPort splits "host:port". The port is empty when there is none. An IPv6 address
+// keeps its brackets, and gets them when the log has none.
+func SplitHostPort(s string) (host, port string) {
+	if strings.HasPrefix(s, "[") {
+		if end := strings.IndexByte(s, ']'); end > 0 {
+			return s[:end+1], strings.TrimPrefix(s[end+1:], ":")
+		}
+	}
+	if strings.Count(s, ":") > 1 {
+		return "[" + s + "]", ""
+	}
+	host, port, _ = strings.Cut(s, ":")
+	return host, port
+}
+
 // ShortNodeName helps reducing the node name when it is the default value (node hostname)
 // It only keeps the top-level domain
 func ShortNodeName(s string) string {
 	// for the rare case of having IPs set as node names
-	if net.IsIPv4String(s) {
+	if net.IsIPv4String(s) || strings.Contains(s, ":") {
 		return s
 	}
 	before, _, _ := strings.Cut(s, ".")

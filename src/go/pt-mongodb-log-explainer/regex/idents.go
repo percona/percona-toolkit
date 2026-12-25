@@ -56,9 +56,7 @@ var IdentsMap = types.RegexMap{
 				logCtx.Mongos = true
 				return logCtx, nil
 			}
-			if host, _, ok := strings.Cut(h, ":"); ok {
-				h = host
-			}
+			h, _ = utils.SplitHostPort(h)
 			h = utils.ShortNodeName(h)
 			if h == "" {
 				return logCtx, nil
@@ -75,9 +73,10 @@ var IdentsMap = types.RegexMap{
 
 	"RegexStartupHost": &types.LogRegex{
 		Regex:         regexp.MustCompile(`(?i)MongoDB starting|"Process Details"|pid=[0-9]+ port=[0-9]+ 64-bit host=`),
-		InternalRegex: regexp.MustCompile(`(?i)(?:"host"\s*:\s*"|host=)(?P<h>[a-zA-Z0-9._-]+)`),
+		InternalRegex: regexp.MustCompile(`(?i)(?:"host"\s*:\s*"|host=)(?P<h>[a-zA-Z0-9._:%\[\]-]+)`),
 		Handler: func(submatches map[string]string, logCtx types.LogCtx, line string, date time.Time) (types.LogCtx, types.LogDisplayer) {
-			h := utils.ShortNodeName(submatches["h"])
+			h, _ := utils.SplitHostPort(submatches["h"])
+			h = utils.ShortNodeName(h)
 			// A logged query can contain the same words. The other two lines are written at
 			// the top of the new file when the log is rotated.
 			msg := logMessage(line)
@@ -142,7 +141,7 @@ var IdentsMap = types.RegexMap{
 
 	"RegexConfigHost": &types.LogRegex{
 		Regex:         regexp.MustCompile(`\"host\"\s*:\s*\"`),
-		InternalRegex: regexp.MustCompile(`\"host\"\s*:\s*\"(?P<h>[a-zA-Z0-9._-]+):(?P<p>[0-9]{2,6})\"`),
+		InternalRegex: regexp.MustCompile(`\"host\"\s*:\s*\"(?P<h>\[[0-9a-zA-Z:.%]+\]|[a-zA-Z0-9._-]+):(?P<p>[0-9]{2,6})\"`),
 		Handler: func(submatches map[string]string, logCtx types.LogCtx, _ string, date time.Time) (types.LogCtx, types.LogDisplayer) {
 			h := utils.ShortNodeName(submatches["h"])
 			hostport := h + ":" + submatches["p"]
@@ -169,7 +168,7 @@ var IdentsMap = types.RegexMap{
 
 	"RegexMemberIDHost": &types.LogRegex{
 		Regex:         regexp.MustCompile(`(?i)("_id"\s*:\s*[0-9]+.*"_?host"|member.*_id.*host)`),
-		InternalRegex: regexp.MustCompile(`(?i)(?:"_id"\s*:\s*|_id:\s*)(?P<mid>[0-9]+).*?(?:"host"\s*:\s*|host:\s*)\"(?P<h>[a-zA-Z0-9._-]+):(?P<p>[0-9]{2,6})\"`),
+		InternalRegex: regexp.MustCompile(`(?i)(?:"_id"\s*:\s*|_id:\s*)(?P<mid>[0-9]+).*?(?:"host"\s*:\s*|host:\s*)\"(?P<h>\[[0-9a-zA-Z:.%]+\]|[a-zA-Z0-9._-]+):(?P<p>[0-9]{2,6})\"`),
 		Handler: func(submatches map[string]string, logCtx types.LogCtx, line string, date time.Time) (types.LogCtx, types.LogDisplayer) {
 			h := utils.ShortNodeName(submatches["h"])
 			mid := submatches["mid"]

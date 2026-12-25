@@ -174,7 +174,7 @@ func readNodeFiles(paths []string) ([]nodeSummary, error) {
 }
 
 // selfHost finds the line in which a member says which entry of the config it is.
-var selfHost = regexp.MustCompile(`"msg":"Found self in config".*"hostAndPort":"([^":]+:[0-9]+)"|\] This node is ([^\s":]+:[0-9]+) in the config`)
+var selfHost = regexp.MustCompile(`"msg":"Found self in config".*"hostAndPort":"([^"]+:[0-9]+)"|\] This node is ([^\s"]+:[0-9]+) in the config`)
 
 // rotatedLog matches the names given by logRotate ("mongod.log.2026-12-24T10-00-00") and
 // by logrotate ("mongod.log.1", "mongod.log-20261224").
@@ -215,11 +215,11 @@ func groupFiles(files []nodeSummary) [][]nodeSummary {
 
 	var groups [][]nodeSummary
 	for _, f := range files {
-		if !strings.Contains(f.HostPort, ":") {
+		if portOf(f.HostPort) == "" {
 			continue
 		}
 		at := slices.IndexFunc(groups, func(group []nodeSummary) bool {
-			return group[0].HostPort == f.HostPort && f.sameReplicaSet(group)
+			return strings.EqualFold(group[0].HostPort, f.HostPort) && f.sameReplicaSet(group)
 		})
 		if at < 0 {
 			at = len(groups)
@@ -227,8 +227,9 @@ func groupFiles(files []nodeSummary) [][]nodeSummary {
 		}
 		groups[at] = append(groups[at], f)
 	}
+	groups = joinDomains(groups)
 	for _, f := range files {
-		if strings.Contains(f.HostPort, ":") {
+		if portOf(f.HostPort) != "" {
 			continue
 		}
 		var fits []int
@@ -242,7 +243,7 @@ func groupFiles(files []nodeSummary) [][]nodeSummary {
 			continue
 		}
 		if !f.named && f.self != "" {
-			host, _, _ := strings.Cut(f.self, ":")
+			host, _ := utils.SplitHostPort(f.self)
 			f.Hostname, f.HostPort, f.named = utils.ShortNodeName(host), f.self, true
 		} else if !f.named && slices.ContainsFunc(files, func(o nodeSummary) bool {
 			return o.LogFile != f.LogFile && logFamily(o.LogFile) == logFamily(f.LogFile)
@@ -255,10 +256,39 @@ func groupFiles(files []nodeSummary) [][]nodeSummary {
 	return groups
 }
 
+// joinDomains joins the logs of a node that names itself "n1" in one and "n1.example.com"
+// in another. The short name must fit only one longer name.
+func joinDomains(groups [][]nodeSummary) [][]nodeSummary {
+	for i := 0; i < len(groups); i++ {
+		short := groups[i][0].HostPort
+		at, fits := -1, 0
+		for j := range groups {
+			if long := groups[j][0].HostPort; len(long) > len(short) && sameHostPort(short, long) {
+				at = j
+				fits++
+			}
+		}
+		if fits != 1 || slices.ContainsFunc(groups[i], func(f nodeSummary) bool { return !f.sameReplicaSet(groups[at]) || f.overlaps(groups[at]) }) {
+			continue
+		}
+		groups[at] = append(groups[at], groups[i]...)
+		groups = slices.Delete(groups, i, i+1)
+		i = -1
+	}
+	return groups
+}
+
+// overlaps reports whether both wrote at the same time, which one process cannot do.
+func (n nodeSummary) overlaps(group []nodeSummary) bool {
+	return slices.ContainsFunc(group, func(o nodeSummary) bool {
+		return n.firstSeen.Before(o.lastSeen) && o.firstSeen.Before(n.lastSeen)
+	})
+}
+
 // findSelf returns the host:port of the node in the replica set config. It comes from the
 // node's own line, or is the only member of the config that fits the host name of the log.
 func (n nodeSummary) findSelf() string {
-	if n.self != "" || !strings.Contains(n.HostPort, ":") {
+	if n.self != "" || portOf(n.HostPort) == "" {
 		return n.self
 	}
 	self := ""
@@ -287,16 +317,10 @@ func (n nodeSummary) belongsTo(group []nodeSummary) bool {
 	if !n.named {
 		return false
 	}
-	related := false
-	for _, o := range group {
-		// Two processes on one host write at the same time.
-		if n.firstSeen.Before(o.lastSeen) && o.firstSeen.Before(n.lastSeen) {
-			return false
-		}
-		host, _, _ := strings.Cut(o.HostPort, ":")
-		related = related || strings.EqualFold(host, n.HostPort)
-	}
-	return related
+	return !n.overlaps(group) && slices.ContainsFunc(group, func(o nodeSummary) bool {
+		host, _ := utils.SplitHostPort(o.HostPort)
+		return strings.EqualFold(host, n.HostPort)
+	})
 }
 
 // nodesOfUnnamedLogs returns the node of each log that has no host name but proves which
@@ -347,13 +371,14 @@ func (n nodeSummary) sameReplicaSet(group []nodeSummary) bool {
 }
 
 func portOf(hostPort string) string {
-	return hostPort[strings.LastIndex(hostPort, ":")+1:]
+	_, port := utils.SplitHostPort(hostPort)
+	return port
 }
 
 // sameHostPort compares two host:port values. One of them can lack the domain.
 func sameHostPort(a, b string) bool {
-	hostA, portA, _ := strings.Cut(strings.ToLower(a), ":")
-	hostB, portB, _ := strings.Cut(strings.ToLower(b), ":")
+	hostA, portA := utils.SplitHostPort(strings.ToLower(a))
+	hostB, portB := utils.SplitHostPort(strings.ToLower(b))
 	if portA != portB {
 		return false
 	}
@@ -373,7 +398,7 @@ func (n *nodeSummary) merge(o nodeSummary) {
 	if !newer.named && older.named {
 		newer.Hostname, newer.named = older.Hostname, true
 	}
-	if !strings.Contains(newer.HostPort, ":") && older.HostPort != "" {
+	if portOf(newer.HostPort) == "" && older.HostPort != "" {
 		newer.HostPort = older.HostPort
 	}
 	for _, field := range []struct {

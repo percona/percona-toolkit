@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/percona/percona-toolkit/src/go/pt-mongodb-log-explainer/translate"
+	"github.com/percona/percona-toolkit/src/go/pt-mongodb-log-explainer/utils"
 )
 
 // ScanContext holds identity inferred from a single log file.
@@ -49,14 +50,14 @@ type ScanContext struct {
 }
 
 var (
-	reHostEq         = regexp.MustCompile(`(?i)\bhost=([a-zA-Z0-9._-]+)`)
+	reHostEq         = regexp.MustCompile(`(?i)\bhost=([a-zA-Z0-9._:%\[\]-]+)`)
 	rePortEq         = regexp.MustCompile(`(?i)\bport=([0-9]{2,6})\b`)
-	reMongoStart     = regexp.MustCompile(`(?i)MongoDB starting.*host=([a-zA-Z0-9._-]+)`)
+	reMongoStart     = regexp.MustCompile(`(?i)MongoDB starting.*host=([a-zA-Z0-9._:%\[\]-]+)`)
 	reReplSet        = regexp.MustCompile(`(?i)(?:replSet:\s*"([^"]+)"|--replSet[=\s]+([a-zA-Z0-9_-]{2,64})|replSetRequestVotes:.*?setName:\s*"([^"]+)"|replica set ([a-zA-Z0-9_-]+) (?:starting up|with [0-9]+ members)|quorum check succeeded for replica set ([a-zA-Z0-9_-]+))`)
 	reVersion        = regexp.MustCompile(`(?i)db version v([0-9]+\.[0-9]+\.[0-9]+)`)
 	reMongos         = regexp.MustCompile(`(?i)\bmongos\b`)
 	reConnFrom       = regexp.MustCompile(`(?i)connection accepted from ([0-9.]+):([0-9]+)`)
-	rePIDPortHost    = regexp.MustCompile(`(?i)pid=\d+\s+port=([0-9]{2,6})\s+64-bit\s+host=([a-zA-Z0-9._-]+)`)
+	rePIDPortHost    = regexp.MustCompile(`(?i)pid=\d+\s+port=([0-9]{2,6})\s+64-bit\s+host=([a-zA-Z0-9._:%\[\]-]+)`)
 	reReplSetName    = regexp.MustCompile(`(?i)replSetName:\s*"([^"]+)"`)
 	reRSConfigID     = regexp.MustCompile(`(?i)(?:Replica Set Config:|New replica set config in use:)\s*\{\s*_id:\s*"([^"]+)"`)
 	reTextMember     = regexp.MustCompile(`_id:\s*([0-9]+),\s*host:\s*"([^"]+)"`)
@@ -134,7 +135,7 @@ func FallbackLabels(paths []string) map[string]string {
 }
 
 func shortHost(h string) string {
-	if net.ParseIP(h) != nil {
+	if net.ParseIP(h) != nil || strings.HasPrefix(h, "[") {
 		return h
 	}
 	if i := strings.IndexByte(h, '.'); i > 0 {
@@ -159,14 +160,14 @@ func (s *ScanContext) UpdateFromText(line string) {
 		s.Process = "mongos"
 	}
 	if m := reMongoStart.FindStringSubmatch(line); len(m) > 1 {
-		s.ServerHost = m[1]
+		s.ServerHost, _ = utils.SplitHostPort(m[1])
 		if s.Process == "" {
 			s.Process = "mongod"
 		}
 	}
 	if m := rePIDPortHost.FindStringSubmatch(line); len(m) > 2 {
 		s.ServerPort = m[1]
-		s.ServerHost = m[2]
+		s.ServerHost, _ = utils.SplitHostPort(m[2])
 		if s.Process == "" {
 			s.Process = "mongod"
 		}
@@ -176,7 +177,7 @@ func (s *ScanContext) UpdateFromText(line string) {
 		if strings.Contains(strings.ToLower(line), "mongodb starting") ||
 			strings.Contains(strings.ToLower(line), "control") ||
 			strings.Contains(strings.ToLower(line), "initandlisten") {
-			s.ServerHost = m[1]
+			s.ServerHost, _ = utils.SplitHostPort(m[1])
 		}
 	}
 	if m := rePortEq.FindStringSubmatch(line); len(m) > 1 {
@@ -225,6 +226,15 @@ func (s *ScanContext) UpdateFromText(line string) {
 	}
 }
 
+func (s *ScanContext) setServer(hostPort string) {
+	host, port := utils.SplitHostPort(hostPort)
+	s.ServerHost = host
+	if port != "" {
+		s.ServerPort = port
+		s.MeHostPort = host + ":" + port
+	}
+}
+
 // UpdateFromJSONAttr merges common JSON log attr fields into context.
 func (s *ScanContext) UpdateFromJSONAttr(attr map[string]interface{}, msg, c string) {
 	if attr == nil {
@@ -239,14 +249,7 @@ func (s *ScanContext) UpdateFromJSONAttr(attr map[string]interface{}, msg, c str
 		strings.Contains(lm, "mongos startup") || strings.Contains(lm, "mongodb starting") ||
 		strings.Contains(lm, "options")
 	if h, ok := attr["host"].(string); ok && isStartupLine && h != "" {
-		if strings.Contains(h, ":") {
-			s.MeHostPort = h
-			parts := strings.SplitN(h, ":", 2)
-			s.ServerHost = parts[0]
-			s.ServerPort = parts[1]
-		} else {
-			s.ServerHost = h
-		}
+		s.setServer(h)
 	}
 	if p, ok := attr["port"]; ok && isStartupLine {
 		port := jsonPortString(p)
@@ -295,25 +298,13 @@ func (s *ScanContext) UpdateFromJSONAttr(attr map[string]interface{}, msg, c str
 	// Shards and config servers log the same field for the mongos that connects to them.
 	if mongos, ok := attr["mongos"].(map[string]interface{}); ok && s.Process == "mongos" {
 		if h, ok := mongos["host"].(string); ok && h != "" && s.ServerHost == "" {
-			if host, port, found := strings.Cut(h, ":"); found {
-				s.ServerHost = host
-				s.ServerPort = port
-				s.MeHostPort = h
-			} else {
-				s.ServerHost = h
-			}
+			s.setServer(h)
 		}
 	}
 	if doc, ok := attr["doc"].(map[string]interface{}); ok {
 		if mongos, ok := doc["mongos"].(map[string]interface{}); ok && s.Process == "mongos" {
 			if h, ok := mongos["host"].(string); ok && h != "" && s.ServerHost == "" {
-				if host, port, found := strings.Cut(h, ":"); found {
-					s.ServerHost = host
-					s.ServerPort = port
-					s.MeHostPort = h
-				} else {
-					s.ServerHost = h
-				}
+				s.setServer(h)
 			}
 		}
 	}
@@ -396,7 +387,8 @@ func (s *ScanContext) registerConfigMembers(ts time.Time) {
 		if host == "" {
 			continue
 		}
-		name := shortHost(strings.Split(host, ":")[0])
+		name, _ := utils.SplitHostPort(host)
+		name = shortHost(name)
 		translate.AddHostPortToNodeName(host, name, ts)
 		if s.RSName != "" {
 			translate.AddNodeNameToRSName(name, s.RSName, ts)

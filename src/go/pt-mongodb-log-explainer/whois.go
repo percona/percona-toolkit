@@ -157,6 +157,9 @@ func detectAndNormalizeSearch(w *whois) {
 		w.SearchType = "ip"
 	case strings.Contains(w.Search, ":"):
 		w.SearchType = "hostport"
+		if host, port := utils.SplitHostPort(w.Search); port == "" { // an IPv6 address
+			w.Search, w.SearchType = host, "nodename"
+		}
 	case isScopedMemberID(w.Search):
 		w.SearchType = "_id"
 	case isMemberID(w.Search):
