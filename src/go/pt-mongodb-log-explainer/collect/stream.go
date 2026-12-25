@@ -33,6 +33,9 @@ func CheckGrepCmd(grepCmd string) error {
 	if base == grepCmd {
 		return nil // looked up in PATH
 	}
+	if strings.Contains(grepCmd, "..") {
+		return errors.Errorf("--grep-cmd %q must not contain ..", grepCmd) // a link can lead elsewhere
+	}
 	dir := filepath.Dir(grepCmd)
 	for _, trusted := range filepath.SplitList(os.Getenv("PATH")) {
 		if filepath.IsAbs(trusted) && filepath.Clean(trusted) == dir {

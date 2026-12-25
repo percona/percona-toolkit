@@ -341,6 +341,7 @@ func TestStdinAndRepeatedFiles(t *testing.T) {
 func TestControlCharactersNeverReachTheOutput(t *testing.T) {
 	path := writeLog(t, "e\x1b[2J\u009b31m\u202e.log", stateLine("2024-06-01T12:00:05.000Z", "SECONDARY"),
 		`{"t":{"$date":"2024-06-01T12:00:06.000Z"},"s":"I","c":"REPL","ctx":"m","msg":"Lost election \u009b31m","attr":{"error":{"\u009b31mX":1}}}`,
+		`{"t":{"$date":"2024-06-01T12:00:06.500Z"},"s":"I","c":"CONTROL","ctx":"mongosMain","msg":"Build Info","attr":{}}`,
 		"{\"t\":{\"$date\":\"2024-06-01T12:00:07.000Z\"},\"s\":\"I\",\"c\":\"NETWORK\",\"ctx\":\"m\",\"msg\":\"client metadata\",\"attr\":{\"doc\":{\"mongos\":{\"host\":\"\x1b[2J\u009bevil\u202e:27017\"}}}}")
 	for _, args := range [][]string{{"timeline", path}, {"timeline", "--json", path}, {"list", "--all", path}, {"list", "--all", "-v", path}, {"list", "--all", "--custom-regexes=client=", path}, {"ctx", path}, {"whois", "evil", path}, {"summary", path}, {"timeline", path + ".missing"}} {
 		cmd := exec.Command(toolExecutable, append([]string{"--no-version-check", "--no-color"}, args...)...)
@@ -683,10 +684,10 @@ func TestUnnamedLogInAllCommands(t *testing.T) {
 		"finds itself":                         {[]string{self("n1"), state}, 1, false},
 		"finds itself, connects to itself":     {[]string{connect, self("n1"), state}, 1, false},
 		"text":                                 {[]string{"2024-06-01T13:00:00.000+0000 I  REPL     [r] This node is n1:27017 in the config", state}, 1, false},
-		"names every other member":             {[]string{connect, peer("n2"), peer("n3"), state}, 1, false},
+		"names every other member, no proof":   {[]string{connect, peer("n2"), peer("n3"), state}, 2, true},
+		"removed from the config":              {[]string{peer("n2"), peer("n3"), jsonLog("2024-06-01T13:00:02.000Z", "This node is not a member of the config", "{}"), state}, 2, true},
+		"finds itself with its domain":         {[]string{self("n1.example.com"), state}, 1, false},
 		"is another member":                    {[]string{self("n2"), state}, 2, false},
-		"names n1 and n3, so it is n2":         {[]string{peer("n1"), peer("n3"), state}, 2, false},
-		"names only n3, can be n1 or n2":       {[]string{peer("n3"), state}, 2, true},
 		"connection line only, proves nothing": {[]string{connect, state}, 2, true},
 		"nothing":                              {[]string{state}, 2, true},
 	} {
@@ -833,5 +834,57 @@ func TestLostElectionThenSecondStepDownInRealWording(t *testing.T) {
 	}
 	if len(stepDowns) != 2 || primary == "" || primary != stepDowns[1] || primary == stepDowns[0] {
 		t.Errorf("step downs %q, primary %q: want the primary in the second one", stepDowns, primary)
+	}
+}
+
+func TestUnnamedLogOfAnotherSetOrDomain(t *testing.T) {
+	config := func(set, host string) string {
+		return jsonLog("2024-06-01T12:30:00.000Z", "New replica set config in use", `{"config":{"_id":"`+set+`","version":1,"members":[{"_id":0,"host":"`+host+`:27017"}]}}`)
+	}
+	self := func(host string) string {
+		return jsonLog("2024-06-01T12:30:01.000Z", "Found self in config", `{"hostAndPort":"`+host+`:27017"}`)
+	}
+	state := stateLine("2024-06-01T13:00:05.000Z", "SECONDARY")
+	for name, logs := range map[string][2][]string{
+		"other set, same host name": {{startLine("n1", "27017"), config("rsa", "n1"), state}, {config("rsb", "n1"), self("n1"), state}},
+		"other domain":              {{startLine("n1", "27017"), config("rsa", "n1.east.com"), state}, {self("n1.west.com"), state}},
+	} {
+		a, b := writeLog(t, "a.log", logs[0]...), writeLog(t, "b.log", logs[1]...)
+		if out := string(runTool(t, []string{"--no-color", "summary", a, b}, "")); strings.Count(out, "State:") != 2 {
+			t.Errorf("%s: summary:\n%s", name, out)
+		}
+		if out := string(runTool(t, []string{"ctx", a, b}, "")); strings.Count(out, `"FilePath"`) != 2 {
+			t.Errorf("%s: ctx does not show two nodes", name)
+		}
+	}
+}
+
+func TestConnectingMongosIsNotTheNode(t *testing.T) {
+	slow := `{"t":{"$date":"2024-06-01T12:00:01.000Z"},"s":"I","c":"COMMAND","ctx":"conn1","msg":"Slow query","attr":{"command":{"$client":{"mongos":{"host":"router1:27017","version":"8.0.4"}}},"durationMillis":200}}`
+	client := `{"t":{"$date":"2024-06-01T12:00:02.000Z"},"s":"I","c":"NETWORK","ctx":"conn1","msg":"client metadata","attr":{"doc":{"mongos":{"host":"router1:27017","version":"8.0.4"}}}}`
+	main := `{"t":{"$date":"2024-06-01T12:00:00.000Z"},"s":"I","c":"CONTROL","ctx":"mongosMain","msg":"Build Info","attr":{}}`
+	a := writeLog(t, "a.log", slow, client, stateLine("2024-06-01T12:00:05.000Z", "PRIMARY"))
+	b := writeLog(t, "b.log", slow, client, stateLine("2024-06-01T12:00:09.000Z", "SECONDARY"))
+	if out := string(runTool(t, []string{"--no-color", "list", "--all", a, b}, "")); strings.Contains(out, "router1") || !strings.Contains(out, "PRIMARY") || !strings.Contains(out, "SECONDARY") {
+		t.Errorf("list:\n%s", out)
+	}
+	if out := string(runTool(t, []string{"--no-color", "summary", a, b}, "")); strings.Contains(out, "router1") || strings.Count(out, "State:") != 2 {
+		t.Errorf("summary:\n%s", out)
+	}
+	router := writeLog(t, "mongos.log", main, client)
+	if out := string(runTool(t, []string{"--no-color", "summary", router}, "")); !strings.Contains(out, "router1:27017") {
+		t.Errorf("mongos has no name:\n%s", out)
+	}
+	if out := string(runTool(t, []string{"ctx", router}, "")); !strings.Contains(out, "router1") {
+		t.Errorf("ctx: mongos has no name:\n%s", out)
+	}
+}
+
+func TestSummaryAfterRestartIsNotStopped(t *testing.T) {
+	stop := jsonLog("2024-06-01T12:00:03.000Z", "Now exiting", `{}`)
+	restart := strings.Replace(startLine("n1", "27017"), "12:00:00", "12:00:04", 1)
+	path := writeLog(t, "a.log", startLine("n1", "27017"), stop, restart, stateLine("2024-06-01T12:00:05.000Z", "PRIMARY"))
+	if out := string(runTool(t, []string{"--no-color", "summary", path}, "")); strings.Contains(out, "stopped") {
+		t.Errorf("a running node is shown as stopped:\n%s", out)
 	}
 }

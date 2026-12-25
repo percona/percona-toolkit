@@ -48,10 +48,14 @@ var IdentsMap = types.RegexMap{
 	},
 
 	"RegexMongosHost": &types.LogRegex{
-		Regex:         regexp.MustCompile(`"mongos"\s*:\s*\{[^}]*"host"\s*:`),
-		InternalRegex: regexp.MustCompile(`"mongos"\s*:\s*\{[^}]*"host"\s*:\s*"(?P<h>[^"]+)"`),
+		Regex:         regexp.MustCompile(`"mongos"\s*:\s*\{[^}]*"host"\s*:|"ctx"\s*:\s*"mongosMain"`),
+		InternalRegex: regexp.MustCompile(`"mongos"\s*:\s*\{[^}]*"host"\s*:\s*"(?P<h>[^"]+)"|"ctx"\s*:\s*"mongosMain"`),
 		Handler: func(submatches map[string]string, logCtx types.LogCtx, _ string, date time.Time) (types.LogCtx, types.LogDisplayer) {
 			h := submatches["h"]
+			if h == "" {
+				logCtx.Mongos = true
+				return logCtx, nil
+			}
 			if host, _, ok := strings.Cut(h, ":"); ok {
 				h = host
 			}
@@ -59,9 +63,8 @@ var IdentsMap = types.RegexMap{
 			if h == "" {
 				return logCtx, nil
 			}
-			// mongod and config-server logs also record the connecting mongos host.
-			// Keep the startup hostname when this file already has one.
-			if len(logCtx.OwnNames) > 0 {
+			// Shard and config server logs also record the mongos that connects to them.
+			if !logCtx.Mongos || len(logCtx.OwnNames) > 0 {
 				return logCtx, nil
 			}
 			logCtx.AddOwnName(h, date)

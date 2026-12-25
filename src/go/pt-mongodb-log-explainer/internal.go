@@ -96,8 +96,7 @@ func timelineFromPaths(paths []string, regexes types.RegexMap) (types.Timeline, 
 					}
 				}
 				if node, ok := unnamed[path]; ok {
-					_, port, _ := strings.Cut(node.HostPort, ":")
-					localTimeline.SetNode(node.Hostname, port)
+					localTimeline.SetNode(node.Hostname, portOf(node.HostPort))
 				}
 			}
 			timeline.MergeByIdentifier(localTimeline)

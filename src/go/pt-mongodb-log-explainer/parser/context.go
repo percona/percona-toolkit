@@ -292,8 +292,8 @@ func (s *ScanContext) UpdateFromJSONAttr(attr map[string]interface{}, msg, c str
 			}
 		}
 	}
-	if mongos, ok := attr["mongos"].(map[string]interface{}); ok {
-		s.Process = "mongos"
+	// Shards and config servers log the same field for the mongos that connects to them.
+	if mongos, ok := attr["mongos"].(map[string]interface{}); ok && s.Process == "mongos" {
 		if h, ok := mongos["host"].(string); ok && h != "" && s.ServerHost == "" {
 			if host, port, found := strings.Cut(h, ":"); found {
 				s.ServerHost = host
@@ -305,8 +305,7 @@ func (s *ScanContext) UpdateFromJSONAttr(attr map[string]interface{}, msg, c str
 		}
 	}
 	if doc, ok := attr["doc"].(map[string]interface{}); ok {
-		if mongos, ok := doc["mongos"].(map[string]interface{}); ok {
-			s.Process = "mongos"
+		if mongos, ok := doc["mongos"].(map[string]interface{}); ok && s.Process == "mongos" {
 			if h, ok := mongos["host"].(string); ok && h != "" && s.ServerHost == "" {
 				if host, port, found := strings.Cut(h, ":"); found {
 					s.ServerHost = host

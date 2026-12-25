@@ -49,7 +49,6 @@ type nodeSummary struct {
 	named     bool   // the log gives the host name
 	self      string // host:port of this node in the replica set config, when the log proves it
 	ctx       *parser.ScanContext
-	peers     map[string]bool // host:port of other members named in the log
 	firstSeen time.Time
 	lastSeen  time.Time
 }
@@ -112,7 +111,6 @@ func readNodeFiles(paths []string) ([]nodeSummary, error) {
 		lastState := ""
 		var firstTS, lastTS time.Time
 		self := ""
-		peers := map[string]bool{}
 
 		if err := collect.ForEachLine(path, CLI.GrepCmd, false, func(line string) error {
 			// Every line counts here, because a quiet log can have no events at all.
@@ -122,10 +120,10 @@ func readNodeFiles(paths []string) ([]nodeSummary, error) {
 					firstTS = ts
 				}
 			}
-			if m := selfHost.FindStringSubmatch(line); m != nil {
-				self = strings.ToLower(m[1] + m[2])
-			} else if m := peerHost.FindStringSubmatch(line); m != nil {
-				peers[strings.ToLower(m[1]+m[2])] = true
+			if strings.Contains(line, "Found self in config") || strings.Contains(line, "This node is ") {
+				if m := selfHost.FindStringSubmatch(line); m != nil {
+					self = strings.ToLower(m[1] + m[2])
+				}
 			}
 			ev := parser.ParseLine(path, line, ctx)
 			if ev == nil {
@@ -167,7 +165,6 @@ func readNodeFiles(paths []string) ([]nodeSummary, error) {
 			Stopped:   stopped,
 			self:      self,
 			ctx:       ctx,
-			peers:     peers,
 			firstSeen: firstTS,
 			lastSeen:  lastTS,
 			named:     ctx.ServerHost != "",
@@ -178,12 +175,6 @@ func readNodeFiles(paths []string) ([]nodeSummary, error) {
 
 // selfHost finds the line in which a member says which entry of the config it is.
 var selfHost = regexp.MustCompile(`"msg":"Found self in config".*"hostAndPort":"([^":]+:[0-9]+)"|\] This node is ([^\s":]+:[0-9]+) in the config`)
-
-// peerHost finds the other member in a heartbeat, member state or sync source line. A node
-// never writes its own host:port there. Connection lines are not used, because a shard also
-// connects to itself.
-var peerHost = regexp.MustCompile(`(?:"msg":"Member is[^"]*".*"hostAndPort"|"(?:target|syncSource|oldSyncSource|newSyncSource|senderHost)"):"([^":]+:[0-9]+)"` +
-	`|(?i:\bMember |heartbeat[^"]* to |sync source[^"{]*? )([^\s",:]+:[0-9]+)`)
 
 // rotatedLog matches the names given by logRotate ("mongod.log.2026-12-24T10-00-00") and
 // by logrotate ("mongod.log.1", "mongod.log-20261224").
@@ -219,7 +210,7 @@ func mergeFiles(files []nodeSummary) []nodeSummary {
 func groupFiles(files []nodeSummary) [][]nodeSummary {
 	files = slices.Clone(files)
 	for i := range files {
-		files[i].self = files[i].findSelf(files)
+		files[i].self = files[i].findSelf()
 	}
 
 	var groups [][]nodeSummary
@@ -264,31 +255,21 @@ func groupFiles(files []nodeSummary) [][]nodeSummary {
 	return groups
 }
 
-// findSelf returns the host:port of the node in the replica set config: from its own line,
-// or because every other member of the config is named as a peer.
-func (n nodeSummary) findSelf(files []nodeSummary) string {
-	if n.self != "" {
+// findSelf returns the host:port of the node in the replica set config. It comes from the
+// node's own line, or is the only member of the config that fits the host name of the log.
+func (n nodeSummary) findSelf() string {
+	if n.self != "" || !strings.Contains(n.HostPort, ":") {
 		return n.self
 	}
-	members := n.ctx.Members
-	for _, o := range files {
-		if len(members) == 0 && logFamily(o.LogFile) == logFamily(n.LogFile) {
-			members = o.ctx.Members
-		}
-	}
 	self := ""
-	for _, m := range members {
-		host := strings.ToLower(m.Host)
-		if n.peers[host] {
+	for _, m := range n.ctx.Members {
+		if !sameHostPort(m.Host, n.HostPort) {
 			continue
 		}
-		if self != "" && self != host {
+		if self != "" {
 			return ""
 		}
-		self = host
-	}
-	if len(members) < 2 {
-		return ""
+		self = strings.ToLower(m.Host)
 	}
 	return self
 }
@@ -300,10 +281,7 @@ func (n nodeSummary) belongsTo(group []nodeSummary) bool {
 	}
 	if n.self != "" {
 		return slices.ContainsFunc(group, func(o nodeSummary) bool {
-			if o.self != "" {
-				return o.self == n.self
-			}
-			return sameHostPort(o.HostPort, n.self)
+			return strings.EqualFold(o.HostPort, n.self) || o.self != "" && sameHostPort(o.self, n.self)
 		})
 	}
 	if !n.named {
@@ -312,7 +290,7 @@ func (n nodeSummary) belongsTo(group []nodeSummary) bool {
 	related := false
 	for _, o := range group {
 		// Two processes on one host write at the same time.
-		if n.firstSeen.Before(o.lastSeen) && o.firstSeen.Before(n.lastSeen) || n.peers[strings.ToLower(o.HostPort)] {
+		if n.firstSeen.Before(o.lastSeen) && o.firstSeen.Before(n.lastSeen) {
 			return false
 		}
 		host, _, _ := strings.Cut(o.HostPort, ":")
@@ -334,15 +312,23 @@ func nodesOfUnnamedLogs(paths []string) (map[string]nodeSummary, error) {
 	if err != nil {
 		return nil, err
 	}
+	groups := groupFiles(files)
+	named := make([]nodeSummary, len(groups))
+	columns := map[string]int{}
+	for i, group := range groups {
+		if at := slices.IndexFunc(group, func(f nodeSummary) bool { return f.named }); at >= 0 {
+			named[i] = group[at]
+			columns[named[i].Hostname+" "+portOf(named[i].HostPort)]++
+		}
+	}
 	nodes := map[string]nodeSummary{}
-	for _, group := range groupFiles(files) {
-		at := slices.IndexFunc(group, func(f nodeSummary) bool { return f.named })
-		if at < 0 {
-			continue
+	for i, group := range groups {
+		if !named[i].named || columns[named[i].Hostname+" "+portOf(named[i].HostPort)] > 1 {
+			continue // another node, such as one of another replica set, has the same name
 		}
 		for _, f := range group {
 			if f.ctx.ServerHost == "" {
-				nodes[f.LogFile] = group[at]
+				nodes[f.LogFile] = named[i]
 			}
 		}
 	}
@@ -358,6 +344,10 @@ func (n nodeSummary) sameReplicaSet(group []nodeSummary) bool {
 		}
 	}
 	return true
+}
+
+func portOf(hostPort string) string {
+	return hostPort[strings.LastIndex(hostPort, ":")+1:]
 }
 
 // sameHostPort compares two host:port values. One of them can lack the domain.

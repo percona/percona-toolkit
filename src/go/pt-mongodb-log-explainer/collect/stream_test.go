@@ -37,10 +37,17 @@ func TestCheckGrepCmdAllowsOnlyGrep(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// system/link/../grep is planted/grep for the kernel, and system/grep for filepath.Dir.
+	if err := os.Mkdir(filepath.Join(planted, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(planted, "sub"), filepath.Join(system, "link")); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("PATH", system+string(os.PathListSeparator)+".")
 	for cmd, allowed := range map[string]bool{
 		"grep": true, "ggrep": true, filepath.Join(system, "grep"): true,
-		filepath.Join(planted, "grep"): false, "./grep": false, "/bin/sh": false, "": false,
+		filepath.Join(planted, "grep"): false, "./grep": false, system + "/link/../grep": false, "/bin/sh": false, "": false,
 		filepath.Join(system, "..", filepath.Base(planted), "grep"): false, system + "/../" + filepath.Base(planted) + "/grep": false,
 	} {
 		if err := CheckGrepCmd(cmd); (err == nil) != allowed {

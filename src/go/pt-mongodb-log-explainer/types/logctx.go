@@ -33,6 +33,7 @@ type LogCtx struct {
 	OwnHashes        []string
 	OwnNames         []string
 	Port             string
+	Mongos           bool // the log is from a mongos
 	state            string
 	Version          string
 	OperatorMetadata *OperatorMetadata
