@@ -1,0 +1,114 @@
+identifier                 mongo-0                                      mongo-1                                      mongo-2                                      
+current path               tests/logs/json-replicaset/6.0/mongo-0.log   tests/logs/json-replicaset/6.0/mongo-1.log   tests/logs/json-replicaset/6.0/mongo-2.log   
+last known ip                                                                                                                                                     
+last known name            mongo-0                                      mongo-1                                      mongo-2                                      
+mongodb version            6.0.28                                       6.0.28                                       6.0.28                                       
+                                                                                                                                                                  
+2026-12-24T02:35:36.330Z   mongod starting                              |                                            |                                            
+2026-12-24T02:35:36.685Z   |                                            mongod starting                              |                                            
+2026-12-24T02:35:37.093Z   |                                            |                                            mongod starting                              
+2026-12-24T02:35:39.558Z   replica set reconfig                         |                                            |                                            
+2026-12-24T02:35:39.558Z   STARTUP2                                     |                                            |                                            
+2026-12-24T02:35:39.559Z   peer state STARTUP                           |                                            |                                            
+2026-12-24T02:35:39.559Z   RECOVERING                                   |                                            |                                            
+2026-12-24T02:35:39.559Z   peer state STARTUP                           |                                            |                                            
+2026-12-24T02:35:39.576Z   replSet initiate                             |                                            |                                            
+2026-12-24T02:35:39.576Z   SECONDARY                                    |                                            |                                            
+2026-12-24T02:35:39.976Z   |                                            replica set reconfig                         replica set reconfig                         
+2026-12-24T02:35:39.976Z   |                                            STARTUP2                                     STARTUP2                                     
+2026-12-24T02:35:39.977Z   |                                            initial sync                                 initial sync                                 
+2026-12-24T02:35:39.977Z   |                                            |                                            peer state SECONDARY                         
+2026-12-24T02:35:39.978Z   |                                            peer state SECONDARY                         peer state STARTUP2                          
+2026-12-24T02:35:39.978Z   |                                            peer state STARTUP2                          |                                            
+2026-12-24T02:35:39.990Z   |                                            (repeated x1)initial sync                    (repeated x1)initial sync                    
+2026-12-24T02:35:40.059Z   peer state STARTUP2                          |                                            |                                            
+2026-12-24T02:35:40.059Z   peer state STARTUP2                          |                                            |                                            
+2026-12-24T02:35:41.006Z   |                                            initial sync                                 |                                            
+2026-12-24T02:35:41.016Z   |                                            |                                            initial sync                                 
+2026-12-24T02:35:41.112Z   |                                            initial sync                                 initial sync                                 
+2026-12-24T02:35:41.112Z   |                                            initial sync                                 initial sync                                 
+2026-12-24T02:35:41.112Z   |                                            initial sync                                 initial sync                                 
+2026-12-24T02:35:41.140Z   |                                            initial sync                                 initial sync                                 
+2026-12-24T02:35:41.140Z   |                                            RECOVERING                                   RECOVERING                                   
+2026-12-24T02:35:41.141Z   |                                            SECONDARY                                    SECONDARY                                    
+2026-12-24T02:35:41.141Z   |                                            peer state SECONDARY                         peer state RECOVERING                        
+2026-12-24T02:35:41.641Z   |                                            |                                            peer state SECONDARY                         
+2026-12-24T02:35:51.067Z   (repeated x3)election activity               |                                            |                                            
+2026-12-24T02:35:51.074Z   election activity                            |                                            |                                            
+2026-12-24T02:35:51.074Z   PRIMARY                                      |                                            |                                            
+2026-12-24T02:35:51.075Z   |                                            peer state PRIMARY                           |                                            
+2026-12-24T02:35:51.077Z   replica set reconfig                         |                                            |                                            
+2026-12-24T02:35:51.085Z   replica set reconfig                         |                                            |                                            
+2026-12-24T02:35:51.085Z   PRIMARY                                      |                                            |                                            
+2026-12-24T02:35:51.097Z   |                                            replica set reconfig                         |                                            
+2026-12-24T02:35:51.098Z   |                                            |                                            replica set reconfig                         
+2026-12-24T02:35:51.163Z   PRIMARY                                      |                                            |                                            
+2026-12-24T02:35:51.203Z   PRIMARY                                      |                                            |                                            
+2026-12-24T02:37:03.554Z   SECONDARY                                    |                                            |                                            
+2026-12-24T02:37:03.555Z   election activity                            (repeated x3)election activity               |                                            
+2026-12-24T02:37:03.557Z   |                                            election activity                            |                                            
+2026-12-24T02:37:03.557Z   |                                            PRIMARY                                      |                                            
+2026-12-24T02:37:03.558Z   |                                            replica set reconfig                         |                                            
+2026-12-24T02:37:03.570Z   |                                            replica set reconfig                         |                                            
+2026-12-24T02:37:03.570Z   |                                            PRIMARY                                      |                                            
+2026-12-24T02:37:03.570Z   |                                            PRIMARY                                      |                                            
+2026-12-24T02:37:03.571Z   |                                            PRIMARY                                      |                                            
+2026-12-24T02:37:03.571Z   replica set reconfig                         |                                            replica set reconfig                         
+2026-12-24T02:37:19.675Z   shutdown                                     |                                            |                                            
+2026-12-24T02:37:19.688Z   |                                            |                                            peer state DOWN                              
+2026-12-24T02:37:19.923Z   mongod starting                              |                                            |                                            
+2026-12-24T02:37:20.326Z   replica set reconfig                         |                                            |                                            
+2026-12-24T02:37:20.326Z   STARTUP2                                     |                                            |                                            
+2026-12-24T02:37:20.327Z   RECOVERING                                   |                                            |                                            
+2026-12-24T02:37:20.328Z   SECONDARY                                    |                                            |                                            
+2026-12-24T02:37:26.603Z   |                                            |                                            peer state DOWN                              
+2026-12-24T02:37:26.832Z   peer state DOWN                              |                                            |                                            
+2026-12-24T02:37:35.774Z   (repeated x3)election activity               |                                            |                                            
+2026-12-24T02:37:35.788Z   election activity                            |                                            |                                            
+2026-12-24T02:37:35.788Z   PRIMARY                                      |                                            |                                            
+2026-12-24T02:37:35.792Z   replica set reconfig                         |                                            |                                            
+2026-12-24T02:37:35.793Z   replica set reconfig                         |                                            |                                            
+2026-12-24T02:37:35.793Z   PRIMARY                                      |                                            |                                            
+2026-12-24T02:37:35.793Z   PRIMARY                                      |                                            |                                            
+2026-12-24T02:37:35.794Z   PRIMARY                                      |                                            |                                            
+2026-12-24T02:37:35.794Z   |                                            |                                            replica set reconfig                         
+2026-12-24T02:37:37.476Z   |                                            mongod starting                              |                                            
+2026-12-24T02:37:37.835Z   |                                            replica set reconfig                         |                                            
+2026-12-24T02:37:37.835Z   |                                            STARTUP2                                     |                                            
+2026-12-24T02:37:37.835Z   |                                            RECOVERING                                   |                                            
+2026-12-24T02:37:37.836Z   |                                            SECONDARY                                    |                                            
+2026-12-24T02:37:37.837Z   |                                            replica set reconfig                         |                                            
+2026-12-24T02:37:47.419Z   replica set reconfig                         |                                            |                                            
+2026-12-24T02:37:47.420Z   replica set reconfig                         |                                            |                                            
+2026-12-24T02:37:47.426Z   replica set reconfig                         |                                            |                                            
+2026-12-24T02:37:47.427Z   |                                            replica set reconfig                         replica set reconfig                         
+2026-12-24T02:38:10.281Z   SECONDARY                                    |                                            |                                            
+2026-12-24T02:38:10.281Z   step down                                    |                                            |                                            
+2026-12-24T02:38:10.282Z   election activity                            (repeated x3)election activity               |                                            
+2026-12-24T02:38:10.283Z   |                                            election activity                            |                                            
+2026-12-24T02:38:10.283Z   |                                            PRIMARY                                      |                                            
+2026-12-24T02:38:10.284Z   |                                            replica set reconfig                         |                                            
+2026-12-24T02:38:10.285Z   |                                            replica set reconfig                         |                                            
+2026-12-24T02:38:10.285Z   |                                            PRIMARY                                      |                                            
+2026-12-24T02:38:10.285Z   |                                            PRIMARY                                      |                                            
+2026-12-24T02:38:10.285Z   |                                            PRIMARY                                      |                                            
+2026-12-24T02:38:10.286Z   replica set reconfig                         |                                            replica set reconfig                         
+2026-12-24T02:38:26.297Z   shutdown                                     |                                            |                                            
+2026-12-24T02:38:26.430Z   |                                            SECONDARY                                    |                                            
+2026-12-24T02:38:26.430Z   |                                            step down                                    |                                            
+2026-12-24T02:38:26.430Z   |                                            election activity                            |                                            
+2026-12-24T02:38:26.431Z   |                                            |                                            (repeated x3)election activity               
+2026-12-24T02:38:26.433Z   |                                            |                                            election activity                            
+2026-12-24T02:38:28.289Z   |                                            peer state DOWN                              |                                            
+2026-12-24T02:38:28.290Z   |                                            |                                            peer state DOWN                              
+2026-12-24T02:38:37.609Z   |                                            |                                            (repeated x1)election activity               
+2026-12-24T02:38:37.610Z   |                                            |                                            election activity                            
+2026-12-24T02:38:42.451Z   |                                            shutdown                                     |                                            
+2026-12-24T02:38:42.807Z   |                                            |                                            peer state DOWN                              
+2026-12-24T02:38:58.323Z   |                                            |                                            shutdown                                     
+                                                                                                                                                                  
+identifier                 mongo-0                                      mongo-1                                      mongo-2                                      
+current path               tests/logs/json-replicaset/6.0/mongo-0.log   tests/logs/json-replicaset/6.0/mongo-1.log   tests/logs/json-replicaset/6.0/mongo-2.log   
+last known ip                                                                                                                                                     
+last known name            mongo-0                                      mongo-1                                      mongo-2                                      
+mongodb version            6.0.28                                       6.0.28                                       6.0.28                                       

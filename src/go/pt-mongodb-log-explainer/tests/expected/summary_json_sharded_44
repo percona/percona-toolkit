@@ -1,0 +1,29 @@
+  4.4/mongos
+    IP:          -
+    Host:Port:   -
+    Version:     4.4.30
+    State:       UNKNOWN (process stopped)
+
+Replica Set: cfgrs
+──────────────────────────────────────────────────
+  mongo-cfg
+    IP:          -
+    Host:Port:   mongo-cfg:27019
+    Version:     4.4.30
+    State:       PRIMARY (process stopped)
+
+Replica Set: sh0rs
+──────────────────────────────────────────────────
+  mongo-sh0
+    IP:          -
+    Host:Port:   mongo-sh0:27018
+    Version:     4.4.30
+    State:       PRIMARY (process stopped)
+
+Replica Set: sh1rs
+──────────────────────────────────────────────────
+  mongo-sh1
+    IP:          -
+    Host:Port:   mongo-sh1:27018
+    Version:     4.4.30
+    State:       PRIMARY (process stopped)

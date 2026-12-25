@@ -1,0 +1,3 @@
+[2024-06-01 08:00:00] [mongo-rs0-0] [mongo-rs0-0:27017] [PROCESS_START] [SUCCESS] [process=mongod 2024-06-01T12:00:00.100+0000 I  CONTROL  [initandlisten] MongoDB starting : pid=1001 port=27017 dbpath=/data/db 64-bit host=mongo-rs0-0]
+[2024-06-01 08:00:00] [mongo-rs0-1] [mongo-rs0-1:27017] [PROCESS_START] [SUCCESS] [process=mongod 2024-06-01T12:00:00.120+0000 I  CONTROL  [initandlisten] MongoDB starting : pid=1002 port=27017 dbpath=/data/db 64-bit host=mongo-rs0-1]
+[2024-06-01 08:00:00] [mongo-rs0-2] [mongo-rs0-2:27017] [PROCESS_START] [SUCCESS] [process=mongod 2024-06-01T12:00:00.130+0000 I  CONTROL  [initandlisten] MongoDB starting : pid=1003 port=27017 dbpath=/data/db 64-bit host=mongo-rs0-2]

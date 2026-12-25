@@ -1,0 +1,1 @@
+../src/go/pt-mongodb-log-explainer/README.rst
