@@ -4,7 +4,8 @@
 :program:`pt-mongodb-log-explainer`
 ===================================
 
-Filter, aggregate, and summarize **MongoDB** (``mongod`` / ``mongos``) logs—especially **replica set** and **sharded cluster** deployments.
+Filter, aggregate and summarize logs from MongoDB replica sets and sharded clusters
+(``mongod`` and ``mongos``).
 
 The tool accepts multiple log files in **text** (legacy) or **JSON** (structured logging, MongoDB 4.4+), classifies lines into events, optionally **correlates** related sequences across nodes, **tags anomalies**, and prints a **chronological timeline** (``timeline``) or a **columnar multi-node view** (``list``).
 

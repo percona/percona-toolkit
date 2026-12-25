@@ -2,16 +2,10 @@
 	"DB": {
 		"HashToIP": {},
 		"HashToNodeNames": {
-			"0": [
-				{
-					"Value": "mongo-0",
-					"Timestamp": "2026-12-24T02:35:39.824Z"
-				}
-			],
 			"rs0/0": [
 				{
 					"Value": "mongo-0",
-					"Timestamp": "2026-12-24T02:38:07.836Z"
+					"Timestamp": "2026-12-24T02:35:39.824Z"
 				}
 			],
 			"rs0/1": [

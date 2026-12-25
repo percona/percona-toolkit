@@ -209,3 +209,46 @@ func TestTakeoverLinksTheRightPrimary(t *testing.T) {
 		t.Error("step down is linked to a later primary")
 	}
 }
+
+func TestReplicaSetNameMustStartAWord(t *testing.T) {
+	evts := sequence(
+		&types.StructuredEvent{Node: "a", SourceFile: "a.log", EventType: "HEARTBEAT_FAIL", Details: "errors=3"},
+		&types.StructuredEvent{Node: "b", SourceFile: "b.log", EventType: "ELECTION", Details: "members=3"},
+	)
+	Correlate(evts)
+	if evts[0].SequenceID != "" || evts[1].SequenceID != "" {
+		t.Errorf("unrelated events were linked: %q %q", evts[0].SequenceID, evts[1].SequenceID)
+	}
+}
+
+func TestMigrationWaitEndsAtTheNextStart(t *testing.T) {
+	mig := func(node, phase string) *types.StructuredEvent {
+		return &types.StructuredEvent{Node: node, EventType: "CHUNK_MIGRATION", Details: "phase=" + phase + " namespace=db.a"}
+	}
+	// The end of the first migration is missing. The other shard does not matter.
+	evts := sequence(mig("a", "start"), mig("a", "start"), mig("b", "start"), mig("a", "complete"), mig("b", "complete"))
+	Correlate(evts)
+	if evts[0].SequenceID != "" {
+		t.Error("the first start was linked to the end of another migration")
+	}
+	if evts[1].SequenceID == "" || evts[1].SequenceID != evts[3].SequenceID {
+		t.Errorf("start %q and end %q are not linked", evts[1].SequenceID, evts[3].SequenceID)
+	}
+	if evts[2].SequenceID == "" || evts[2].SequenceID != evts[4].SequenceID {
+		t.Errorf("other shard: start %q and end %q are not linked", evts[2].SequenceID, evts[4].SequenceID)
+	}
+}
+
+func TestPrimaryBelongsToTheSecondStepDown(t *testing.T) {
+	ev := func(node, eventType string) *types.StructuredEvent {
+		return &types.StructuredEvent{Node: node, RSName: "rs0", EventType: eventType}
+	}
+	evts := sequence(ev("a", "STEPDOWN"), ev("b", "ELECTION_FAIL"), ev("a", "STEPDOWN"), ev("b", "ELECTION_SUCCESS"), ev("b", "PRIMARY_TRANSITION"))
+	Correlate(evts)
+	if evts[0].SequenceID != evts[1].SequenceID || evts[0].SequenceID == evts[2].SequenceID {
+		t.Errorf("step downs share a chain: %q %q %q", evts[0].SequenceID, evts[1].SequenceID, evts[2].SequenceID)
+	}
+	if evts[2].SequenceID != evts[3].SequenceID || evts[2].SequenceID != evts[4].SequenceID {
+		t.Errorf("second chain is split: %q %q %q", evts[2].SequenceID, evts[3].SequenceID, evts[4].SequenceID)
+	}
+}

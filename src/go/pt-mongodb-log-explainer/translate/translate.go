@@ -268,7 +268,7 @@ func SimplestInfoFromHash(hash string, date time.Time) string {
 
 // AddPeerIP records that an IP was seen connecting to a cluster node.
 // Unlike AddOwnIP (called on LogCtx), this does not associate the IP with the
-// parsing node — it just ensures the IP exists in the DB so whois can find it.
+// parsing node. It only ensures that the IP exists in the DB so whois can find it.
 func AddPeerIP(ip string, ts time.Time) {
 	db.rwlock.Lock()
 	defer db.rwlock.Unlock()

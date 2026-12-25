@@ -123,7 +123,7 @@ func whoisFound(search, searchType string) bool {
 	case "hostport":
 		return translate.IsHostPortKnown(search)
 	default:
-		return translate.IsNodeNameKnown(search) || translate.IsNodeUUIDKnown(search)
+		return translate.IsNodeNameKnown(search)
 	}
 }
 
@@ -181,8 +181,6 @@ func resolveAmbiguous(search string) string {
 	return ""
 }
 
-// scanWithParser runs the structured parser over every log file to populate the
-// translate DB with MongoDB-specific identity (hostname, host:port, replica set).
 // fillTranslateDB reads the files with the structured parser, which knows host:port,
 // replica set and member identities that the regex pipeline does not extract.
 func fillTranslateDB(paths []string) error {

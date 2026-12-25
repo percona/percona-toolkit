@@ -33,6 +33,7 @@ var reTextPrefix = regexp.MustCompile(`^\S+\s+[DFEWI][0-9]?\s+(\S+)\s+\[[^\]]*\]
 var reTextPeerState = regexp.MustCompile(`(?i)Member (\S+) is now in state (?:RS_)?([A-Z0-9]+)`)
 var reTextOwnState = regexp.MustCompile(`(?i)transition to ([A-Z0-9]+) from ([A-Z0-9]+)`)
 var reJSONPeerDown = regexp.MustCompile(`(?i)member is now in state (?:RS_)?([A-Z0-9]+)`)
+var reFailedAttempts = regexp.MustCompile(`failedinitialsyncattempts"?\s*[:=]\s*[0-9]+`)
 var reRequestNS = regexp.MustCompile(`(?:^|\s)ns: ([^\s,]+)`)
 
 func textHasElectionNoise(low string) bool {
@@ -610,7 +611,7 @@ func internalIndexText(low string) bool {
 }
 
 func finalizeEvent(path, raw string, ctx *ScanContext, ts time.Time, et string, cat types.EventCategory, st types.EventStatus, details string) *types.StructuredEvent {
-	if ctx.RSName != "" && !strings.Contains(details, "rs=") {
+	if ctx.RSName != "" && types.DetailField(details, "rs=") == "" {
 		details = fmt.Sprintf("rs=%s %s", ctx.RSName, details)
 	}
 	if ctx.Version != "" && strings.HasPrefix(et, "PROCESS_START") {
@@ -797,6 +798,8 @@ func initialSyncStatus(low string) types.EventStatus {
 			strings.Contains(low, "oplog fetcher is shutting down")) {
 		return types.StatusInfo
 	}
+	// The counter is part of the statistics, also when the sync succeeded.
+	low = reFailedAttempts.ReplaceAllString(low, "")
 	if strings.Contains(low, "fail") || strings.Contains(low, "error") {
 		return types.StatusFailure
 	}
@@ -859,10 +862,31 @@ func internalIndexNS(attr map[string]interface{}) bool {
 // attrText prints whole numbers in full. JSON numbers are floats in Go, which would
 // show 1500000 as 1.5e+06.
 func attrText(v interface{}) string {
-	if n, ok := v.(float64); ok {
-		return strconv.FormatFloat(n, 'f', -1, 64)
+	switch x := v.(type) {
+	case float64:
+		return strconv.FormatFloat(x, 'f', -1, 64)
+	case map[string]interface{}:
+		if text := errorText(x); text != "" {
+			return text
+		}
+		if out, err := json.Marshal(x); err == nil {
+			return stripControls(string(out))
+		}
 	}
 	return fmt.Sprintf("%v", v)
+}
+
+// errorText formats a MongoDB error object as "HostUnreachable (6): message".
+func errorText(m map[string]interface{}) string {
+	errmsg, _ := m["errmsg"].(string)
+	name, _ := m["codeName"].(string)
+	if code, ok := m["code"].(float64); ok {
+		name = strings.TrimSpace(fmt.Sprintf("%s (%.0f)", name, code))
+	}
+	if name == "" || errmsg == "" {
+		return name + errmsg
+	}
+	return name + ": " + errmsg
 }
 
 func slowQuerySummary(attr map[string]interface{}, msg string) string {

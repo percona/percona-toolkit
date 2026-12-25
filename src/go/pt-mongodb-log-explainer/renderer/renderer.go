@@ -54,6 +54,7 @@ func WriteHuman(w io.Writer, evts []*types.StructuredEvent, highlight bool) erro
 func WriteJSON(w io.Writer, evts []*types.StructuredEvent) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
+	enc.SetEscapeHTML(false) // keep "->" readable
 	return enc.Encode(evts)
 }
 

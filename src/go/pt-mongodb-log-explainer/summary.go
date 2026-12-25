@@ -8,6 +8,8 @@ package main
 
 import (
 	"fmt"
+	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -43,6 +45,7 @@ type nodeSummary struct {
 	State    string
 	LogFile  string
 	Stopped  bool // the log ends with a process stop
+	named    bool // the log gives the host name
 	lastSeen time.Time
 }
 
@@ -74,8 +77,7 @@ func (s *summary) Run() error {
 }
 
 func (s *summary) collectNodes() ([]nodeSummary, error) {
-	seen := map[string]*nodeSummary{} // keyed by hostname+hostport
-	var order []string                // preserves first-seen order
+	var files []nodeSummary
 
 	labels := parser.FallbackLabels(s.Paths)
 	for _, path := range s.Paths {
@@ -127,11 +129,7 @@ func (s *summary) collectNodes() ([]nodeSummary, error) {
 		}
 
 		hp := ctx.HostPort()
-		key := hostname
-		if hp != "" {
-			key = hp
-		}
-		current := nodeSummary{
+		files = append(files, nodeSummary{
 			Hostname: hostname,
 			IP:       ctx.ServerIP,
 			HostPort: hp,
@@ -141,21 +139,69 @@ func (s *summary) collectNodes() ([]nodeSummary, error) {
 			LogFile:  path,
 			Stopped:  stopped,
 			lastSeen: lastTS,
+			named:    ctx.ServerHost != "",
+		})
+	}
+	return mergeFiles(files), nil
+}
+
+// rotatedLog matches the names given by logRotate ("mongod.log.2026-12-24T10-00-00") and
+// by logrotate ("mongod.log.1", "mongod.log-20261224").
+var rotatedLog = regexp.MustCompile(`^(.+\.log)[.-][0-9][0-9T:.-]*$`)
+
+func logFamily(path string) string {
+	path = filepath.Clean(path)
+	if m := rotatedLog.FindStringSubmatch(filepath.Base(path)); m != nil {
+		return filepath.Join(filepath.Dir(path), m[1])
+	}
+	return path
+}
+
+// mergeFiles joins the log files of one node. A rotated log often has no startup line, so
+// a file without host:port joins the only node with the same host name, or the only node
+// whose log it is a rotated part of. When two nodes fit, the file stays separate.
+func mergeFiles(files []nodeSummary) []nodeSummary {
+	complete := func(n nodeSummary) bool { return strings.Contains(n.HostPort, ":") }
+	keys := make([]string, len(files))
+	for i, f := range files {
+		switch {
+		case f.HostPort != "":
+			keys[i] = f.HostPort
+		case !f.named:
+			keys[i] = logFamily(f.LogFile)
+		default:
+			keys[i] = f.Hostname
 		}
-		if existing, ok := seen[key]; ok {
-			existing.merge(current)
+		if complete(f) {
 			continue
 		}
-
-		seen[key] = &current
-		order = append(order, key)
+		owners := map[string]bool{}
+		for _, o := range files {
+			if !complete(o) || (o.RSName != "" && f.RSName != "" && o.RSName != f.RSName) {
+				continue
+			}
+			if (f.named && o.Hostname == f.Hostname) || (!f.named && logFamily(o.LogFile) == logFamily(f.LogFile)) {
+				owners[o.HostPort] = true
+			}
+		}
+		if len(owners) == 1 {
+			for owner := range owners {
+				keys[i] = owner
+			}
+		}
 	}
 
-	nodes := make([]nodeSummary, 0, len(order))
-	for _, key := range order {
-		nodes = append(nodes, *seen[key])
+	seen := map[string]int{}
+	var nodes []nodeSummary
+	for i, f := range files {
+		if at, ok := seen[keys[i]]; ok {
+			nodes[at].merge(f)
+			continue
+		}
+		seen[keys[i]] = len(nodes)
+		nodes = append(nodes, f)
 	}
-	return nodes, nil
+	return nodes
 }
 
 // merge adds another log file of the same node. The newer file wins, and the older
@@ -165,11 +211,17 @@ func (n *nodeSummary) merge(o nodeSummary) {
 	if !o.lastSeen.Before(n.lastSeen) {
 		newer, older = o, *n
 	}
+	if !newer.named && older.named {
+		newer.Hostname, newer.named = older.Hostname, true
+	}
+	if !strings.Contains(newer.HostPort, ":") && older.HostPort != "" {
+		newer.HostPort = older.HostPort
+	}
 	for _, field := range []struct {
 		dst *string
 		src string
 	}{
-		{&newer.IP, older.IP}, {&newer.HostPort, older.HostPort}, {&newer.RSName, older.RSName},
+		{&newer.IP, older.IP}, {&newer.RSName, older.RSName},
 		{&newer.Version, older.Version}, {&newer.State, older.State},
 	} {
 		if *field.dst == "" {

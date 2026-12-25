@@ -506,3 +506,95 @@ func TestPipedLogLeavesNoFileAndNoTemporaryName(t *testing.T) {
 		}
 	}
 }
+
+func TestPreFilterCoversEveryTextEvent(t *testing.T) {
+	var lines []string
+	for i, text := range []string{
+		"I  REPL     [r] rolling back to common point",
+		"I  NETWORK  [r] DNS lookup failed for b",
+		"I  COMMAND  [conn1] command shop.items command: find { find: \"items\" } 12345ms",
+		"I  COMMAND  [conn1] command shop.items ok:0 errName:WriteConcernFailed",
+		"I  REPL     [r] can't see a majority of the set, relinquishing primary",
+		"I  REPL     [r] Stepped down",
+		"I  REPL     [r] Changed sync source from empty to b:27017",
+	} {
+		lines = append(lines, "2024-06-01T12:00:0"+itoa(i)+".000+0000 "+text)
+	}
+	path := writeLog(t, "n.log", lines...)
+	fast := runTool(t, []string{"--no-color", "timeline", path}, "")
+	full := runTool(t, []string{"--no-color", "timeline", "--full-scan", path}, "")
+	if !bytes.Equal(fast, full) || bytes.Count(full, []byte("\n")) != len(lines) {
+		t.Errorf("default scan:\n%s\nfull scan:\n%s", fast, full)
+	}
+}
+
+func TestSummaryJoinsRotatedLogs(t *testing.T) {
+	primary := stateLine("2024-06-01T12:00:05.000Z", "PRIMARY")
+	newer := stateLine("2024-06-01T13:00:00.000Z", "SECONDARY")
+	summary := func(files map[string][]string) string {
+		dir := t.TempDir()
+		args := []string{"--no-color", "summary"}
+		for name, lines := range files {
+			path := filepath.Join(dir, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			args = append(args, path)
+		}
+		return string(runTool(t, args, ""))
+	}
+	old := []string{startLine("n1", "27017"), primary}
+	for _, rotated := range []string{"mongod.log.1", "mongod.log-20240601", "mongod.log.2024-06-01T13-00-00"} {
+		// Either file can be the newer one: mongod renames the old log.
+		for _, files := range []map[string][]string{
+			{"mongod.log": old, rotated: {newer}},
+			{rotated: old, "mongod.log": {newer}},
+		} {
+			out := summary(files)
+			if strings.Count(out, "State:") != 1 || !strings.Contains(out, "SECONDARY") || !strings.Contains(out, "  n1\n") || !strings.Contains(out, "n1:27017") {
+				t.Errorf("%s is not joined:\n%s", rotated, out)
+			}
+		}
+	}
+
+	hostOnly := jsonLog("2024-06-01T12:59:00.000Z", "Process Details", `{"host":"n1"}`)
+	hostOnly = strings.Replace(hostOnly, `"c":"REPL"`, `"c":"CONTROL"`, 1)
+	if out := summary(map[string][]string{"a.log": old, "b.log": {hostOnly, newer}}); strings.Count(out, "State:") != 1 || !strings.Contains(out, "n1:27017") {
+		t.Errorf("same host name is not joined:\n%s", out)
+	}
+
+	for name, files := range map[string]map[string][]string{
+		"other folder":      {"a/mongod.log": old, "b/mongod.log.1": {newer}},
+		"numbered nodes":    {"mongo-0.log": old, "mongo-1.log": {newer}},
+		"two ports on host": {"a.log": old, "b.log": {startLine("n1", "27018"), primary}, "c.log": {hostOnly, newer}},
+	} {
+		if out := summary(files); strings.Count(out, "State:") != len(files) {
+			t.Errorf("%s: different nodes were joined:\n%s", name, out)
+		}
+	}
+}
+
+func configLine(set, host string) string {
+	return jsonLog("2024-06-01T12:00:01.000Z", "New replica set config in use", `{"config":{"_id":"`+set+`","version":1,"members":[{"_id":0,"host":"`+host+`:27017"}]}}`)
+}
+
+func TestMemberIDsBelongToAReplicaSet(t *testing.T) {
+	a := writeLog(t, "a.log", startLine("node-a", "27017"), configLine("rsa", "node-a"))
+	b := writeLog(t, "b.log", startLine("node-b", "27017"), configLine("rsb", "node-b"))
+	out := string(runTool(t, []string{"ctx", a, b}, ""))
+	if strings.Contains(out, `"0":`) || !strings.Contains(out, `"rsa/0"`) || !strings.Contains(out, `"rsb/0"`) {
+		t.Errorf("member ids are not stored per replica set:\n%s", out)
+	}
+	out = string(runTool(t, []string{"--no-color", "whois", "0", a, b}, ""))
+	if !strings.Contains(out, "node-a") || !strings.Contains(out, "node-b") {
+		t.Errorf("whois 0:\n%s", out)
+	}
+	for _, search := range []string{"0", "rsa/0"} {
+		if err := exec.Command(toolExecutable, "--no-version-check", "whois", "--type", "nodename", search, a, b).Run(); err == nil {
+			t.Errorf("whois --type nodename %s returned success", search)
+		}
+	}
+}

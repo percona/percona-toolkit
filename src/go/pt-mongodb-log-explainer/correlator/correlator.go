@@ -109,12 +109,12 @@ func correlateHeartbeatElection(evts []*types.StructuredEvent) {
 			}
 			if strings.HasPrefix(evts[j].EventType, "ELECTION") {
 				link("hb-elect", evts[i], evts[j])
-				evts[j].Details = addSeqTag(evts[j].Details, "sequence=heartbeat_loss→election")
+				evts[j].Details = addSeqTag(evts[j].Details, "sequence=heartbeat_loss->election")
 				break
 			}
 			if evts[j].EventType == "PRIMARY_TRANSITION" {
 				link("hb-primary", evts[i], evts[j])
-				evts[j].Details = addSeqTag(evts[j].Details, "sequence=heartbeat_loss→primary_change")
+				evts[j].Details = addSeqTag(evts[j].Details, "sequence=heartbeat_loss->primary_change")
 				break
 			}
 		}
@@ -139,7 +139,7 @@ func correlateStepdownChain(evts []*types.StructuredEvent) {
 				candidates[nodeKey(evts[j])] = true
 			}
 		}
-		tagged := false
+		tagged, lost := false, false
 		for j := i + 1; j < len(evts); j++ {
 			if evts[j].Time.Sub(t0) > 30*time.Second {
 				break
@@ -147,11 +147,15 @@ func correlateStepdownChain(evts []*types.StructuredEvent) {
 			if !sameReplicaSet(evts[i], evts[j]) {
 				continue
 			}
+			if lost && evts[j].EventType == "STEPDOWN" {
+				break // nobody won after the first step down, the next primary belongs to this one
+			}
 			if strings.HasPrefix(evts[j].EventType, "ELECTION") {
+				lost = evts[j].EventType == "ELECTION_FAIL"
 				if !tagged {
 					tagged = true
 					link("stepdown", evts[i], evts[j])
-					evts[j].Details = addSeqTag(evts[j].Details, "sequence=stepdown→election")
+					evts[j].Details = addSeqTag(evts[j].Details, "sequence=stepdown->election")
 				}
 				candidates[nodeKey(evts[j])] = true
 			}
@@ -160,7 +164,7 @@ func correlateStepdownChain(evts []*types.StructuredEvent) {
 					break // a later primary belongs to another step down
 				}
 				link("stepdown", evts[i], evts[j])
-				evts[j].Details = addSeqTag(evts[j].Details, "sequence=stepdown→election→primary")
+				evts[j].Details = addSeqTag(evts[j].Details, "sequence=stepdown->election->primary")
 				break
 			}
 		}
@@ -190,7 +194,8 @@ func correlateSyncLifecycle(evts []*types.StructuredEvent) {
 	}
 }
 
-// correlateMigrationLifecycle: CHUNK_MIGRATION start -> complete/fail
+// correlateMigrationLifecycle: CHUNK_MIGRATION start -> complete/fail. A shard takes part
+// in one migration at a time, so a new start on the node ends the wait for the previous one.
 func correlateMigrationLifecycle(evts []*types.StructuredEvent) {
 	for i := range evts {
 		if evts[i].EventType != "CHUNK_MIGRATION" || !strings.Contains(evts[i].Details, "phase=start") {
@@ -201,9 +206,13 @@ func correlateMigrationLifecycle(evts []*types.StructuredEvent) {
 			if evts[j].Time.Sub(t0) > 30*time.Minute {
 				break
 			}
-			if evts[j].EventType == "CHUNK_MIGRATION" &&
-				sameNode(evts[i], evts[j]) &&
-				evts[j].SequenceID == "" &&
+			if evts[j].EventType != "CHUNK_MIGRATION" || !sameNode(evts[i], evts[j]) {
+				continue
+			}
+			if strings.Contains(evts[j].Details, "phase=start") {
+				break
+			}
+			if evts[j].SequenceID == "" &&
 				(strings.Contains(evts[j].Details, "phase=complete") || strings.Contains(evts[j].Details, "phase=abort")) &&
 				sameMigration(evts[i].Details, evts[j].Details) {
 				sid := nextSeqID("migrate")
@@ -249,7 +258,7 @@ func correlateRollbackCascade(evts []*types.StructuredEvent) {
 			if sameNode(evts[i], evts[j]) &&
 				(evts[j].EventType == "INITIAL_SYNC" || evts[j].EventType == "REPL_OPLOG") {
 				link("rollback", evts[i], evts[j])
-				evts[j].Details = addSeqTag(evts[j].Details, "sequence=rollback→recovery")
+				evts[j].Details = addSeqTag(evts[j].Details, "sequence=rollback->recovery")
 				break
 			}
 		}
@@ -456,31 +465,19 @@ func replicaSetOf(e *types.StructuredEvent) string {
 	if e.RSName != "" {
 		return e.RSName
 	}
-	return detailField(e.Details, "rs=")
+	return types.DetailField(e.Details, "rs=")
 }
 
 func sameMigration(a, b string) bool {
-	ida, idb := detailField(a, "migrationId="), detailField(b, "migrationId=")
+	ida, idb := types.DetailField(a, "migrationId="), types.DetailField(b, "migrationId=")
 	if ida != "" && idb != "" {
 		return ida == idb
 	}
-	na, nb := detailField(a, "namespace="), detailField(b, "namespace=")
+	na, nb := types.DetailField(a, "namespace="), types.DetailField(b, "namespace=")
 	if na == "" || nb == "" {
 		return false
 	}
 	return na == nb
-}
-
-func detailField(details, key string) string {
-	i := strings.Index(details, key)
-	if i < 0 {
-		return ""
-	}
-	rest := details[i+len(key):]
-	if end := strings.IndexAny(rest, " \t"); end >= 0 {
-		rest = rest[:end]
-	}
-	return rest
 }
 
 func appendTag(cur, tag string) string {

@@ -165,11 +165,12 @@ var IdentsMap = types.RegexMap{
 	"RegexMemberIDHost": &types.LogRegex{
 		Regex:         regexp.MustCompile(`(?i)("_id"\s*:\s*[0-9]+.*"_?host"|member.*_id.*host)`),
 		InternalRegex: regexp.MustCompile(`(?i)(?:"_id"\s*:\s*|_id:\s*)(?P<mid>[0-9]+).*?(?:"host"\s*:\s*|host:\s*)\"(?P<h>[a-zA-Z0-9._-]+):(?P<p>[0-9]{2,6})\"`),
-		Handler: func(submatches map[string]string, logCtx types.LogCtx, _ string, date time.Time) (types.LogCtx, types.LogDisplayer) {
+		Handler: func(submatches map[string]string, logCtx types.LogCtx, line string, date time.Time) (types.LogCtx, types.LogDisplayer) {
 			h := utils.ShortNodeName(submatches["h"])
 			mid := submatches["mid"]
-			if mid != "" {
-				translate.AddHashToNodeName(mid, h, date)
+			// Every replica set has a member 0, so an _id is stored only with its set.
+			if m := configSetRE.FindStringSubmatch(line); m != nil {
+				translate.AddHashToNodeName(m[1]+"/"+mid, h, date)
 			}
 			return logCtx, types.SimpleDisplayer("member " + mid + " " + h)
 		},
@@ -193,13 +194,13 @@ var IdentsMap = types.RegexMap{
 	},
 }
 
+var configSetRE = regexp.MustCompile(`(?i)(?:"?config"?|in use|set config)\s*:\s*\{\s*"?_id"?\s*:\s*"([^"]+)"`)
 var startupPortRE = regexp.MustCompile(`(?:"port"\s*:\s*|\bport=)([0-9]+)`)
 var bindIPListRE = regexp.MustCompile(`(?i)bindIp"?\s*:\s*"([^"]+)"`)
 var bindIPv4RE = regexp.MustCompile(`[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}`)
 
-// firstPublicBindIP returns the first non-loopback IPv4 on a bindIp line.
-// A value such as "127.0.0.1,172.29.0.50" must not stop at the loopback address.
 // publicBindIPs returns the addresses this server listens on, without loopback.
+// A value such as "127.0.0.1,172.29.0.50" must not stop at the loopback address.
 func publicBindIPs(line string) []string {
 	var out []string
 	if m := bindIPListRE.FindStringSubmatch(line); len(m) > 1 {

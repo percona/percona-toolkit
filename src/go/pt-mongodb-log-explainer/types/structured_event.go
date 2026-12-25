@@ -13,7 +13,10 @@
 
 package types
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // EventCategory groups events for CLI filters (--elections, --replication, ...).
 type EventCategory string
@@ -26,8 +29,6 @@ const (
 	CatFailure     EventCategory = "failure"
 	CatSharding    EventCategory = "sharding"
 	CatPerformance EventCategory = "performance"
-	CatCorrelation EventCategory = "correlation"
-	CatAnomaly     EventCategory = "anomaly"
 )
 
 // EventStatus is a coarse outcome for automation / sorting.
@@ -56,4 +57,15 @@ type StructuredEvent struct {
 	SequenceID string        `json:"sequence_id,omitempty"`
 	Tentative  bool          `json:"-"` // a step down that needs the state change to confirm it
 	RSName     string        `json:"-"` // replica set of the file, used to match events across nodes
+}
+
+// DetailField returns the value of a key such as "rs=" in an event's details. The key
+// must start a word, so "errors=3" is not read as a replica set.
+func DetailField(details, key string) string {
+	for _, field := range strings.Fields(details) {
+		if value, ok := strings.CutPrefix(field, key); ok {
+			return value
+		}
+	}
+	return ""
 }

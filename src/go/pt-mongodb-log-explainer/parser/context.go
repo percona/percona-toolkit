@@ -49,19 +49,20 @@ type ScanContext struct {
 }
 
 var (
-	reHostEq      = regexp.MustCompile(`(?i)\bhost=([a-zA-Z0-9._-]+)`)
-	rePortEq      = regexp.MustCompile(`(?i)\bport=([0-9]{2,6})\b`)
-	reMongoStart  = regexp.MustCompile(`(?i)MongoDB starting.*host=([a-zA-Z0-9._-]+)`)
-	reReplSet     = regexp.MustCompile(`(?i)(?:replSet:\s*"([^"]+)"|setName:\s*"([^"]+)"|--replSet[=\s]+([a-zA-Z0-9_-]{2,64})|replica\s+set\s+([a-zA-Z0-9_-]{2,64}))`)
-	reVersion     = regexp.MustCompile(`(?i)db version v([0-9]+\.[0-9]+\.[0-9]+)`)
-	reMongos      = regexp.MustCompile(`(?i)\bmongos\b`)
-	reConnFrom    = regexp.MustCompile(`(?i)connection accepted from ([0-9.]+):([0-9]+)`)
-	rePIDPortHost = regexp.MustCompile(`(?i)pid=\d+\s+port=([0-9]{2,6})\s+64-bit\s+host=([a-zA-Z0-9._-]+)`)
-	reReplSetName = regexp.MustCompile(`(?i)replSetName:\s*"([^"]+)"`)
-	reRSConfigID  = regexp.MustCompile(`(?i)(?:Replica Set Config:|New replica set config in use:)\s*\{\s*_id:\s*"([^"]+)"`)
-	reTextMember  = regexp.MustCompile(`_id:\s*([0-9]+),\s*host:\s*"([^"]+)"`)
-	reBindIPList  = regexp.MustCompile(`(?i)bindIp"?:\s*"([^"]+)"`)
-	reBindIP      = regexp.MustCompile(`(?i)bindIp[^0-9]*([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})`)
+	reHostEq         = regexp.MustCompile(`(?i)\bhost=([a-zA-Z0-9._-]+)`)
+	rePortEq         = regexp.MustCompile(`(?i)\bport=([0-9]{2,6})\b`)
+	reMongoStart     = regexp.MustCompile(`(?i)MongoDB starting.*host=([a-zA-Z0-9._-]+)`)
+	reReplSet        = regexp.MustCompile(`(?i)(?:replSet:\s*"([^"]+)"|--replSet[=\s]+([a-zA-Z0-9_-]{2,64})|replSetRequestVotes:.*?setName:\s*"([^"]+)"|replica set ([a-zA-Z0-9_-]+) (?:starting up|with [0-9]+ members)|quorum check succeeded for replica set ([a-zA-Z0-9_-]+))`)
+	reVersion        = regexp.MustCompile(`(?i)db version v([0-9]+\.[0-9]+\.[0-9]+)`)
+	reMongos         = regexp.MustCompile(`(?i)\bmongos\b`)
+	reConnFrom       = regexp.MustCompile(`(?i)connection accepted from ([0-9.]+):([0-9]+)`)
+	rePIDPortHost    = regexp.MustCompile(`(?i)pid=\d+\s+port=([0-9]{2,6})\s+64-bit\s+host=([a-zA-Z0-9._-]+)`)
+	reReplSetName    = regexp.MustCompile(`(?i)replSetName:\s*"([^"]+)"`)
+	reRSConfigID     = regexp.MustCompile(`(?i)(?:Replica Set Config:|New replica set config in use:)\s*\{\s*_id:\s*"([^"]+)"`)
+	reTextMember     = regexp.MustCompile(`_id:\s*([0-9]+),\s*host:\s*"([^"]+)"`)
+	reTextMemberLine = regexp.MustCompile(`\bmember _id:\s*([0-9]+)\s+host:\s*"([^"]+)"`)
+	reBindIPList     = regexp.MustCompile(`(?i)bindIp"?:\s*"([^"]+)"`)
+	reBindIP         = regexp.MustCompile(`(?i)bindIp[^0-9]*([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})`)
 )
 
 // noteState remembers this node's own state. Lines about a peer are ignored.
@@ -186,23 +187,10 @@ func (s *ScanContext) UpdateFromText(line string) {
 			s.ServerPort = m[1]
 		}
 	}
-	if m := reReplSet.FindStringSubmatch(line); len(m) > 1 {
-		rs := m[1]
-		if rs == "" {
-			rs = m[2]
-		}
-		if rs == "" && len(m) > 3 {
-			rs = m[3]
-		}
-		if rs == "" && len(m) > 4 {
-			rs = m[4]
-		}
-		rsLower := strings.ToLower(rs)
-		if rs != "" && rsLower != "initiate" && rsLower != "config" &&
-			rsLower != "member" && rsLower != "starting" && rsLower != "state" &&
-			rsLower != "election" && rsLower != "configuration" {
-			s.RSName = rs
-		}
+	// Other lines name replica sets too, but mongos and shards write them about the
+	// sets they monitor.
+	if m := reReplSet.FindStringSubmatch(line); m != nil {
+		s.RSName = strings.Join(m[1:], "") // only one of the groups matches
 	}
 	if m := reReplSetName.FindStringSubmatch(line); len(m) > 1 {
 		s.RSName = m[1]
@@ -226,6 +214,9 @@ func (s *ScanContext) UpdateFromText(line string) {
 				s.Members = append(s.Members, Member{ID: m[1], Host: m[2]})
 			}
 		}
+	}
+	if m := reTextMemberLine.FindStringSubmatch(line); m != nil {
+		s.Members = append(s.Members, Member{ID: m[1], Host: m[2]})
 	}
 	if m := reBindIPList.FindStringSubmatch(line); len(m) > 1 {
 		s.setBindIPs(m[1])
@@ -266,9 +257,7 @@ func (s *ScanContext) UpdateFromJSONAttr(attr map[string]interface{}, msg, c str
 			}
 		}
 	}
-	if setName, ok := attr["setName"].(string); ok {
-		s.RSName = setName
-	}
+	// attr.setName is not used: mongos and shards log it for the sets they monitor.
 	if v, ok := attr["version"].(string); ok {
 		s.Version = v
 	}
@@ -397,8 +386,8 @@ func splitBindIPs(bindIP string) []string {
 	return out
 }
 
-// ConfigMembers holds replica-set members seen in this log. They are peers,
-// including this node, and are registered only in the lookup tables.
+// registerConfigMembers records the replica set members seen in this log. They are
+// peers, including this node, and are registered only in the lookup tables.
 func (s *ScanContext) registerConfigMembers(ts time.Time) {
 	for _, m := range s.Members {
 		host := m.Host

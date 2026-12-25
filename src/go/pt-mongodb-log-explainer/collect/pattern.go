@@ -18,7 +18,7 @@ import "strings"
 // GrepAlternation returns a PCRE alternation of literals for fast pre-filtering (grep -P).
 func GrepAlternation() string {
 	parts := []string{
-		`election`, `primary`, `secondary`, `arbiter`, `rollback`, `heartbeat`,
+		`election`, `primary`, `secondary`, `arbiter`, `rollback`, `rolling back`, `heartbeat`,
 		`initial sync`, `replSet`, `replica set`, `reconfig`, `stepped down`, `stepping down`,
 		`mongos`, `chunk`, `balancer`, `migration`, `sharding`,
 		`authentication failed`, `auth failed`, `network error`, `connection reset`,
@@ -29,7 +29,7 @@ func GrepAlternation() string {
 		`Changed sync source`, `sync source`, `oplog window`,
 		`quorum`, `not enough`, `majority`,
 		`not reachable`, `connection pool`, `socket exception`, `SocketException`,
-		`DNS resolution`, `write concern`, `WriteConcernError`,
+		`DNS resolution`, `DNS lookup`, `write concern`, `WriteConcernError`, `WriteConcernFailed`,
 		`index build`, `exceeded time limit`, `MaxTimeMSExpired`,
 		`cursor`, `timed out`, `long-running`,
 		`migration started`, `migration committed`, `migration aborted`,
@@ -43,6 +43,8 @@ func GrepAlternation() string {
 		}
 		b.WriteString(regexpQuoteMetaPCRE(p))
 	}
+	// Slow operations in text logs are recognised only by the duration at the end.
+	b.WriteString(`|[0-9]{3,}ms\s*$`)
 	return "(?i)(?:" + b.String() + ")"
 }
 

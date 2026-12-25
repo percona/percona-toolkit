@@ -274,3 +274,55 @@ func TestFallbackLabelsStayDistinct(t *testing.T) {
 		t.Errorf("label = %q", labels["node-c/other/mongod.log"])
 	}
 }
+
+func TestInitialSyncAttemptCounterIsNotAFailure(t *testing.T) {
+	for line, want := range map[string]types.EventStatus{
+		"initial sync done; took 5s. failedInitialSyncAttempts: 0":  types.StatusSuccess,
+		"initial sync done; took 5s. failedInitialSyncAttempts: 2":  types.StatusSuccess,
+		"initial sync attempt failed. failedInitialSyncAttempts: 1": types.StatusFailure,
+	} {
+		ev := ParseLine("n.log", "2024-06-01T12:00:00.000+0000 I  REPL     [r] "+line, &ScanContext{})
+		if ev == nil || ev.Status != want {
+			t.Errorf("%q: got %+v, want %s", line, ev, want)
+		}
+	}
+}
+
+func TestMonitoredReplicaSetsAreNotTheNodesOwn(t *testing.T) {
+	const ts = "2024-06-01T12:00:00.000+0000 I  "
+	cases := []struct{ own, other string }{
+		{"", `{"t":{"$date":"2024-06-01T12:00:00.000Z"},"s":"I","c":"SHARDING","ctx":"mongosMain","msg":"Updated set view","attr":{"setName":"shard01"}}`},
+		{"", ts + `NETWORK  [mongosMain] Updated set view setName:"shard01"`},
+		{"", ts + "NETWORK  [mongosMain] Starting new replica set monitor for cfg/c:27019"},
+		{ts + `CONTROL  [initandlisten] options: { replication: { replSet: "sh0" } }`, ts + "NETWORK  [r] Confirmed replica set for sh1 is sh1/b:27018"},
+	}
+	for _, tc := range cases {
+		ctx := &ScanContext{}
+		want := ""
+		if tc.own != "" {
+			ParseLine("n.log", tc.own, ctx)
+			want = "sh0"
+		}
+		ParseLine("n.log", tc.other, ctx)
+		if ctx.RSName != want {
+			t.Errorf("%q: replica set %q, want %q", tc.other, ctx.RSName, want)
+		}
+	}
+	for _, line := range []string{"REPL     [r] replica set rs0 starting up", "REPL     [r] quorum check succeeded for replica set rs0", `COMMAND  [r] command admin.$cmd command: replSetRequestVotes { replSetRequestVotes: 1, setName: "rs0", dryRun: true }`} {
+		ctx := &ScanContext{}
+		ParseLine("n.log", ts+line, ctx)
+		if ctx.RSName != "rs0" {
+			t.Errorf("%q: replica set %q, want rs0", line, ctx.RSName)
+		}
+	}
+}
+
+func TestErrorObjectsAreReadable(t *testing.T) {
+	ev := ParseLine("n.log", `{"t":{"$date":"2024-06-01T12:00:00.000Z"},"s":"I","c":"REPL_HB","msg":"Heartbeat failed after max retries","attr":{"target":"b:27017","error":{"code":6,"codeName":"HostUnreachable","errmsg":"Error connecting to b:27017"}}}`, &ScanContext{RSName: "rs0"})
+	if want := "rs=rs0 error=HostUnreachable (6): Error connecting to b:27017 target=b:27017"; ev == nil || ev.Details != want {
+		t.Errorf("got %+v, want details %q", ev, want)
+	}
+	if got := attrText(map[string]interface{}{"b": 1.0, "a": "x"}); got != `{"a":"x","b":1}` {
+		t.Errorf("other objects: %s", got)
+	}
+}
