@@ -45,8 +45,10 @@ type nodeSummary struct {
 	Version   string
 	State     string
 	LogFile   string
-	Stopped   bool            // the log ends with a process stop
-	named     bool            // the log gives the host name
+	Stopped   bool   // the log ends with a process stop
+	named     bool   // the log gives the host name
+	self      string // host:port of this node in the replica set config, when the log proves it
+	ctx       *parser.ScanContext
 	peers     map[string]bool // host:port of other members named in the log
 	firstSeen time.Time
 	lastSeen  time.Time
@@ -80,14 +82,36 @@ func (s *summary) Run() error {
 }
 
 func (s *summary) collectNodes() ([]nodeSummary, error) {
+	files, err := readNodeFiles(s.Paths)
+	if err != nil {
+		return nil, err
+	}
+	for i, f := range files {
+		flushTS := f.lastSeen
+		if flushTS.IsZero() {
+			flushTS = time.Now()
+		}
+		f.ctx.FlushToTranslateDB(flushTS)
+
+		// Fall back: if structured parser didn't catch state, try regex pipeline.
+		if f.State == "" && isRegularFile(f.LogFile) {
+			files[i].State = s.stateFromRegex(f.LogFile)
+		}
+	}
+	return mergeFiles(files), nil
+}
+
+// readNodeFiles reads what each log says about its own node.
+func readNodeFiles(paths []string) ([]nodeSummary, error) {
 	var files []nodeSummary
 
-	labels := parser.FallbackLabels(s.Paths)
-	for _, path := range s.Paths {
+	labels := parser.FallbackLabels(paths)
+	for _, path := range paths {
 		ctx := &parser.ScanContext{Label: labels[path]}
 		stopped := false
 		lastState := ""
 		var firstTS, lastTS time.Time
+		self := ""
 		peers := map[string]bool{}
 
 		if err := collect.ForEachLine(path, CLI.GrepCmd, false, func(line string) error {
@@ -98,7 +122,9 @@ func (s *summary) collectNodes() ([]nodeSummary, error) {
 					firstTS = ts
 				}
 			}
-			if m := peerHost.FindStringSubmatch(line); m != nil && !strings.Contains(line, `"Found self in config"`) {
+			if m := selfHost.FindStringSubmatch(line); m != nil {
+				self = strings.ToLower(m[1] + m[2])
+			} else if m := peerHost.FindStringSubmatch(line); m != nil {
 				peers[strings.ToLower(m[1]+m[2])] = true
 			}
 			ev := parser.ParseLine(path, line, ctx)
@@ -129,17 +155,6 @@ func (s *summary) collectNodes() ([]nodeSummary, error) {
 			continue
 		}
 
-		flushTS := lastTS
-		if flushTS.IsZero() {
-			flushTS = time.Now()
-		}
-		ctx.FlushToTranslateDB(flushTS)
-
-		// Fall back: if structured parser didn't catch state, try regex pipeline.
-		if lastState == "" && isRegularFile(path) {
-			lastState = s.stateFromRegex(path)
-		}
-
 		hp := ctx.HostPort()
 		files = append(files, nodeSummary{
 			Hostname:  hostname,
@@ -150,20 +165,25 @@ func (s *summary) collectNodes() ([]nodeSummary, error) {
 			State:     lastState,
 			LogFile:   path,
 			Stopped:   stopped,
+			self:      self,
+			ctx:       ctx,
 			peers:     peers,
 			firstSeen: firstTS,
 			lastSeen:  lastTS,
 			named:     ctx.ServerHost != "",
 		})
 	}
-	return mergeFiles(files), nil
+	return files, nil
 }
 
-// peerHost finds the other server in a heartbeat, member state, sync source or connection
-// line. A shard sometimes connects to itself. Its files then stay separate, which is better
-// than hiding another node.
-var peerHost = regexp.MustCompile(`"(?:hostAndPort|target|syncSource|oldSyncSource|newSyncSource|senderHost)":"([^":]+:[0-9]+)"` +
-	`|(?i:\bMember |heartbeat[^"]* to |sync source[^"{]*? |\bconnecting to |\bconnection to )([^\s",:]+:[0-9]+)`)
+// selfHost finds the line in which a member says which entry of the config it is.
+var selfHost = regexp.MustCompile(`"msg":"Found self in config".*"hostAndPort":"([^":]+:[0-9]+)"|\] This node is ([^\s":]+:[0-9]+) in the config`)
+
+// peerHost finds the other member in a heartbeat, member state or sync source line. A node
+// never writes its own host:port there. Connection lines are not used, because a shard also
+// connects to itself.
+var peerHost = regexp.MustCompile(`(?:"msg":"Member is[^"]*".*"hostAndPort"|"(?:target|syncSource|oldSyncSource|newSyncSource|senderHost)"):"([^":]+:[0-9]+)"` +
+	`|(?i:\bMember |heartbeat[^"]* to |sync source[^"{]*? )([^\s",:]+:[0-9]+)`)
 
 // rotatedLog matches the names given by logRotate ("mongod.log.2026-12-24T10-00-00") and
 // by logrotate ("mongod.log.1", "mongod.log-20261224").
@@ -177,10 +197,31 @@ func logFamily(path string) string {
 	return path
 }
 
-// mergeFiles joins the log files of one node. A rotated log can lack the host:port. Such a
-// file joins another one with the same full host name, or, when it has no host name, one
-// that it is a rotated part of. When no node or several nodes fit, it stays separate.
+// mergeFiles returns one entry for each node.
 func mergeFiles(files []nodeSummary) []nodeSummary {
+	groups := groupFiles(files)
+	nodes := make([]nodeSummary, 0, len(groups))
+	for _, group := range groups {
+		// Oldest first, so that the newest value of every field wins.
+		sort.SliceStable(group, func(i, j int) bool { return group[i].lastSeen.Before(group[j].lastSeen) })
+		node := group[0]
+		for _, f := range group[1:] {
+			node.merge(f)
+		}
+		nodes = append(nodes, node)
+	}
+	return nodes
+}
+
+// groupFiles puts the log files of one node together. A cut log can lack the host name.
+// Such a file joins a node only when its lines prove that it is that node. File names prove
+// nothing, because logs of different nodes are often copied into one folder.
+func groupFiles(files []nodeSummary) [][]nodeSummary {
+	files = slices.Clone(files)
+	for i := range files {
+		files[i].self = files[i].findSelf(files)
+	}
+
 	var groups [][]nodeSummary
 	for _, f := range files {
 		if !strings.Contains(f.HostPort, ":") {
@@ -199,63 +240,113 @@ func mergeFiles(files []nodeSummary) []nodeSummary {
 		if strings.Contains(f.HostPort, ":") {
 			continue
 		}
-		fits := -1
-		count := 0
+		var fits []int
 		for i, group := range groups {
 			if f.belongsTo(group) {
-				fits = i
-				count++
+				fits = append(fits, i)
 			}
 		}
-		if count == 1 {
-			if !f.named {
-				logger.Warn().Str("path", utils.StripControls(f.LogFile)).Str("node", groups[fits][0].Hostname).
-					Msg("no host name in this log, joined with the node by its file name only")
-			}
-			groups[fits] = append(groups[fits], f)
-		} else {
-			groups = append(groups, []nodeSummary{f})
+		if len(fits) == 1 {
+			groups[fits[0]] = append(groups[fits[0]], f)
+			continue
 		}
+		if !f.named && f.self != "" {
+			host, _, _ := strings.Cut(f.self, ":")
+			f.Hostname, f.HostPort, f.named = utils.ShortNodeName(host), f.self, true
+		} else if !f.named && slices.ContainsFunc(files, func(o nodeSummary) bool {
+			return o.LogFile != f.LogFile && logFamily(o.LogFile) == logFamily(f.LogFile)
+		}) {
+			logger.Warn().Str("path", utils.StripControls(displayPath(f.LogFile))).
+				Msg("this log does not show which node it is from, so it is not joined with the other logs")
+		}
+		groups = append(groups, []nodeSummary{f})
 	}
+	return groups
+}
 
-	nodes := make([]nodeSummary, 0, len(groups))
-	for _, group := range groups {
-		// Oldest first, so that the newest value of every field wins.
-		sort.SliceStable(group, func(i, j int) bool { return group[i].lastSeen.Before(group[j].lastSeen) })
-		node := group[0]
-		for _, f := range group[1:] {
-			node.merge(f)
-		}
-		nodes = append(nodes, node)
+// findSelf returns the host:port of the node in the replica set config: from its own line,
+// or because every other member of the config is named as a peer.
+func (n nodeSummary) findSelf(files []nodeSummary) string {
+	if n.self != "" {
+		return n.self
 	}
-	return nodes
+	members := n.ctx.Members
+	for _, o := range files {
+		if len(members) == 0 && logFamily(o.LogFile) == logFamily(n.LogFile) {
+			members = o.ctx.Members
+		}
+	}
+	self := ""
+	for _, m := range members {
+		host := strings.ToLower(m.Host)
+		if n.peers[host] {
+			continue
+		}
+		if self != "" && self != host {
+			return ""
+		}
+		self = host
+	}
+	if len(members) < 2 {
+		return ""
+	}
+	return self
 }
 
 // belongsTo reports whether a file without host:port is from the same node as the group.
-// Equal names are not enough: logs of different nodes are often copied into one folder.
-// One node writes its files one after the other, and never names itself as a peer.
 func (n nodeSummary) belongsTo(group []nodeSummary) bool {
 	if !n.sameReplicaSet(group) {
 		return false
 	}
+	if n.self != "" {
+		return slices.ContainsFunc(group, func(o nodeSummary) bool {
+			if o.self != "" {
+				return o.self == n.self
+			}
+			return sameHostPort(o.HostPort, n.self)
+		})
+	}
+	if !n.named {
+		return false
+	}
 	related := false
 	for _, o := range group {
-		if n.firstSeen.Before(o.lastSeen) && o.firstSeen.Before(n.lastSeen) {
+		// Two processes on one host write at the same time.
+		if n.firstSeen.Before(o.lastSeen) && o.firstSeen.Before(n.lastSeen) || n.peers[strings.ToLower(o.HostPort)] {
 			return false
 		}
-		for peer := range n.peers {
-			if sameHostPort(peer, o.HostPort) {
-				return false
-			}
-		}
-		if n.named {
-			host, _, _ := strings.Cut(o.HostPort, ":")
-			related = related || (o.named && strings.EqualFold(host, n.HostPort))
-		} else {
-			related = related || logFamily(o.LogFile) == logFamily(n.LogFile)
-		}
+		host, _, _ := strings.Cut(o.HostPort, ":")
+		related = related || strings.EqualFold(host, n.HostPort)
 	}
 	return related
+}
+
+// nodesOfUnnamedLogs returns the node of each log that has no host name but proves which
+// node it is from. list and ctx use it, so that they show the same nodes as summary.
+func nodesOfUnnamedLogs(paths []string) (map[string]nodeSummary, error) {
+	var regular []string
+	for _, path := range paths {
+		if isRegularFile(path) { // a pipe cannot be read again
+			regular = append(regular, path)
+		}
+	}
+	files, err := readNodeFiles(regular)
+	if err != nil {
+		return nil, err
+	}
+	nodes := map[string]nodeSummary{}
+	for _, group := range groupFiles(files) {
+		at := slices.IndexFunc(group, func(f nodeSummary) bool { return f.named })
+		if at < 0 {
+			continue
+		}
+		for _, f := range group {
+			if f.ctx.ServerHost == "" {
+				nodes[f.LogFile] = group[at]
+			}
+		}
+	}
+	return nodes, nil
 }
 
 // sameReplicaSet reports whether no file of the group names another replica set. Pods and

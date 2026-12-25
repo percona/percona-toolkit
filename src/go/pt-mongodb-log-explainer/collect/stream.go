@@ -23,13 +23,23 @@ import (
 	"github.com/pkg/errors"
 )
 
-// CheckGrepCmd rejects a --grep-cmd value that is not grep or ggrep.
+// CheckGrepCmd rejects a --grep-cmd value that is not grep or ggrep. A path must be in a
+// folder of PATH, so that a file named grep in a log folder is never run.
 func CheckGrepCmd(grepCmd string) error {
 	base := filepath.Base(grepCmd)
 	if base != "grep" && base != "ggrep" {
 		return errors.Errorf("--grep-cmd must be grep or ggrep, got %q", grepCmd)
 	}
-	return nil
+	if base == grepCmd {
+		return nil // looked up in PATH
+	}
+	dir := filepath.Dir(grepCmd)
+	for _, trusted := range filepath.SplitList(os.Getenv("PATH")) {
+		if filepath.IsAbs(trusted) && filepath.Clean(trusted) == dir {
+			return nil
+		}
+	}
+	return errors.Errorf("--grep-cmd %q is not in a folder of PATH", grepCmd)
 }
 
 // CheckLogFile requires path to resolve to a regular file or a pipe.

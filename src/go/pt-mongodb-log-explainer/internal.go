@@ -55,6 +55,7 @@ func timelineFromPaths(paths []string, regexes types.RegexMap) (types.Timeline, 
 	found := false
 
 	compiledRegex := prepareGrepArgument(regexes)
+	var unnamed map[string]nodeSummary // read only when a log has no host name
 
 	for _, path := range paths {
 		if err := collect.CheckLogFile(path); err != nil {
@@ -88,6 +89,17 @@ func timelineFromPaths(paths []string, regexes types.RegexMap) (types.Timeline, 
 		} else if CLI.MergeByDirectory {
 			timeline.MergeByDirectory(path, localTimeline)
 		} else {
+			if len(localTimeline[len(localTimeline)-1].LogCtx.OwnNames) == 0 {
+				if unnamed == nil {
+					if unnamed, err = nodesOfUnnamedLogs(paths); err != nil {
+						return nil, err
+					}
+				}
+				if node, ok := unnamed[path]; ok {
+					_, port, _ := strings.Cut(node.HostPort, ":")
+					localTimeline.SetNode(node.Hostname, port)
+				}
+			}
 			timeline.MergeByIdentifier(localTimeline)
 		}
 	}

@@ -39,6 +39,14 @@ func (lt LocalTimeline) Add(li LogInfo) LocalTimeline {
 	return lt
 }
 
+// SetNode names the node of a log that does not contain its host name.
+func (lt LocalTimeline) SetNode(name, port string) {
+	for i := range lt {
+		lt[i].LogCtx.OwnNames = append(lt[i].LogCtx.OwnNames, name)
+		lt[i].LogCtx.Port = port
+	}
+}
+
 // "string" key is a node IP
 type Timeline map[string]LocalTimeline
 

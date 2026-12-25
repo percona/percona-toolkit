@@ -30,14 +30,25 @@ func TestGrepPathRewritesLeadingDash(t *testing.T) {
 }
 
 func TestCheckGrepCmdAllowsOnlyGrep(t *testing.T) {
-	if err := CheckGrepCmd("/usr/bin/grep"); err != nil {
-		t.Fatal(err)
+	system, planted := t.TempDir(), t.TempDir()
+	marker := filepath.Join(planted, "ran")
+	for _, dir := range []string{system, planted} {
+		if err := os.WriteFile(filepath.Join(dir, "grep"), []byte("#!/bin/sh\ntouch "+marker+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := CheckGrepCmd("ggrep"); err != nil {
-		t.Fatal(err)
+	t.Setenv("PATH", system+string(os.PathListSeparator)+".")
+	for cmd, allowed := range map[string]bool{
+		"grep": true, "ggrep": true, filepath.Join(system, "grep"): true,
+		filepath.Join(planted, "grep"): false, "./grep": false, "/bin/sh": false, "": false,
+		filepath.Join(system, "..", filepath.Base(planted), "grep"): false, system + "/../" + filepath.Base(planted) + "/grep": false,
+	} {
+		if err := CheckGrepCmd(cmd); (err == nil) != allowed {
+			t.Errorf("%q: allowed = %v, want %v", cmd, err == nil, allowed)
+		}
 	}
-	if err := CheckGrepCmd("/bin/sh"); err == nil {
-		t.Fatal("expected rejection of a non-grep command")
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("a planted grep was run")
 	}
 }
 

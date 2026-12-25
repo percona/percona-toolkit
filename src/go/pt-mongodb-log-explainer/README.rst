@@ -184,7 +184,8 @@ Global flags (before ``<command>``)
    and ``summary`` use the structured parser and reject this flag.
 
 ``--grep-cmd``
-   Path to ``grep`` or ``ggrep`` (default ``grep``). Other program names are rejected.
+   ``grep`` or ``ggrep`` (default ``grep``), or its full path in a folder of ``PATH``.
+   Anything else is rejected.
    Use ``ggrep`` on macOS when needed. If the chosen grep lacks PCRE ``-P``, the tool
    scans the log files directly.
 
@@ -394,6 +395,7 @@ Known issues
 ============
 
 * In MongoDB 4.2 text logs, the start and the end of a chunk migration are not linked
+* A log without a host name is joined with a node only when its lines prove that it is that node, such as ``Found self in config``. Otherwise ``summary``, ``list`` and ``ctx`` show it separately
 * When a log ends or is rotated between a step down request and the state change that follows it, only the state change is shown
 * ``whois`` and ``ctx`` copy a piped log, for example ``<(zcat mongod.log.gz)``, to a temporary file, which needs that much free space
 * ``list`` and ``whois`` are slower than ``timeline`` on large files. Use ``--since`` and ``--until`` to limit ``list``
