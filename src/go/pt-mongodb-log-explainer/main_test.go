@@ -571,6 +571,9 @@ func TestSummaryJoinsRotatedLogs(t *testing.T) {
 	if out := summary(map[string][]string{"a.log": old, "b.log": {hostOnly, newer}}); strings.Count(out, "State:") != 1 || !strings.Contains(out, "n1:27017") {
 		t.Errorf("same host name is not joined:\n%s", out)
 	}
+	if out := summary(map[string][]string{"mongod.log": old, "mongod.log.1": {newer}}); strings.Count(out, "State:") != 1 || !strings.Contains(out, "SECONDARY") || !strings.Contains(out, "n1:27017") {
+		t.Errorf("rotated log with no host:port is not joined:\n%s", out)
+	}
 
 	otherDomain := strings.Replace(hostOnly, `"n1"`, `"n1.west.com"`, 1)
 	peer := jsonLog("2024-06-01T13:00:00.000Z", "Member is in new state", `{"hostAndPort":"n1:27017","newState":"PRIMARY"}`)
@@ -585,7 +588,6 @@ func TestSummaryJoinsRotatedLogs(t *testing.T) {
 		"text: Clearing sync source n1:27017 to choose a new one.": {"mongod.log": old, "mongod.log.1": {"2024-06-01T13:00:00.000+0000 I  REPL     [r] Clearing sync source n1:27017 to choose a new one.", "2024-06-01T14:00:00.000+0000 I  REPL     [r] transition to SECONDARY from RECOVERING"}},
 		"text: Resetting sync source to empty, which was n1:27017": {"mongod.log": old, "mongod.log.1": {"2024-06-01T13:00:00.000+0000 I  REPL     [r] Resetting sync source to empty, which was n1:27017", "2024-06-01T14:00:00.000+0000 I  REPL     [r] transition to SECONDARY from RECOVERING"}},
 		"text: sync source candidate: n1:27017":                    {"mongod.log": old, "mongod.log.1": {"2024-06-01T13:00:00.000+0000 I  REPL     [r] sync source candidate: n1:27017", "2024-06-01T14:00:00.000+0000 I  REPL     [r] transition to SECONDARY from RECOVERING"}},
-		"no proof":                                                 {"mongod.log": old, "mongod.log.1": {later}},
 		"finds itself as another member":                           {"mongod.log": old, "mongod.log.1": {strings.Replace(self, "n1", "n2", 1), later}},
 		"connects to the other":                                    {"mongod.log": old, "mongod.log.1": {jsonLog("2024-06-01T13:00:00.000Z", "Connecting", `{"hostAndPort":"n1:27017"}`), later}},
 		"text: Connecting to n1:27017":                             {"mongod.log": old, "mongod.log.1": {"2024-06-01T13:00:00.000+0000 I  ASIO     [r] Connecting to n1:27017", "2024-06-01T14:00:00.000+0000 I  REPL     [r] transition to SECONDARY from RECOVERING"}},
@@ -684,12 +686,15 @@ func TestUnnamedLogInAllCommands(t *testing.T) {
 		"finds itself":                         {[]string{self("n1"), state}, 1, false},
 		"finds itself, connects to itself":     {[]string{connect, self("n1"), state}, 1, false},
 		"text":                                 {[]string{"2024-06-01T13:00:00.000+0000 I  REPL     [r] This node is n1:27017 in the config", state}, 1, false},
-		"names every other member, no proof":   {[]string{connect, peer("n2"), peer("n3"), state}, 2, true},
+		"names every other member, no proof":   {[]string{peer("n2"), peer("n3"), state}, 1, true},
+		"names every other member and n1":      {[]string{connect, peer("n1"), peer("n2"), peer("n3"), state}, 2, true},
 		"removed from the config":              {[]string{peer("n2"), peer("n3"), jsonLog("2024-06-01T13:00:02.000Z", "This node is not a member of the config", "{}"), state}, 2, true},
 		"finds itself with its domain":         {[]string{self("n1.example.com"), state}, 1, false},
 		"is another member":                    {[]string{self("n2"), state}, 2, false},
 		"connection line only, proves nothing": {[]string{connect, state}, 2, true},
-		"nothing":                              {[]string{state}, 2, true},
+		"nothing":                              {[]string{state}, 1, true},
+		"names n1 as sync source candidate":    {[]string{jsonLog("2024-06-01T13:00:00.000Z", "Cannot select sync source", `{"syncSourceCandidate":"n1:27017"}`), state}, 2, true},
+		"changes its sync source to n1":        {[]string{jsonLog("2024-06-01T13:00:00.000Z", "Changed sync source", `{"oldSyncSource":"empty","newSyncSource":"n1:27017"}`), state}, 2, true},
 	} {
 		dir := t.TempDir()
 		first, second := filepath.Join(dir, "mongod.log"), filepath.Join(dir, "mongod.log.1")
@@ -1059,6 +1064,10 @@ func TestMigrationsAreMatchedByChunkRange(t *testing.T) {
 	own := func(second, r string) string {
 		return jsonLog("2024-06-01T12:00:0"+second+".000Z", "Migration committed", `{"namespace":"db.a",`+r+`}`)
 	}
+	cut := func(lines string, n int) string { return strings.Split(lines, "\n")[n] }
+	text := func(second, r string) string {
+		return jsonLog("2024-06-01T12:00:0"+second+".000Z", "Starting chunk migration donation", `{"requestParameters":"ns: db.a, [`+r+`), fromShard: s0, toShard: s1"}`)
+	}
 	for name, c := range map[string]struct {
 		lines []string
 		want  string // the sequence of each start and end, by first use
@@ -1069,6 +1078,9 @@ func TestMigrationsAreMatchedByChunkRange(t *testing.T) {
 		"first end is missing":   {[]string{start("1", one), start("2", two), commit("4", two)}, "-00"},
 		"one after the other":    {[]string{start("1", one), commit("2", one), start("3", two), commit("4", two)}, "0011"},
 		"same range, first lost": {[]string{start("1", one), start("2", one), commit("4", one)}, "-00"},
+		"both commits first":     {[]string{start("1", one), start("2", two), cut(commit("3", one), 0), cut(commit("4", two), 0), cut(commit("5", one), 1), cut(commit("6", two), 1)}, "0101"},
+		"4.4 text request":       {[]string{text("1", `{ city: \"New Delhi\" }, { city: \"New York\" }`), text("2", `{ city: \"New York\" }, { city: \"Paris\" }`), commit("3", two), commit("4", one)}, "0110"},
+		"text value differs":     {[]string{text("1", "{ city: new Date(1) }, { city: new Date(2) }"), commit("3", one)}, "00"},
 	} {
 		for _, mode := range [][]string{nil, {"--full-scan"}} {
 			lines := strings.ReplaceAll(strings.Join(c.lines, "\n"), `"c":"REPL"`, `"c":"MIGRATE"`)
@@ -1098,5 +1110,23 @@ func TestMigrationsAreMatchedByChunkRange(t *testing.T) {
 				t.Errorf("%s %v: got %s, want %s", name, mode, got, c.want)
 			}
 		}
+	}
+}
+
+func TestTwoRotatedLogsWithoutAName(t *testing.T) {
+	first := writeLog(t, "mongod.log.1", stateLine("2024-06-01T12:00:05.000Z", "PRIMARY"))
+	second := filepath.Join(filepath.Dir(first), "mongod.log")
+	if err := os.WriteFile(second, []byte(stateLine("2024-06-01T13:00:05.000Z", "SECONDARY")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out := string(runTool(t, []string{"--no-color", "summary", second, first}, "")); strings.Count(out, "State:") != 1 {
+		t.Errorf("summary:\n%s", out)
+	}
+	out := string(runTool(t, []string{"--no-color", "list", "--all", second, first}, ""))
+	if header, _, _ := strings.Cut(out, "\n"); len(strings.Fields(header)) != 2 || !strings.Contains(out, "PRIMARY") || !strings.Contains(out, "SECONDARY") {
+		t.Errorf("list:\n%s", out)
+	}
+	if out := string(runTool(t, []string{"ctx", second, first}, "")); strings.Count(out, `"FilePath"`) != 1 {
+		t.Errorf("ctx does not show one node")
 	}
 }

@@ -48,6 +48,8 @@ type ScanContext struct {
 	LastMigrationNS    string
 	LastMigrationID    string
 	LastMigrationRange string
+	// Chunk ranges of moveChunk.commit and moveChunk.error lines whose end is not logged yet.
+	EndedRanges []string
 }
 
 var (

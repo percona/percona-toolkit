@@ -505,18 +505,35 @@ func sameMigration(a, b string) bool {
 	return na == nb && !differentRange(a, b)
 }
 
+// differentRange compares only ranges of the same format. MongoDB 4.4 and 5.0 write the
+// start as text, in which for example dates and large numbers look different from JSON.
 func differentRange(a, b string) bool {
 	ra, rb := types.DetailField(a, "range="), types.DetailField(b, "range=")
-	return ra != "" && rb != "" && ra != rb
+	return ra != "" && rb != "" && isJSONRange(ra) == isJSONRange(rb) && ra != rb
+}
+
+func isJSONRange(r string) bool { return strings.HasPrefix(r, `[{"`) }
+
+var (
+	jsonRangeValues = strings.NewReplacer(`\u0020`, "", `{"$minKey":1}`, "MinKey", `{"$maxKey":1}`, "MaxKey")
+	jsonRangeKey    = regexp.MustCompile(`([{,])"([^"]+)":`)
+	wholeNumber     = regexp.MustCompile(`:(-?[0-9]+)\.0([,}])`)
+)
+
+// textRange returns a range in the format of the text lines: [{k:MinKey},{k:100}).
+func textRange(r string) string {
+	if isJSONRange(r) {
+		r = jsonRangeKey.ReplaceAllString(jsonRangeValues.Replace(r), "$1$2:")
+	}
+	return wholeNumber.ReplaceAllString(r, ":$1$2")
 }
 
 func sameIDOrRange(a, b string) bool {
-	for _, key := range []string{"migrationId=", "range="} {
-		if v := types.DetailField(a, key); v != "" && v == types.DetailField(b, key) {
-			return true
-		}
+	if id := types.DetailField(a, "migrationId="); id != "" && id == types.DetailField(b, "migrationId=") {
+		return true
 	}
-	return false
+	r := types.DetailField(a, "range=")
+	return r != "" && textRange(r) == textRange(types.DetailField(b, "range="))
 }
 
 func appendTag(cur, tag string) string {

@@ -48,7 +48,9 @@ type nodeSummary struct {
 	Stopped   bool   // the log ends with a process stop
 	named     bool   // the log gives the host name
 	self      string // host:port of this node in the replica set config, when the log proves it
+	removed   bool   // the log says that this node is not a member of the config
 	ctx       *parser.ScanContext
+	peers     map[string]bool // host:port of other members named in the log
 	firstSeen time.Time
 	lastSeen  time.Time
 }
@@ -111,6 +113,8 @@ func readNodeFiles(paths []string) ([]nodeSummary, error) {
 		lastState := ""
 		var firstTS, lastTS time.Time
 		self := ""
+		removed := false
+		peers := map[string]bool{}
 
 		if err := collect.ForEachLine(path, CLI.GrepCmd, false, func(line string) error {
 			// Every line counts here, because a quiet log can have no events at all.
@@ -122,12 +126,15 @@ func readNodeFiles(paths []string) ([]nodeSummary, error) {
 			}
 			if strings.Contains(line, "Found self in config") || strings.Contains(line, "This node is ") {
 				if m := selfHost.FindStringSubmatch(line); m != nil {
-					host := m[1] + m[3]
-					if strings.Contains(host, ":") {
-						host, _ = utils.SplitHostPort(host) // adds missing brackets
-					}
-					self = strings.ToLower(host + ":" + m[2] + m[4])
+					self = hostPortWithBrackets(m[1] + m[2])
 				}
+			} else if ctx.ServerHost == "" { // the peers matter only when the log has no name
+				for _, peer := range peersOf(line) {
+					peers[peer] = true
+				}
+			}
+			if strings.Contains(line, "This node is not a member of the config") {
+				removed = true
 			}
 			ev := parser.ParseLine(path, line, ctx)
 			if ev == nil {
@@ -168,7 +175,9 @@ func readNodeFiles(paths []string) ([]nodeSummary, error) {
 			LogFile:   path,
 			Stopped:   stopped,
 			self:      self,
+			removed:   removed,
 			ctx:       ctx,
+			peers:     peers,
 			firstSeen: firstTS,
 			lastSeen:  lastTS,
 			named:     ctx.ServerHost != "",
@@ -178,7 +187,34 @@ func readNodeFiles(paths []string) ([]nodeSummary, error) {
 }
 
 // selfHost finds the line in which a member says which entry of the config it is.
-var selfHost = regexp.MustCompile(`"msg":"Found self in config".*"hostAndPort":"([^"]+):([0-9]+)"|\] This node is ([^\s"]+):([0-9]+) in the config`)
+var selfHost = regexp.MustCompile(`"msg":"Found self in config".*"hostAndPort":"([^"]+:[0-9]+)"|\] This node is ([^\s"]+:[0-9]+) in the config`)
+
+// peerHost finds other members on lines that talk about them. Config lines list every
+// member, including this node, so they are not used here.
+var peerHost = regexp.MustCompile(`"(?:hostAndPort|target|from|senderHost|syncTarget|syncSource|syncSourceCandidate|oldSyncSource|newSyncSource|previousSyncSource)":"([^"]+:[0-9]+)"|(?:Connecting to|Member|(?:sync source|Heartbeat)[^"]*?) ([^\s",]+:[0-9]+)`)
+
+var peerWords = []string{"hostAndPort", `"target"`, `"from"`, "senderHost", "yncSource", "syncTarget", "sync source", "Connecting to", "Member ", "Heartbeat"}
+
+func peersOf(line string) []string {
+	if !slices.ContainsFunc(peerWords, func(word string) bool { return strings.Contains(line, word) }) {
+		return nil
+	}
+	var peers []string
+	for _, m := range peerHost.FindAllStringSubmatch(line, -1) {
+		peers = append(peers, hostPortWithBrackets(m[1]+m[2]))
+	}
+	return peers
+}
+
+// hostPortWithBrackets adds the brackets that an IPv6 address can lack: ::1:27017.
+func hostPortWithBrackets(hostPort string) string {
+	at := strings.LastIndex(hostPort, ":")
+	host := hostPort[:at]
+	if strings.Contains(host, ":") {
+		host, _ = utils.SplitHostPort(host)
+	}
+	return strings.ToLower(host + hostPort[at:])
+}
 
 // rotatedLog matches the names given by logRotate ("mongod.log.2026-12-24T10-00-00") and
 // by logrotate ("mongod.log.1", "mongod.log-20261224").
@@ -209,8 +245,8 @@ func mergeFiles(files []nodeSummary) []nodeSummary {
 }
 
 // groupFiles puts the log files of one node together. A cut log can lack the host name.
-// Such a file joins a node only when its lines prove that it is that node. File names prove
-// nothing, because logs of different nodes are often copied into one folder.
+// Such a file joins a node when its lines prove that it is that node, or when it is a
+// rotated file of the same log name and nothing in it shows another node.
 func groupFiles(files []nodeSummary) [][]nodeSummary {
 	files = slices.Clone(files)
 	for i := range files {
@@ -250,6 +286,12 @@ func groupFiles(files []nodeSummary) [][]nodeSummary {
 		}
 		if len(fits) == 1 {
 			groups[fits[0]] = append(groups[fits[0]], f)
+			continue
+		}
+		if at := f.rotatedWith(groups, files); at >= 0 {
+			logger.Warn().Str("path", utils.StripControls(displayPath(f.LogFile))).
+				Msg("this log does not show which node it is from, so it is joined by its file name only")
+			groups[at] = append(groups[at], f)
 			continue
 		}
 		if !f.named && f.self != "" {
@@ -384,6 +426,45 @@ func (n nodeSummary) belongsTo(group []nodeSummary) bool {
 	})
 }
 
+// rotatedWith joins a nameless rotated log with the one node of the same log name.
+// It does not join when the times overlap, or when the log names that node as a peer.
+func (n nodeSummary) rotatedWith(groups [][]nodeSummary, files []nodeSummary) int {
+	if n.named || n.self != "" || n.removed {
+		return -1
+	}
+	family := logFamily(n.LogFile)
+	if !slices.ContainsFunc(files, func(o nodeSummary) bool {
+		return o.LogFile != n.LogFile && logFamily(o.LogFile) == family
+	}) {
+		return -1
+	}
+	at := -1
+	for i, group := range groups {
+		if !slices.ContainsFunc(group, func(o nodeSummary) bool { return logFamily(o.LogFile) == family }) {
+			continue
+		}
+		if at >= 0 {
+			return -1
+		}
+		at = i
+	}
+	if at < 0 || !n.sameReplicaSet(groups[at]) || n.overlaps(groups[at]) {
+		return -1
+	}
+	for _, o := range groups[at] {
+		if !o.named {
+			continue
+		}
+		for peer := range n.peers {
+			host, _ := utils.SplitHostPort(peer)
+			if sameHostPort(peer, o.HostPort) || sameHostPort(peer, o.self) || sameHostPort(host, o.HostPort) {
+				return -1
+			}
+		}
+	}
+	return at
+}
+
 type nodeColumn struct {
 	nodeSummary
 	column string
@@ -403,13 +484,13 @@ func nodeColumns(paths []string) (map[string]nodeColumn, error) {
 		return nil, err
 	}
 	groups := slices.DeleteFunc(groupFiles(files), func(group []nodeSummary) bool {
-		return !slices.ContainsFunc(group, func(f nodeSummary) bool { return f.named })
+		return len(group) == 1 && !group[0].named
 	})
 	candidates := make([][]string, len(groups))
 	named := make([]nodeSummary, len(groups))
 	used := make([]map[string]int, 6)
 	for i, group := range groups {
-		n := group[slices.IndexFunc(group, func(f nodeSummary) bool { return f.named })]
+		n := group[max(0, slices.IndexFunc(group, func(f nodeSummary) bool { return f.named }))]
 		for _, f := range group {
 			if n.RSName == "" {
 				n.RSName = f.RSName

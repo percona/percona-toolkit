@@ -34,6 +34,7 @@ var reTextPeerState = regexp.MustCompile(`(?i)Member (\S+) is now in state (?:RS
 var reTextOwnState = regexp.MustCompile(`(?i)transition to ([A-Z0-9]+) from ([A-Z0-9]+)`)
 var reJSONPeerDown = regexp.MustCompile(`(?i)member is now in state (?:RS_)?([A-Z0-9]+)`)
 var reFailedAttempts = regexp.MustCompile(`failedinitialsyncattempts"?\s*[:=]\s*[0-9]+`)
+var reRequestRange = regexp.MustCompile(`ns: [^\s,]+, (\[.*\)),`)
 var reRequestNS = regexp.MustCompile(`(?:^|\s)ns: ([^\s,]+)`)
 
 func textHasElectionNoise(low string) bool {
@@ -212,6 +213,9 @@ func parseJSONLine(path, line string, ctx *ScanContext) *types.StructuredEvent {
 		detail, _ := event["details"].(map[string]interface{})
 		if r := chunkRange(detail); r != "" && strings.HasPrefix(what, "moveChunk.") {
 			ctx.LastMigrationRange = r
+			if what == "moveChunk.commit" || what == "moveChunk.error" {
+				ctx.EndedRanges = append(ctx.EndedRanges, r)
+			}
 		}
 	}
 
@@ -224,6 +228,7 @@ func parseJSONLine(path, line string, ctx *ScanContext) *types.StructuredEvent {
 			ctx.LastMigrationNS = ""
 			ctx.LastMigrationID = ""
 			ctx.LastMigrationRange = ""
+			ctx.EndedRanges = nil
 		}
 		details = enrichMigrationDetails(ctx, attr, details)
 	}
@@ -711,11 +716,15 @@ func enrichMigrationDetails(ctx *ScanContext, attr map[string]interface{}, detai
 		(ns == "" || ns == ctx.LastMigrationNS) {
 		details += " migrationId=" + ctx.LastMigrationID
 	}
+	end := strings.Contains(details, "phase=complete") || strings.Contains(details, "phase=abort")
 	if r := migrationRange(attr); r != "" {
 		ctx.LastMigrationRange = r
+	} else if end && len(ctx.EndedRanges) > 0 {
+		ctx.LastMigrationRange = ctx.EndedRanges[0]
+		ctx.EndedRanges = ctx.EndedRanges[1:]
 	}
 	if r := ctx.LastMigrationRange; r != "" && ns == ctx.LastMigrationNS &&
-		(strings.Contains(details, "phase=start") || strings.Contains(details, "phase=complete") || strings.Contains(details, "phase=abort")) {
+		(end || strings.Contains(details, "phase=start")) {
 		details += " range=" + r
 	}
 	return details
@@ -724,6 +733,12 @@ func enrichMigrationDetails(ctx *ScanContext, attr map[string]interface{}, detai
 func migrationRange(attr map[string]interface{}) string {
 	if req, ok := attr["requestParameters"].(map[string]interface{}); ok {
 		return chunkRange(req)
+	}
+	// MongoDB 4.4 and 5.0 write the request as text: "ns: db.coll, [min, max), ...".
+	if req, ok := attr["requestParameters"].(string); ok {
+		if m := reRequestRange.FindStringSubmatch(req); m != nil {
+			return strings.ReplaceAll(m[1], " ", "")
+		}
 	}
 	return chunkRange(attr)
 }
