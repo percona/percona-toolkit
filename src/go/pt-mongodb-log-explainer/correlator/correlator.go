@@ -211,14 +211,15 @@ func correlateSyncLifecycle(evts []*types.StructuredEvent) {
 	}
 }
 
-// correlateMigrationLifecycle: CHUNK_MIGRATION start -> complete/fail. A shard takes part
-// in one migration at a time, so a new start on the node ends the wait for the previous one.
+// correlateMigrationLifecycle: CHUNK_MIGRATION start -> complete/fail. After a new start on
+// the node, only an end with the same id or chunk range belongs to the previous one.
 func correlateMigrationLifecycle(evts []*types.StructuredEvent) {
 	for i := range evts {
 		if evts[i].EventType != "CHUNK_MIGRATION" || !strings.Contains(evts[i].Details, "phase=start") {
 			continue
 		}
 		t0 := evts[i].Time
+		newStart := false
 		for j := i + 1; j < len(evts); j++ {
 			if evts[j].Time.Sub(t0) > 30*time.Minute {
 				break
@@ -227,7 +228,14 @@ func correlateMigrationLifecycle(evts []*types.StructuredEvent) {
 				continue
 			}
 			if strings.Contains(evts[j].Details, "phase=start") {
-				break
+				if sameMigration(evts[i].Details, evts[j].Details) {
+					break
+				}
+				newStart = true
+				continue
+			}
+			if newStart && !sameIDOrRange(evts[i].Details, evts[j].Details) {
+				continue
 			}
 			if evts[j].SequenceID == "" &&
 				(strings.Contains(evts[j].Details, "phase=complete") || strings.Contains(evts[j].Details, "phase=abort")) &&
@@ -494,7 +502,21 @@ func sameMigration(a, b string) bool {
 	if na == "" || nb == "" {
 		return false
 	}
-	return na == nb
+	return na == nb && !differentRange(a, b)
+}
+
+func differentRange(a, b string) bool {
+	ra, rb := types.DetailField(a, "range="), types.DetailField(b, "range=")
+	return ra != "" && rb != "" && ra != rb
+}
+
+func sameIDOrRange(a, b string) bool {
+	for _, key := range []string{"migrationId=", "range="} {
+		if v := types.DetailField(a, key); v != "" && v == types.DetailField(b, key) {
+			return true
+		}
+	}
+	return false
 }
 
 func appendTag(cur, tag string) string {

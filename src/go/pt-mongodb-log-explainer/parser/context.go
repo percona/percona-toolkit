@@ -45,8 +45,9 @@ type ScanContext struct {
 	State      string // last replica set state this node reported for itself
 	// Last migration identity seen in this file, used to fill namespace and
 	// migrationId on later donor lines that omit those fields.
-	LastMigrationNS string
-	LastMigrationID string
+	LastMigrationNS    string
+	LastMigrationID    string
+	LastMigrationRange string
 }
 
 var (

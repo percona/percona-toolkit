@@ -1045,3 +1045,58 @@ func TestServersWithTheSameHostPort(t *testing.T) {
 		}
 	}
 }
+
+func TestMigrationsAreMatchedByChunkRange(t *testing.T) {
+	bounds := func(low, high string) string { return `"min":{"city":"` + low + `"},"max":{"city":"` + high + `"}` }
+	one, two := bounds("New Delhi", "New York"), bounds("New York", "Paris")
+	start := func(second, r string) string {
+		return jsonLog("2024-06-01T12:00:0"+second+".000Z", "Starting chunk migration donation", `{"requestParameters":{"_shardsvrMoveRange":"db.a",`+r+`}}`)
+	}
+	commit := func(second, r string) string {
+		return jsonLog("2024-06-01T12:00:0"+second+".000Z", "About to log metadata event", `{"namespace":"changelog","event":{"what":"moveChunk.commit","ns":"db.a","details":{`+r+`}}}`) + "\n" +
+			jsonLog("2024-06-01T12:00:0"+second+".500Z", "Migration succeeded and updated collection placement version", `{"namespace":"db.a"}`)
+	}
+	own := func(second, r string) string {
+		return jsonLog("2024-06-01T12:00:0"+second+".000Z", "Migration committed", `{"namespace":"db.a",`+r+`}`)
+	}
+	for name, c := range map[string]struct {
+		lines []string
+		want  string // the sequence of each start and end, by first use
+	}{
+		"ends in order":          {[]string{start("1", one), start("2", two), commit("3", one), commit("4", two)}, "0101"},
+		"ends in other order":    {[]string{start("1", one), start("2", two), commit("3", two), commit("4", one)}, "0110"},
+		"range on the end":       {[]string{start("1", one), start("2", two), own("3", two), own("4", one)}, "0110"},
+		"first end is missing":   {[]string{start("1", one), start("2", two), commit("4", two)}, "-00"},
+		"one after the other":    {[]string{start("1", one), commit("2", one), start("3", two), commit("4", two)}, "0011"},
+		"same range, first lost": {[]string{start("1", one), start("2", one), commit("4", one)}, "-00"},
+	} {
+		for _, mode := range [][]string{nil, {"--full-scan"}} {
+			lines := strings.ReplaceAll(strings.Join(c.lines, "\n"), `"c":"REPL"`, `"c":"MIGRATE"`)
+			args := append([]string{"timeline", "--json"}, append(mode, writeLog(t, "a.log", lines))...)
+			var events []struct {
+				EventType  string `json:"event_type"`
+				SequenceID string `json:"sequence_id"`
+			}
+			if err := json.Unmarshal(runTool(t, args, ""), &events); err != nil {
+				t.Fatal(err)
+			}
+			ids, got := map[string]int{}, ""
+			for _, e := range events {
+				if e.EventType != "CHUNK_MIGRATION" {
+					continue
+				}
+				if e.SequenceID == "" {
+					got += "-"
+					continue
+				}
+				if _, ok := ids[e.SequenceID]; !ok {
+					ids[e.SequenceID] = len(ids)
+				}
+				got += fmt.Sprint(ids[e.SequenceID])
+			}
+			if got != c.want {
+				t.Errorf("%s %v: got %s, want %s", name, mode, got, c.want)
+			}
+		}
+	}
+}

@@ -206,6 +206,15 @@ func parseJSONLine(path, line string, ctx *ScanContext) *types.StructuredEvent {
 	}
 	ctx.UpdateFromJSONAttr(attr, msg, c)
 
+	// The completion lines have no chunk range. moveChunk.commit, written before them, has it.
+	if event, ok := attr["event"].(map[string]interface{}); ok && event["ns"] == ctx.LastMigrationNS {
+		what, _ := event["what"].(string)
+		detail, _ := event["details"].(map[string]interface{})
+		if r := chunkRange(detail); r != "" && strings.HasPrefix(what, "moveChunk.") {
+			ctx.LastMigrationRange = r
+		}
+	}
+
 	et, cat, st, details := classifyJSON(msg, c, attr, ctx)
 	if et == "" {
 		return nil
@@ -214,6 +223,7 @@ func parseJSONLine(path, line string, ctx *ScanContext) *types.StructuredEvent {
 		if strings.Contains(details, "phase=start") {
 			ctx.LastMigrationNS = ""
 			ctx.LastMigrationID = ""
+			ctx.LastMigrationRange = ""
 		}
 		details = enrichMigrationDetails(ctx, attr, details)
 	}
@@ -701,7 +711,38 @@ func enrichMigrationDetails(ctx *ScanContext, attr map[string]interface{}, detai
 		(ns == "" || ns == ctx.LastMigrationNS) {
 		details += " migrationId=" + ctx.LastMigrationID
 	}
+	if r := migrationRange(attr); r != "" {
+		ctx.LastMigrationRange = r
+	}
+	if r := ctx.LastMigrationRange; r != "" && ns == ctx.LastMigrationNS &&
+		(strings.Contains(details, "phase=start") || strings.Contains(details, "phase=complete") || strings.Contains(details, "phase=abort")) {
+		details += " range=" + r
+	}
 	return details
+}
+
+func migrationRange(attr map[string]interface{}) string {
+	if req, ok := attr["requestParameters"].(map[string]interface{}); ok {
+		return chunkRange(req)
+	}
+	return chunkRange(attr)
+}
+
+// chunkRange returns the min and max of a chunk without spaces, as details are split at them.
+func chunkRange(attr map[string]interface{}) string {
+	for _, keys := range [][2]string{{"min", "max"}, {"chunkMin", "chunkMax"}} {
+		low, okLow := attr[keys[0]].(map[string]interface{})
+		high, okHigh := attr[keys[1]].(map[string]interface{})
+		if !okLow || !okHigh {
+			continue
+		}
+		from, errFrom := json.Marshal(low)
+		to, errTo := json.Marshal(high)
+		if errFrom == nil && errTo == nil {
+			return strings.ReplaceAll("["+string(from)+","+string(to)+")", " ", `\u0020`)
+		}
+	}
+	return ""
 }
 
 func migrationNamespace(attr map[string]interface{}) string {
