@@ -226,12 +226,16 @@ func (s *CollectorSuite) SetupSuite() {
 		s.DynKubeClient = dyn
 	}
 
-	stsCtx, stsCancel := context.WithTimeout(s.T().Context(), 2*time.Minute)
-	defer stsCancel()
+	if s.Namespace != "pgo" {
+		stsCtx, stsCancel := context.WithTimeout(s.T().Context(), 20*time.Minute)
+		defer stsCancel()
 
-	err := utils.WaitForAllStatefulSetReady(stsCtx, s.KubeClient, s.Namespace)
-	if err != nil {
-		s.T().Logf("failed to wait for STS: %s, skipping", err)
+		err := utils.WaitForAllStatefulSetReady(stsCtx, s.KubeClient, s.Namespace)
+		if err != nil {
+			states := utils.PodStates(s.T().Context(), s.KubeClient, s.Namespace)
+			s.TearDownSuite()
+			s.Require().NoError(err, "StatefulSets are not ready\n%s", states)
+		}
 	}
 
 	podCtx, podCancel := context.WithTimeout(s.T().Context(), 60*time.Minute)
