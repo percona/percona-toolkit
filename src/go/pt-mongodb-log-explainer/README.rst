@@ -395,7 +395,7 @@ Known issues
 ============
 
 * In MongoDB 4.2 text logs, the start and the end of a chunk migration are not linked
-* A log without a host name is joined with a node only when the log contains the line in which the node finds itself in the replica set config (``Found self in config``). Otherwise ``summary``, ``list`` and ``ctx`` show it separately
+* A log without a host name is joined with a node only when the log contains the line in which the node finds itself in the replica set config (``Found self in config``). Otherwise ``summary``, ``list`` and ``ctx`` show it separately. When nodes share a host name, ``list`` adds the port, the domain or the replica set to it
 * When a log ends or is rotated between a step down request and the state change that follows it, only the state change is shown
 * ``whois`` and ``ctx`` copy a piped log, for example ``<(zcat mongod.log.gz)``, to a temporary file, which needs that much free space
 * ``list`` and ``whois`` are slower than ``timeline`` on large files. Use ``--since`` and ``--until`` to limit ``list``

@@ -122,7 +122,11 @@ func readNodeFiles(paths []string) ([]nodeSummary, error) {
 			}
 			if strings.Contains(line, "Found self in config") || strings.Contains(line, "This node is ") {
 				if m := selfHost.FindStringSubmatch(line); m != nil {
-					self = strings.ToLower(m[1] + m[2])
+					host := m[1] + m[3]
+					if strings.Contains(host, ":") {
+						host, _ = utils.SplitHostPort(host) // adds missing brackets
+					}
+					self = strings.ToLower(host + ":" + m[2] + m[4])
 				}
 			}
 			ev := parser.ParseLine(path, line, ctx)
@@ -174,7 +178,7 @@ func readNodeFiles(paths []string) ([]nodeSummary, error) {
 }
 
 // selfHost finds the line in which a member says which entry of the config it is.
-var selfHost = regexp.MustCompile(`"msg":"Found self in config".*"hostAndPort":"([^"]+:[0-9]+)"|\] This node is ([^\s"]+:[0-9]+) in the config`)
+var selfHost = regexp.MustCompile(`"msg":"Found self in config".*"hostAndPort":"([^"]+):([0-9]+)"|\] This node is ([^\s"]+):([0-9]+) in the config`)
 
 // rotatedLog matches the names given by logRotate ("mongod.log.2026-12-24T10-00-00") and
 // by logrotate ("mongod.log.1", "mongod.log-20261224").
@@ -268,7 +272,9 @@ func joinDomains(groups [][]nodeSummary) [][]nodeSummary {
 				fits++
 			}
 		}
-		if fits != 1 || slices.ContainsFunc(groups[i], func(f nodeSummary) bool { return !f.sameReplicaSet(groups[at]) || f.overlaps(groups[at]) }) {
+		if fits != 1 || slices.ContainsFunc(groups[i], func(f nodeSummary) bool {
+			return !f.sameReplicaSet(groups[at]) || f.overlaps(groups[at]) || f.otherDomain(groups[at])
+		}) {
 			continue
 		}
 		groups[at] = append(groups[at], groups[i]...)
@@ -276,6 +282,11 @@ func joinDomains(groups [][]nodeSummary) [][]nodeSummary {
 		i = -1
 	}
 	return groups
+}
+
+// otherDomain reports whether the config gives the node a domain that the group does not have.
+func (n nodeSummary) otherDomain(group []nodeSummary) bool {
+	return n.self != "" && sameHostPort(n.self, n.HostPort) && !sameHostPort(n.self, group[0].HostPort)
 }
 
 // overlaps reports whether both wrote at the same time, which one process cannot do.
@@ -310,8 +321,10 @@ func (n nodeSummary) belongsTo(group []nodeSummary) bool {
 		return false
 	}
 	if n.self != "" {
+		known := slices.ContainsFunc(group, func(o nodeSummary) bool { return o.self != "" })
 		return slices.ContainsFunc(group, func(o nodeSummary) bool {
-			return strings.EqualFold(o.HostPort, n.self) || o.self != "" && sameHostPort(o.self, n.self)
+			return strings.EqualFold(o.HostPort, n.self) || o.self != "" && sameHostPort(o.self, n.self) ||
+				!known && sameHostPort(o.HostPort, n.self) && !n.overlaps(group)
 		})
 	}
 	if !n.named {
@@ -323,9 +336,14 @@ func (n nodeSummary) belongsTo(group []nodeSummary) bool {
 	})
 }
 
-// nodesOfUnnamedLogs returns the node of each log that has no host name but proves which
-// node it is from. list and ctx use it, so that they show the same nodes as summary.
-func nodesOfUnnamedLogs(paths []string) (map[string]nodeSummary, error) {
+type nodeColumn struct {
+	nodeSummary
+	column string
+}
+
+// nodeColumns returns the node of each log and its column in list. The column is the short
+// host name. Nodes that share it get the port, the domain or the replica set as well.
+func nodeColumns(paths []string) (map[string]nodeColumn, error) {
 	var regular []string
 	for _, path := range paths {
 		if isRegularFile(path) { // a pipe cannot be read again
@@ -336,24 +354,36 @@ func nodesOfUnnamedLogs(paths []string) (map[string]nodeSummary, error) {
 	if err != nil {
 		return nil, err
 	}
-	groups := groupFiles(files)
+	groups := slices.DeleteFunc(groupFiles(files), func(group []nodeSummary) bool {
+		return !slices.ContainsFunc(group, func(f nodeSummary) bool { return f.named })
+	})
+	candidates := make([][]string, len(groups))
 	named := make([]nodeSummary, len(groups))
-	columns := map[string]int{}
+	used := make([]map[string]int, 5)
 	for i, group := range groups {
-		if at := slices.IndexFunc(group, func(f nodeSummary) bool { return f.named }); at >= 0 {
-			named[i] = group[at]
-			columns[named[i].Hostname+" "+portOf(named[i].HostPort)]++
+		n := group[slices.IndexFunc(group, func(f nodeSummary) bool { return f.named })]
+		for _, f := range group {
+			if n.RSName == "" {
+				n.RSName = f.RSName
+			}
+		}
+		named[i] = n
+		candidates[i] = []string{n.Hostname, n.Hostname + ":" + portOf(n.HostPort), n.HostPort, n.RSName + "/" + n.HostPort, displayPath(n.LogFile)}
+		for level, c := range candidates[i] {
+			if used[level] == nil {
+				used[level] = map[string]int{}
+			}
+			used[level][strings.ToLower(c)]++
 		}
 	}
-	nodes := map[string]nodeSummary{}
+	nodes := map[string]nodeColumn{}
 	for i, group := range groups {
-		if !named[i].named || columns[named[i].Hostname+" "+portOf(named[i].HostPort)] > 1 {
-			continue // another node, such as one of another replica set, has the same name
+		level := 0
+		for level < len(used)-1 && used[level][strings.ToLower(candidates[i][level])] > 1 {
+			level++
 		}
 		for _, f := range group {
-			if f.ctx.ServerHost == "" {
-				nodes[f.LogFile] = named[i]
-			}
+			nodes[f.LogFile] = nodeColumn{named[i], utils.StripControls(candidates[i][level])}
 		}
 	}
 	return nodes, nil

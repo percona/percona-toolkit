@@ -55,7 +55,7 @@ func timelineFromPaths(paths []string, regexes types.RegexMap) (types.Timeline, 
 	found := false
 
 	compiledRegex := prepareGrepArgument(regexes)
-	var unnamed map[string]nodeSummary // read only when a log has no host name
+	var byNode []pathTimeline
 
 	for _, path := range paths {
 		if err := collect.CheckLogFile(path); err != nil {
@@ -89,23 +89,52 @@ func timelineFromPaths(paths []string, regexes types.RegexMap) (types.Timeline, 
 		} else if CLI.MergeByDirectory {
 			timeline.MergeByDirectory(path, localTimeline)
 		} else {
-			if len(localTimeline[len(localTimeline)-1].LogCtx.OwnNames) == 0 {
-				if unnamed == nil {
-					if unnamed, err = nodesOfUnnamedLogs(paths); err != nil {
-						return nil, err
-					}
-				}
-				if node, ok := unnamed[path]; ok {
-					localTimeline.SetNode(node.Hostname, portOf(node.HostPort))
-				}
-			}
-			timeline.MergeByIdentifier(localTimeline)
+			byNode = append(byNode, pathTimeline{path, localTimeline})
 		}
 	}
 	if !found {
 		return nil, errNoData
 	}
-	return timeline, nil
+	return timeline, mergeByNode(timeline, byNode, paths)
+}
+
+type pathTimeline struct {
+	path  string
+	lines types.LocalTimeline
+}
+
+// mergeByNode joins the logs of one node. Logs with different host names need no further
+// check. Otherwise the files are read again, to show the same nodes as summary.
+func mergeByNode(timeline types.Timeline, logs []pathTimeline, paths []string) error {
+	sameName := false
+	names := map[string]bool{}
+	for _, l := range logs {
+		name := ""
+		if ctx := l.lines[len(l.lines)-1].LogCtx; len(ctx.OwnNames) > 0 {
+			name = strings.ToLower(types.Identifier(ctx, time.Time{}))
+		}
+		sameName = sameName || name == "" || names[name]
+		names[name] = true
+	}
+	var nodes map[string]nodeColumn
+	if sameName {
+		var err error
+		if nodes, err = nodeColumns(paths); err != nil {
+			return err
+		}
+	}
+	for _, l := range logs {
+		node, ok := nodes[l.path]
+		if !ok {
+			timeline.MergeByIdentifier(l.lines)
+			continue
+		}
+		if len(l.lines[len(l.lines)-1].LogCtx.OwnNames) == 0 {
+			l.lines.SetNode(node.Hostname, portOf(node.HostPort))
+		}
+		timeline[node.column] = types.MergeTimeline(timeline[node.column], l.lines)
+	}
+	return nil
 }
 
 // scanPath runs read in the background and classifies the lines it sends.

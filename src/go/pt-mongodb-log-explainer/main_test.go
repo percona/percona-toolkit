@@ -944,3 +944,44 @@ func TestIPv6Node(t *testing.T) {
 		}
 	}
 }
+
+func TestListAndCtxShowTheNodesOfSummary(t *testing.T) {
+	log := func(host, second string, more ...string) []string {
+		return append([]string{startLine(host, "27017")}, append(more, stateLine("2024-06-01T12:00:"+second+".000Z", "SECONDARY"))...)
+	}
+	config := func(set string) string {
+		return jsonLog("2024-06-01T12:00:01.000Z", "New replica set config in use", `{"config":{"_id":"`+set+`","version":1,"members":[{"_id":0,"host":"n1:27017"}]}}`)
+	}
+	self := func(host string) []string {
+		return []string{jsonLog("2024-06-01T13:00:00.000Z", "Found self in config", `{"hostAndPort":"`+host+`:27017"}`), stateLine("2024-06-01T13:00:05.000Z", "SECONDARY")}
+	}
+	for name, c := range map[string]struct {
+		logs    [][]string
+		columns string
+	}{
+		"overlapping logs": {[][]string{log("n1", "05"), log("n1.example.com", "03")}, "n1.example.com:27017 n1:27017"},
+		"two domains":      {[][]string{log("n1.east.com", "05"), log("n1.west.com", "03")}, "n1.east.com:27017 n1.west.com:27017"},
+		"two replica sets": {[][]string{log("n1", "05", config("rsa")), log("n1", "03", config("rsb"))}, "rsa/n1:27017 rsb/n1:27017"},
+		"missing domain":   {[][]string{log("n1", "05"), self("n1.example.com")}, "n1"},
+		"IPv6 no brackets": {[][]string{log("[::1]", "05"), self("::1")}, "[::1]"},
+	} {
+		a, b := writeLog(t, "a.log", c.logs[0]...), writeLog(t, "b.log", c.logs[1]...)
+		want := len(strings.Fields(c.columns))
+		for _, paths := range [][]string{{a, b}, {b, a}} {
+			if out := string(runTool(t, append([]string{"--no-color", "summary"}, paths...), "")); strings.Count(out, "State:") != want {
+				t.Errorf("%s: summary: want %d nodes:\n%s", name, want, out)
+			}
+			out := string(runTool(t, append([]string{"--no-color", "list", "--all"}, paths...), ""))
+			header, _, _ := strings.Cut(out, "\n")
+			if got := strings.Join(strings.Fields(header)[1:], " "); got != c.columns {
+				t.Errorf("%s: list: got columns %q, want %q", name, got, c.columns)
+			}
+			if strings.Count(out, "  SECONDARY") != 2 {
+				t.Errorf("%s: list lost an event:\n%s", name, out)
+			}
+			if out := string(runTool(t, append([]string{"ctx"}, paths...), "")); strings.Count(out, `"FilePath"`) != want {
+				t.Errorf("%s: ctx: want %d nodes", name, want)
+			}
+		}
+	}
+}
