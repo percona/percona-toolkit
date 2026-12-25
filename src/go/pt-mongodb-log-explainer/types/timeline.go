@@ -131,6 +131,9 @@ func (timeline Timeline) MergeByPodnameElsePath(path string, lt LocalTimeline) {
 	timeline[metadata.PodName] = lt
 }
 
+// Start returns the time of the first event that has one.
+func (lt LocalTimeline) Start() time.Time { return getfirsttime(lt) }
+
 // MergeTimeline is helpful when log files are split by date, it can be useful to be able to merge content
 // a "timeline" come from a log file. Log files that came from some node should not never have overlapping dates
 func MergeTimeline(t1, t2 LocalTimeline) LocalTimeline {

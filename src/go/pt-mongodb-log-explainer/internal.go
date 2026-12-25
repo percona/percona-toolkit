@@ -86,14 +86,23 @@ func timelineFromPaths(paths []string, regexes types.RegexMap) (types.Timeline, 
 		// we wouldn't want them to be shown as from different nodes
 		if CLI.SkipMerge {
 			timeline[utils.StripControls(displayPath(path))] = localTimeline
-		} else if CLI.MergeByDirectory {
-			timeline.MergeByDirectory(path, localTimeline)
 		} else {
 			byNode = append(byNode, pathTimeline{path, localTimeline})
 		}
 	}
 	if !found {
 		return nil, errNoData
+	}
+	// MergeTimeline drops a log that lies inside the time of the logs merged before it, such
+	// as mongod.log.1 after mongod.log and mongod.log.2.
+	sort.SliceStable(byNode, func(i, j int) bool {
+		return byNode[i].lines.Start().Before(byNode[j].lines.Start())
+	})
+	if CLI.MergeByDirectory {
+		for _, l := range byNode {
+			timeline.MergeByDirectory(l.path, l.lines)
+		}
+		return timeline, nil
 	}
 	return timeline, mergeByNode(timeline, byNode, paths)
 }

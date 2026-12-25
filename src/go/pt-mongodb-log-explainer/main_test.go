@@ -985,3 +985,63 @@ func TestListAndCtxShowTheNodesOfSummary(t *testing.T) {
 		}
 	}
 }
+
+func TestListKeepsEveryRotatedLog(t *testing.T) {
+	state := func(hour, state string) string {
+		return strings.Replace(startLine("n1", "27017"), "T12:", "T"+hour+":", 1) + "\n" + stateLine("2024-06-01T"+hour+":00:05.000Z", state)
+	}
+	dir := filepath.Dir(writeLog(t, "mongod.log", state("14", "PRIMARY")))
+	paths := []string{filepath.Join(dir, "mongod.log"), filepath.Join(dir, "mongod.log.1"), filepath.Join(dir, "mongod.log.2")}
+	for i, text := range []string{state("13", "SECONDARY"), state("12", "RECOVERING")} {
+		if err := os.WriteFile(paths[i+1], []byte(text+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, order := range [][3]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}} {
+		for _, mode := range [][]string{nil, {"--merge-by-directory"}} {
+			args := append(append([]string{"--no-color"}, mode...), "list", "--all", paths[order[0]], paths[order[1]], paths[order[2]])
+			out := string(runTool(t, args, ""))
+			for _, want := range []string{"PRIMARY", "SECONDARY", "RECOVERING"} {
+				if !strings.Contains(out, want) {
+					t.Errorf("order %v %v: %s is missing:\n%s", order, mode, want, out)
+				}
+			}
+		}
+	}
+}
+
+func TestServersWithTheSameHostPort(t *testing.T) {
+	self := func(second, host string) string {
+		return jsonLog("2024-06-01T12:00:0"+second+".000Z", "Found self in config", `{"hostAndPort":"`+host+`:27017"}`)
+	}
+	set := func(name string) string {
+		return jsonLog("2024-06-01T12:00:01.000Z", "New replica set config in use", `{"config":{"_id":"`+name+`","version":1,"members":[{"_id":0,"host":"n1:27017"}]}}`)
+	}
+	state, late := stateLine("2024-06-01T12:00:05.000Z", "PRIMARY"), stateLine("2024-06-01T13:00:05.000Z", "SECONDARY")
+	start, lateStart := startLine("n1", "27017"), strings.Replace(startLine("n1", "27017"), "T12:", "T13:", 1)
+	for name, c := range map[string]struct {
+		logs [][]string
+		want int
+	}{
+		"pods of two namespaces":        {[][]string{{start, self("2", "n1.prod.svc"), state}, {start, self("2", "n1.test.svc"), state}}, 2},
+		"cloned machines":               {[][]string{{start, self("2", "10.0.0.1"), state}, {start, self("2", "10.0.0.2"), state}}, 2},
+		"localhost, one without a name": {[][]string{{start, self("2", "localhost"), state}, {self("1", "localhost"), state}}, 2},
+		"log that fits two sets":        {[][]string{{start, set("rsa"), state}, {start, set("rsb"), state}, {lateStart, late}}, 3},
+	} {
+		var paths []string
+		for _, lines := range c.logs {
+			paths = append(paths, writeLog(t, "mongod.log", lines...))
+		}
+		for range paths {
+			paths = append(paths[1:], paths[0])
+			if out := string(runTool(t, append([]string{"--no-color", "summary"}, paths...), "")); strings.Count(out, "State:") != c.want {
+				t.Errorf("%s: summary: want %d nodes:\n%s", name, c.want, out)
+			}
+			out := string(runTool(t, append([]string{"--no-color", "list", "--all"}, paths...), ""))
+			header, _, _ := strings.Cut(out, "\n")
+			if len(strings.Fields(header)) != c.want+1 || strings.Count(out, "  PRIMARY")+strings.Count(out, "  SECONDARY") != len(paths) {
+				t.Errorf("%s: list: want %d nodes and %d states:\n%s", name, c.want, len(paths), out)
+			}
+		}
+	}
+}

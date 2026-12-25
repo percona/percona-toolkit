@@ -216,20 +216,26 @@ func groupFiles(files []nodeSummary) [][]nodeSummary {
 	for i := range files {
 		files[i].self = files[i].findSelf()
 	}
+	// The result must not depend on the order of the arguments.
+	sort.SliceStable(files, func(i, j int) bool {
+		if !files[i].firstSeen.Equal(files[j].firstSeen) {
+			return files[i].firstSeen.Before(files[j].firstSeen)
+		}
+		return files[i].LogFile < files[j].LogFile
+	})
 
 	var groups [][]nodeSummary
-	for _, f := range files {
-		if portOf(f.HostPort) == "" {
-			continue
+	// Logs that tell most about their node come first, the others then join them.
+	for _, tells := range []func(f nodeSummary) bool{
+		func(f nodeSummary) bool { return f.self != "" },
+		func(f nodeSummary) bool { return f.self == "" && f.RSName != "" },
+		func(f nodeSummary) bool { return f.self == "" && f.RSName == "" },
+	} {
+		for _, f := range files {
+			if portOf(f.HostPort) != "" && tells(f) {
+				groups = f.joinSameHostPort(groups)
+			}
 		}
-		at := slices.IndexFunc(groups, func(group []nodeSummary) bool {
-			return strings.EqualFold(group[0].HostPort, f.HostPort) && f.sameReplicaSet(group)
-		})
-		if at < 0 {
-			at = len(groups)
-			groups = append(groups, nil)
-		}
-		groups[at] = append(groups[at], f)
 	}
 	groups = joinDomains(groups)
 	for _, f := range files {
@@ -258,6 +264,44 @@ func groupFiles(files []nodeSummary) [][]nodeSummary {
 		groups = append(groups, []nodeSummary{f})
 	}
 	return groups
+}
+
+// joinSameHostPort adds a log to the group with the same host:port. Servers can share that
+// too, for example cloned machines or pods of two namespaces.
+func (n nodeSummary) joinSameHostPort(groups [][]nodeSummary) [][]nodeSummary {
+	var fits, best []int
+	for i, group := range groups {
+		if !strings.EqualFold(group[0].HostPort, n.HostPort) || !n.sameReplicaSet(group) {
+			continue
+		}
+		sameSelf := slices.ContainsFunc(group, func(o nodeSummary) bool { return n.self != "" && o.self == n.self })
+		otherSelf := slices.ContainsFunc(group, func(o nodeSummary) bool {
+			return n.self != "" && o.self != "" && !sameHostPort(o.self, n.self) && n.overlaps([]nodeSummary{o})
+		})
+		if otherSelf {
+			continue
+		}
+		fits = append(fits, i)
+		if sameSelf || n.self == "" && !n.overlaps(group) {
+			best = append(best, i)
+		}
+	}
+	if len(best) == 1 {
+		fits = best
+	}
+	if len(fits) == 1 {
+		if at := fits[0]; n.overlaps(groups[at]) && !n.firstSeen.Equal(groups[at][0].firstSeen) {
+			logger.Warn().Str("path", utils.StripControls(displayPath(n.LogFile))).Str("node", utils.StripControls(n.HostPort)).
+				Msg("another log of this node covers the same time. If they are from two servers, use --skip-merge")
+		}
+		groups[fits[0]] = append(groups[fits[0]], n)
+		return groups
+	}
+	if len(fits) > 1 {
+		logger.Warn().Str("path", utils.StripControls(displayPath(n.LogFile))).
+			Msg("this log fits more than one node with the same host name, so it is not joined with the other logs")
+	}
+	return append(groups, []nodeSummary{n})
 }
 
 // joinDomains joins the logs of a node that names itself "n1" in one and "n1.example.com"
@@ -289,10 +333,11 @@ func (n nodeSummary) otherDomain(group []nodeSummary) bool {
 	return n.self != "" && sameHostPort(n.self, n.HostPort) && !sameHostPort(n.self, group[0].HostPort)
 }
 
-// overlaps reports whether both wrote at the same time, which one process cannot do.
+// overlaps reports whether both wrote at the same time, which one process cannot do. Lines
+// around a log rotation can be slightly out of order.
 func (n nodeSummary) overlaps(group []nodeSummary) bool {
 	return slices.ContainsFunc(group, func(o nodeSummary) bool {
-		return n.firstSeen.Before(o.lastSeen) && o.firstSeen.Before(n.lastSeen)
+		return n.firstSeen.Add(time.Second).Before(o.lastSeen) && o.firstSeen.Add(time.Second).Before(n.lastSeen)
 	})
 }
 
@@ -321,10 +366,13 @@ func (n nodeSummary) belongsTo(group []nodeSummary) bool {
 		return false
 	}
 	if n.self != "" {
+		if n.overlaps(group) {
+			return false
+		}
 		known := slices.ContainsFunc(group, func(o nodeSummary) bool { return o.self != "" })
 		return slices.ContainsFunc(group, func(o nodeSummary) bool {
 			return strings.EqualFold(o.HostPort, n.self) || o.self != "" && sameHostPort(o.self, n.self) ||
-				!known && sameHostPort(o.HostPort, n.self) && !n.overlaps(group)
+				!known && sameHostPort(o.HostPort, n.self)
 		})
 	}
 	if !n.named {
@@ -359,16 +407,26 @@ func nodeColumns(paths []string) (map[string]nodeColumn, error) {
 	})
 	candidates := make([][]string, len(groups))
 	named := make([]nodeSummary, len(groups))
-	used := make([]map[string]int, 5)
+	used := make([]map[string]int, 6)
 	for i, group := range groups {
 		n := group[slices.IndexFunc(group, func(f nodeSummary) bool { return f.named })]
 		for _, f := range group {
 			if n.RSName == "" {
 				n.RSName = f.RSName
 			}
+			if n.self == "" {
+				n.self = f.self
+			}
 		}
 		named[i] = n
-		candidates[i] = []string{n.Hostname, n.Hostname + ":" + portOf(n.HostPort), n.HostPort, n.RSName + "/" + n.HostPort, displayPath(n.LogFile)}
+		set, self := n.HostPort, n.HostPort
+		if n.RSName != "" {
+			set = n.RSName + "/" + n.HostPort
+		}
+		if n.self != "" {
+			self = n.self
+		}
+		candidates[i] = []string{n.Hostname, n.Hostname + ":" + portOf(n.HostPort), n.HostPort, set, self, displayPath(n.LogFile)}
 		for level, c := range candidates[i] {
 			if used[level] == nil {
 				used[level] = map[string]int{}
