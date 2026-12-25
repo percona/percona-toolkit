@@ -546,11 +546,13 @@ func TestSummaryJoinsRotatedLogs(t *testing.T) {
 		}
 		return string(runTool(t, args, ""))
 	}
+	// Connection pool lines can name the node itself.
+	self := jsonLog("2024-06-01T13:00:00.000Z", "Connecting", `{"hostAndPort":"n1:27017"}`)
 	old := []string{startLine("n1", "27017"), primary}
 	for _, rotated := range []string{"mongod.log.1", "mongod.log-20240601", "mongod.log.2024-06-01T13-00-00"} {
 		// Either file can be the newer one: mongod renames the old log.
 		for _, files := range []map[string][]string{
-			{"mongod.log": old, rotated: {newer}},
+			{"mongod.log": old, rotated: {self, newer}},
 			{rotated: old, "mongod.log": {newer}},
 		} {
 			out := summary(files)
@@ -571,6 +573,10 @@ func TestSummaryJoinsRotatedLogs(t *testing.T) {
 	later := stateLine("2024-06-01T14:00:00.000Z", "PRIMARY")
 	for name, files := range map[string]map[string][]string{
 		"names the other as peer":  {"mongod.log": old, "mongod.log.1": {peer, later}},
+		"heartbeat to the other":   {"mongod.log": old, "mongod.log.1": {jsonLog("2024-06-01T13:00:00.000Z", "Heartbeat failed after max retries", `{"target":"n1:27017","error":{"code":6,"errmsg":"x"}}`), later}},
+		"syncs from the other":     {"mongod.log": old, "mongod.log.1": {jsonLog("2024-06-01T13:00:00.000Z", "Changed sync source", `{"syncSource":"n1:27017"}`), later}},
+		"peer with its domain":     {"mongod.log": old, "mongod.log.1": {strings.Replace(peer, "n1:27017", "N1.example.com:27017", 1), later}},
+		"text peer":                {"mongod.log": old, "mongod.log.1": {"2024-06-01T13:00:00.000+0000 I  REPL     [r] Member n1:27017 is now in state PRIMARY", "2024-06-01T14:00:00.000+0000 I  REPL     [r] transition to SECONDARY from RECOVERING"}},
 		"written at the same time": {"mongod.log": append(old[:2:2], later), "mongod.log.1": {newer, stateLine("2024-06-01T13:30:00.000Z", "SECONDARY")}},
 		"same short host name":     {"a.log": {startLine("n1.east.com", "27017"), primary}, "b.log": {otherDomain, newer}},
 		"other replica set":        {"mongod.log": {configLine("rsa", "x")}, "mongod.log.1": {strings.Replace(configLine("rsb", "x"), "12:00:01", "13:00:01", 1)}},
@@ -641,6 +647,27 @@ func TestReplicaSetNameCannotCarryControlCharacters(t *testing.T) {
 		out := string(runTool(t, append([]string{"--no-color"}, args...), ""))
 		if strings.ContainsAny(out, "\x1b\u009b\u202e") {
 			t.Errorf("%v printed a control character: %q", args[:1], out)
+		}
+	}
+}
+
+func TestSummaryWarnsWhenJoiningByFileName(t *testing.T) {
+	dir := t.TempDir()
+	current, rotated := filepath.Join(dir, "mongod.log"), filepath.Join(dir, "mongod.log.1")
+	details := strings.Replace(jsonLog("2024-06-01T13:00:00.000Z", "Process Details", `{"port":27017,"host":"n1"}`), `"c":"REPL"`, `"c":"CONTROL"`, 1)
+	if err := os.WriteFile(rotated, []byte(startLine("n1", "27017")+"\n"+stateLine("2024-06-01T12:00:05.000Z", "PRIMARY")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for first, want := range map[string]bool{"": true, details + "\n": false} {
+		if err := os.WriteFile(current, []byte(first+stateLine("2024-06-01T13:00:05.000Z", "SECONDARY")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.Command(toolExecutable, "--no-version-check", "--no-color", "summary", current, rotated).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if strings.Contains(string(out), "by its file name only") != want || strings.Count(string(out), "State:") != 1 {
+			t.Errorf("warning expected: %v, got:\n%s", want, out)
 		}
 	}
 }

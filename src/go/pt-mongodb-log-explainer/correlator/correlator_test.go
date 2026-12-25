@@ -245,6 +245,15 @@ func TestPrimaryBelongsToTheSecondStepDown(t *testing.T) {
 	}
 	evts := sequence(ev("a", "STEPDOWN"), ev("b", "ELECTION_FAIL"), ev("a", "STEPDOWN"), ev("b", "ELECTION_SUCCESS"), ev("b", "PRIMARY_TRANSITION"))
 	Correlate(evts)
+	for _, msg := range []string{"Not becoming primary, we have been superseded already", "Not running for primary, election has been cancelled"} {
+		gaveUp := ev("b", "ELECTION")
+		gaveUp.Details = msg
+		evts := sequence(ev("a", "STEPDOWN"), ev("b", "ELECTION"), gaveUp, ev("a", "STEPDOWN"), ev("b", "ELECTION_SUCCESS"), ev("b", "PRIMARY_TRANSITION"))
+		Correlate(evts)
+		if evts[5].SequenceID != evts[3].SequenceID {
+			t.Errorf("%s: the primary is in chain %q, want %q", msg, evts[5].SequenceID, evts[3].SequenceID)
+		}
+	}
 	retry := func() {
 		// The candidate tries again before the second step down.
 		evts := sequence(ev("a", "STEPDOWN"), ev("b", "ELECTION_FAIL"), ev("b", "ELECTION"), ev("a", "STEPDOWN"), ev("b", "ELECTION_SUCCESS"), ev("b", "PRIMARY_TRANSITION"))

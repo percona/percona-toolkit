@@ -100,8 +100,8 @@ func (s *summary) collectNodes() ([]nodeSummary, error) {
 					firstTS = ev.Time
 				}
 			}
-			if peer := types.DetailField(ev.Details, "peer="); peer != "" {
-				peers[peer] = true
+			if m := peerHost.FindStringSubmatch(line); m != nil {
+				peers[strings.ToLower(m[1]+m[2])] = true
 			}
 			switch {
 			case ev.EventType == "PROCESS_START":
@@ -156,6 +156,11 @@ func (s *summary) collectNodes() ([]nodeSummary, error) {
 	return mergeFiles(files), nil
 }
 
+// peerHost finds the other member in a heartbeat, member state or sync source line. A node
+// never writes its own host:port there, but it does in connection pool lines.
+var peerHost = regexp.MustCompile(`(?:"msg":"Member is[^"]*".*"hostAndPort"|"(?:target|syncSource|newSyncSource|senderHost)"):"([^":]+:[0-9]+)"` +
+	`|(?i:\bMember |heartbeat[^"]* to |sync source candidate: )([^\s",:]+:[0-9]+)`)
+
 // rotatedLog matches the names given by logRotate ("mongod.log.2026-12-24T10-00-00") and
 // by logrotate ("mongod.log.1", "mongod.log-20261224").
 var rotatedLog = regexp.MustCompile(`^(.+\.log)[.-][0-9][0-9T:.-]*$`)
@@ -199,6 +204,10 @@ func mergeFiles(files []nodeSummary) []nodeSummary {
 			}
 		}
 		if count == 1 {
+			if !f.named {
+				logger.Warn().Str("path", utils.StripControls(f.LogFile)).Str("node", groups[fits][0].Hostname).
+					Msg("no host name in this log, joined with the node by its file name only")
+			}
 			groups[fits] = append(groups[fits], f)
 		} else {
 			groups = append(groups, []nodeSummary{f})
@@ -228,8 +237,10 @@ func (n nodeSummary) belongsTo(group []nodeSummary) bool {
 		if n.firstSeen.Before(o.lastSeen) && o.firstSeen.Before(n.lastSeen) {
 			return false
 		}
-		if n.peers[o.HostPort] || o.peers[n.HostPort] {
-			return false
+		for peer := range n.peers {
+			if sameHostPort(peer, o.HostPort) {
+				return false
+			}
 		}
 		if n.named {
 			host, _, _ := strings.Cut(o.HostPort, ":")
@@ -239,6 +250,16 @@ func (n nodeSummary) belongsTo(group []nodeSummary) bool {
 		}
 	}
 	return related
+}
+
+// sameHostPort compares two host:port values. One of them can lack the domain.
+func sameHostPort(a, b string) bool {
+	hostA, portA, _ := strings.Cut(strings.ToLower(a), ":")
+	hostB, portB, _ := strings.Cut(strings.ToLower(b), ":")
+	if portA != portB {
+		return false
+	}
+	return hostA == hostB || strings.HasPrefix(hostA, hostB+".") || strings.HasPrefix(hostB, hostA+".")
 }
 
 // merge adds another log file of the same node. The newer file wins, and the older

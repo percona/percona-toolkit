@@ -267,11 +267,14 @@ func (s *ScanContext) UpdateFromJSONAttr(attr map[string]interface{}, msg, c str
 			s.Version = v
 		}
 	}
-	// "Options set by command line" line: attr.options.replication.replSet, attr.options.net.*
+	// "Options set by command line" line: attr.options.replication, attr.options.net.*
 	if opts, ok := attr["options"].(map[string]interface{}); ok {
 		if repl, ok := opts["replication"].(map[string]interface{}); ok {
-			if rs, ok := repl["replSet"].(string); ok && rs != "" {
-				s.RSName = rs
+			// The command line gives replSet, a config file gives replSetName.
+			for _, key := range []string{"replSet", "replSetName"} {
+				if rs, ok := repl[key].(string); ok && rs != "" {
+					s.RSName = rs
+				}
 			}
 		}
 		if netObj, ok := opts["net"].(map[string]interface{}); ok {

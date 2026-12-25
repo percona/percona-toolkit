@@ -326,3 +326,18 @@ func TestErrorObjectsAreReadable(t *testing.T) {
 		t.Errorf("other objects: %s", got)
 	}
 }
+
+func TestReplSetNameFromConfigFile(t *testing.T) {
+	c := &ScanContext{}
+	ParseLine("a.log", jsonLine("CONTROL", "initandlisten", "Options set by command line", `{"options":{"config":"/etc/mongod.conf","replication":{"replSetName":"rs0"}}}`), c)
+	if c.RSName != "rs0" {
+		t.Errorf("replica set = %q, want rs0", c.RSName)
+	}
+}
+
+func TestAttrTextPrintsLists(t *testing.T) {
+	got := attrText([]interface{}{map[string]interface{}{"code": 6.0, "errmsg": "x"}, "y", map[string]interface{}{"reason": "<z>"}})
+	if want := `[(6): x y {"reason":"<z>"}]`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}

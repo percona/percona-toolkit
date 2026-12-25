@@ -121,6 +121,10 @@ func correlateHeartbeatElection(evts []*types.StructuredEvent) {
 	}
 }
 
+// reGaveUp matches the lines of a candidate that lost or stopped, such as "Not becoming
+// primary, we have been superseded already".
+var reGaveUp = regexp.MustCompile(`(?i)not (?:becoming|running for) primary`)
+
 // correlateStepdownChain: STEPDOWN -> ELECTION -> PRIMARY_TRANSITION within 30s
 func correlateStepdownChain(evts []*types.StructuredEvent) {
 	for i := range evts {
@@ -154,7 +158,7 @@ func correlateStepdownChain(evts []*types.StructuredEvent) {
 				switch {
 				case evts[j].EventType == "ELECTION_SUCCESS":
 					lost = false
-				case evts[j].EventType == "ELECTION_FAIL", strings.Contains(evts[j].Details, "insufficient votes"):
+				case evts[j].EventType == "ELECTION_FAIL", reGaveUp.MatchString(evts[j].Details):
 					lost = true // the lines of a retry do not change this
 				}
 				if !tagged {

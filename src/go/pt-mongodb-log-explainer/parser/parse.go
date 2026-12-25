@@ -284,7 +284,7 @@ func classifyJSON(msg, c string, attr map[string]interface{}, ctx *ScanContext) 
 			details = fmt.Sprintf("%s isDryRun=%v", msg, dry)
 		}
 		return "ELECTION_FAIL", types.CatRole, types.StatusFailure, details
-	case strings.Contains(lm, "we received insufficient votes") || strings.Contains(lm, "not becoming primary"):
+	case strings.Contains(lm, "not running for primary") || strings.Contains(lm, "not becoming primary"):
 		return "ELECTION", types.CatRole, types.StatusInfo, msg
 	case strings.Contains(lm, "dry election"):
 		return "ELECTION", types.CatRole, types.StatusInfo, jsonAttrSummary(attr, msg)
@@ -491,7 +491,7 @@ func parseTextLine(path, line string, ctx *ScanContext) *types.StructuredEvent {
 		et, cat, st, details = "STEPDOWN", types.CatRole, types.StatusWarn, shorten(line, 200)
 	case isElectionLost(low):
 		et, cat, st, details = "ELECTION_FAIL", types.CatRole, types.StatusFailure, shorten(line, 200)
-	case strings.Contains(low, "we received insufficient votes") || strings.Contains(low, "not becoming primary"):
+	case strings.Contains(low, "not running for primary") || strings.Contains(low, "not becoming primary"):
 		et, cat, st, details = "ELECTION", types.CatRole, types.StatusInfo, shorten(line, 200)
 	case strings.Contains(low, "dry election"):
 		et, cat, st, details = "ELECTION", types.CatRole, types.StatusInfo, shorten(line, 200)
@@ -869,9 +869,18 @@ func attrText(v interface{}) string {
 		if text := errorText(x); text != "" {
 			return text
 		}
-		if out, err := json.Marshal(x); err == nil {
-			return stripControls(string(out))
+		var out strings.Builder
+		enc := json.NewEncoder(&out)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(x); err == nil {
+			return stripControls(strings.TrimSpace(out.String()))
 		}
+	case []interface{}:
+		items := make([]string, len(x))
+		for i, item := range x {
+			items[i] = attrText(item)
+		}
+		return "[" + strings.Join(items, " ") + "]"
 	}
 	return fmt.Sprintf("%v", v)
 }
