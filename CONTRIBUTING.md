@@ -204,6 +204,14 @@ For some of MongoDB and PostgreSQL tools, you need to start the sandbox. Run com
 
 cd into the individual tool directory, and run `go test ./...`.
 
+On Ubuntu and Debian with MySQL installed, the AppArmor profile of the host for `mysqld` also blocks `mysqld` inside the k3d clusters that the `pt-k8s-debug-collector` tests create, so the `pxc` and `ps` pods never become ready. Unload the profile before the tests:
+
+```
+sudo apparmor_parser -R /etc/apparmor.d/usr.sbin.mysqld
+```
+
+To load it again, run `sudo apparmor_parser /etc/apparmor.d/usr.sbin.mysqld`.
+
 #### Stopping the Sandbox
 
 Run `make env-down`.

@@ -51,6 +51,33 @@ func WaitForAllStatefulSetReady(ctx context.Context, client kubernetes.Interface
 	})
 }
 
+func PodStates(ctx context.Context, client kubernetes.Interface, namespace string) string {
+	pods, err := client.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return err.Error()
+	}
+
+	var b strings.Builder
+	for _, pod := range pods.Items {
+		fmt.Fprintf(&b, "pod %s: %s\n", pod.Name, pod.Status.Phase)
+		for _, c := range pod.Status.Conditions {
+			if c.Status != corev1.ConditionTrue && c.Message != "" {
+				fmt.Fprintf(&b, "  %s: %s\n", c.Type, c.Message)
+			}
+		}
+		for _, c := range append(pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses...) {
+			if c.State.Waiting != nil {
+				fmt.Fprintf(&b, "  %s: %s %s\n", c.Name, c.State.Waiting.Reason, c.State.Waiting.Message)
+			}
+			if t := c.LastTerminationState.Terminated; t != nil {
+				fmt.Fprintf(&b, "  %s: restarted %d times, last exit %d %s\n", c.Name, c.RestartCount, t.ExitCode, t.Reason)
+			}
+		}
+	}
+
+	return b.String()
+}
+
 func WaitForAllPodsReady(
 	ctx context.Context,
 	client kubernetes.Interface,
