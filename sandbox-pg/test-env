@@ -15,8 +15,15 @@ MAX_SOCKET_PATH=103
 PG_HOST=127.0.0.1
 PG_USER=postgres
 PG_PASS=root
-SOURCE_PORT=${PG_SOURCE_PORT:-65432}
-REPLICA_PORT=${PG_REPLICA_PORT:-65433}
+
+saved_setting() {
+    [ -d "$BASE_DIR" ] && [ -f "$ENV_FILE" ] && sed -n "s/^$1=//p" "$ENV_FILE"
+}
+
+SOURCE_PORT=${PG_SOURCE_PORT:-$(saved_setting PG_SOURCE_PORT)}
+SOURCE_PORT=${SOURCE_PORT:-65432}
+REPLICA_PORT=${PG_REPLICA_PORT:-$(saved_setting PG_REPLICA_PORT)}
+REPLICA_PORT=${REPLICA_PORT:-65433}
 DATABASES="pagila pt_test"
 
 err() {
