@@ -85,7 +85,7 @@ func parseEnvFile(r io.Reader) map[string]string {
 		if !found || key == "" {
 			continue
 		}
-		vars[key] = strings.TrimSpace(value)
+		vars[key] = strings.Trim(strings.TrimSpace(value), "'")
 	}
 
 	return vars

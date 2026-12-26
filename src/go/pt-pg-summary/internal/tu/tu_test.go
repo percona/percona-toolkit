@@ -26,6 +26,7 @@ export PG_SOURCE_PORT=65432
 export PG_REPLICA_PORT=65433
 export PG_SOCKET_DIR=
 PG_NO_EXPORT_PREFIX=fine
+PG_SSL_DIR='/tmp/pg tests/ssl'
 
   export PG_INDENTED=yes
 `
@@ -38,6 +39,7 @@ PG_NO_EXPORT_PREFIX=fine
 		"PG_REPLICA_PORT":     "65433",
 		"PG_SOCKET_DIR":       "",
 		"PG_NO_EXPORT_PREFIX": "fine",
+		"PG_SSL_DIR":          "/tmp/pg tests/ssl",
 		"PG_INDENTED":         "yes",
 	}
 

@@ -39,7 +39,7 @@ type Test struct {
 }
 
 func (test Test) dsn(dbName string) string {
-	return fmt.Sprintf("host=%s port=%s user=%s password=%s sslmode=disable dbname=%s",
+	return fmt.Sprintf("host='%s' port=%s user=%s password=%s sslmode=disable dbname=%s",
 		test.host, test.port, test.username, test.password, dbName)
 }
 

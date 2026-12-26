@@ -59,7 +59,7 @@ from there:
 ```sh
 . /tmp/pt-pg-sandbox/env
 PGPASSWORD=$PG_PASSWORD psql -h $PG_IPV4_HOST -p $PG_SOURCE_PORT -U $PG_USERNAME pagila
-psql -h $PG_SOCKET_DIR -p $PG_REPLICA_PORT -U $PG_USERNAME pagila
+psql -h "$PG_SOCKET_DIR" -p $PG_REPLICA_PORT -U $PG_USERNAME pagila
 ```
 
 TCP connections need the password, connections over the Unix socket do not.
