@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -101,6 +102,49 @@ func TestConnection(t *testing.T) {
 			skipIfNoSocket(t, test)
 			db := connectTo(t, test, "postgres")
 			db.Close()
+		})
+	}
+}
+
+func TestSSLConnection(t *testing.T) {
+	skipIfNoSandbox(t)
+	if tu.SSLDir == "" {
+		t.Skip("PostgreSQL is built without SSL")
+	}
+
+	port, err := strconv.Atoi(tu.SourcePort)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dsn := buildConnString(connOpts{
+		Host: tu.IPv4Host, Port: port, User: tu.Username, Password: config.StdinRequestString(tu.Password),
+	}, "postgres")
+	verifyFull := fmt.Sprintf("%s sslmode=verify-full sslrootcert='%s/ca.crt'", dsn, tu.SSLDir)
+
+	for _, test := range []struct {
+		name     string
+		dsn      string
+		clientDN string
+	}{
+		{"no_disable_ssl", dsn, ""},
+		{"verify_full", verifyFull, ""},
+		{"client_certificate", fmt.Sprintf("%s sslcert='%[2]s/client.crt' sslkey='%[2]s/client.key'", verifyFull, tu.SSLDir), "/CN=" + tu.Username},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			db, err := connect(test.dsn)
+			if err != nil {
+				t.Fatalf("Cannot connect using %q: %s", test.dsn, err)
+			}
+			defer db.Close()
+
+			var ssl bool
+			var clientDN sql.NullString
+			if err := db.QueryRow("SELECT ssl, client_dn FROM pg_stat_ssl WHERE pid = pg_backend_pid()").Scan(&ssl, &clientDN); err != nil {
+				t.Fatalf("pg_stat_ssl: %s", err)
+			}
+			if !ssl || clientDN.String != test.clientDN {
+				t.Errorf("ssl = %v, client_dn = %q, want true and %q", ssl, clientDN.String, test.clientDN)
+			}
 		})
 	}
 }
