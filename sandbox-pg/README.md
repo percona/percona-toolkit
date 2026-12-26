@@ -84,4 +84,7 @@ sandbox-pg/test-env load "host=db.example.com user=postgres dbname=postgres"
 sandbox-pg/test-env clean "host=db.example.com user=postgres dbname=postgres"
 ```
 
-`clean` drops the `pagila` and `pt_test` databases on that server.
+The user needs the right to create databases, the server does not need a
+`postgres` role. `clean` drops the `pagila` and `pt_test` databases on that
+server and needs PostgreSQL 13 or newer there. If `load` fails, run `clean`
+before the next `load`.
