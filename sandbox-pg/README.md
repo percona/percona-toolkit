@@ -34,6 +34,9 @@ sandbox-pg/test-env checkconfig   # verify the prerequisites
 make -C src/go test-pg            # build, start the sandbox, run the tests, stop it
 ```
 
+`test-pg` is a target of the Makefile in `src/go`. The Makefile that
+`perl Makefile.PL` generates in the top directory does not have it.
+
 `make test-pg` uses a sandbox that is already running and leaves it running.
 `sandbox-pg/test-env test` does the same without building `bin/pt-pg-summary`.
 
