@@ -99,6 +99,26 @@ my $by_table = [
    [ 'delete from audit where sleep(1)=0 and id=1', undef ],
    [ 'LOAD DATA', undef ],
 ];
+my $x        = "(repeat('x',100))";
+my $original = [
+   [ "insert into orders(status) values " . join(',', ($x) x 5), 5 ],
+   [ "update orders set status='paid' where id<=2", 4 ],  # 2 by trigger
+   [ "insert into items values(1,'a;\\n# at 123\\n### DELETE FROM `x`.`y`'),(2,'b')", 2 ],
+   [ "update items set v='z'\n where id=1", 1 ],
+   [ "delete from orders where id=5", 1 ],
+   [ "delete from orders where id=4", 1 ],
+   [ "update orders set status='sbr' where id=3", undef ],
+   [ "insert into items values(101,'it\\'s a; #x')", 1 ],
+   [ "insert into items values(102,'who\\'s\tb\\\\')", 1 ],
+   [ "insert into items\r\nvalues(103,'c')", 1 ],
+   [ "insert into items values(104,'d') on duplicate key update v='d'", 1 ],
+   # 105 was rolled back to a savepoint, so it is not in the log.
+   [ "insert into items values(106,'f')", 1 ],
+   [ "insert into items values(107,'g')", 1 ],  # XA
+   [ 'delete from audit where sleep(1)=0 and id=1', undef ],
+   [ 'LOAD DATA', undef ],
+];
+
 my ($e, $w, $done);
 foreach my $version (qw(8.4 9.7)) {
    my $file = "$sample/binlog-row-$version";
@@ -150,6 +170,15 @@ is_deeply(
 is(scalar @$w, 1, 'Rows not decoded: warns once');
 like($w->[0], qr/mysqlbinlog --verbose/, 'Rows not decoded: warning says what to do');
 
+# With binlog_rows_query_log_events the original SQL is in the log.
+foreach my $version (qw(8.4)) {
+   my $file = "$sample/binlog-row-$version-vv.txt";
+   ($e, $w) = parse($file);
+   is_deeply(dml($e), $original, "$version: original SQL, one event per statement");
+   is_deeply($w, [], "$version: no warnings with original SQL");
+   is(bad_resumes($file), 0, "$version: can start after any event with original SQL");
+}
+
 # The same parser is used for all files.
 my $p = RowBinaryLogParser->new();
 parse("$sample/binlog-row-8.4-v.txt", $p);
@@ -166,9 +195,19 @@ is_deeply($w, [], 'No warnings for a statement-based log');
 # #############################################################################
 # Misleading, damaged and unusual input.
 # #############################################################################
-my $sql = "insert into t values ('\n# at 5\n" . sprintf($hdr, 5, "Write_rows: table id 9 $end")
+my $sql = "insert into t values ('a\nat 999\n"
+   . sprintf($hdr, 5, 'Xid = 1') . "### DELETE FROM `x`.`y`\n\n/*!*/;\n')";
+(my $commented = $sql) =~ s/^/# /mg;
+my $log = $start . ev(50, 'Rows_query', "$commented\n") . $map
+   . ev(150, "Write_rows: table id 9 $end", "### INSERT INTO `d`.`t`\n### SET\n###   \@1=1\n")
+   . ev(200, 'Xid = 7', "COMMIT/*!*/;\n");
+($e, $w) = parse(\$log);
+is_deeply(dml($e), [ [ $sql, 1 ] ], 'Original SQL which looks like binlog events');
+is($e->[0]->{offset}, 50, 'Offset is not taken from the SQL');
+
+$sql = "insert into t values ('\n# at 5\n" . sprintf($hdr, 5, "Write_rows: table id 9 $end")
    . "### INSERT INTO `d`.`t`\n')";
-my $log = $start . ev(50, "Query\tthread_id=1\texec_time=3\terror_code=0",
+$log = $start . ev(50, "Query\tthread_id=1\texec_time=3\terror_code=0",
    "SET TIMESTAMP=1/*!*/;\n$sql\n/*!*/;\n");
 ($e, $w) = parse(\$log);
 is_deeply(dml($e), [ [ $sql, undef ] ], 'Statement which looks like row events');
@@ -195,6 +234,11 @@ is_deeply(
 );
 is($e->[1]->{db}, 'a`b', 'Quoted db');
 is_deeply($w, [], 'No warnings');
+
+$log = $start . ev(50, 'Rows_query', "# update t\n") . $map
+   . ev(150, 'Xid = 7', "COMMIT/*!*/;\n");
+($e, $w) = parse(\$log);
+is_deeply([ $e, $w ], [ [], [] ], 'Statement without row events');
 
 $log = '';
 ($e, $w, $done) = parse(\$log);

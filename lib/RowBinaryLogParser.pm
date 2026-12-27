@@ -27,9 +27,11 @@
 #
 # One statement can write many row events (they are split at
 # binlog_row_event_max_size) for many tables (joins, triggers), so row events
-# are collected until the one flagged STMT_END_F.  Then one event for each
-# operation and table is returned, because it is not possible to know which
-# table the statement itself named.
+# are collected until the one flagged STMT_END_F.  Then:
+#   * if the log has a Rows_query event (binlog_rows_query_log_events=ON and
+#     mysqlbinlog -vv), one event with the original SQL is returned;
+#   * else, one event for each operation and table is returned, because it is
+#     not possible to know which table the statement itself named.
 package RowBinaryLogParser;
 
 use strict;
@@ -69,6 +71,7 @@ sub _reset {
    $self->{offset}     = undef;  # last "# at N"
    $self->{hdr}        = undef;  # current binlog event header
    $self->{sql}        = undef;  # lines of an unfinished SQL statement
+   $self->{rows_query} = undef;  # lines of original SQL being read
    $self->{stmt}       = undef;  # current row-based statement
    $self->{db}         = undef;  # last USE
    $self->{thread_id}  = undef;
@@ -122,7 +125,8 @@ sub parse_event {
       my $pos = $self->{pos};
       $self->{pos} += length($line);
       chomp $line;
-      $line =~ s/\r\z//;
+      # The original SQL can have its own \r\n.
+      $line =~ s/\r\z// unless $self->{rows_query};
       $self->_parse_line($line, $pos);
    }
 
@@ -150,8 +154,18 @@ sub _parse_line {
       return;
    }
 
+   # In the original SQL, "# " is before each line, so a header in the SQL is
+   # "# #260101..." and cannot be confused with a real one.  But "at 123" in
+   # the SQL is the same as a real offset, so lines are collected until a real
+   # header, and then the last "# at N", which belongs to it, is removed.
+   if ( $self->{rows_query} && $line =~ m/^# (.*)$/ ) {
+      push @{$self->{rows_query}}, $1;
+      return;
+   }
+
    if ( $line =~ $header ) {
       my ($ts, $server_id, $end_log_pos, $rest) = ($1, $2, $3, $4);
+      $self->_end_rows_query();
       $self->_end_statement() if $self->{stmt} && $self->{stmt}->{ended};
       $self->{hdr} = {
          pos_in_log  => $pos,
@@ -196,7 +210,11 @@ sub _parse_header {
    $hdr->{type} = $type = defined $type ? $type : '';
    PTDEBUG && _d('Event type:', $type, 'at', $hdr->{offset});
 
-   if ( $type eq 'Table_map' ) {
+   if ( $type eq 'Rows_query' ) {
+      $self->_new_statement();
+      $self->{rows_query} = [];
+   }
+   elsif ( $type eq 'Table_map' ) {
       my ($table, $id) = $rest =~ m/($ident\.$ident) mapped to number (\d+)/;
       $self->_new_statement() if !$self->{stmt};
       $self->{stmt}->{tables}->{$id} = $table if defined $id;
@@ -252,6 +270,21 @@ sub _add_target {
    return $stmt->{target}->{$arg};
 }
 
+sub _end_rows_query {
+   my ( $self ) = @_;
+   my $lines = $self->{rows_query};
+   return unless $lines;
+   $self->{rows_query} = undef;
+   if ( @$lines && $lines->[-1] =~ m/^at (\d+)$/ ) {
+      $self->{offset} = $1;
+      pop @$lines;
+   }
+   my $sql = join("\n", @$lines);
+   $sql =~ s/[\s;]+\z//;
+   $self->{stmt}->{sql} = $sql if $self->{stmt} && length $sql;
+   return;
+}
+
 # Queue the events for the current row-based statement.
 sub _end_statement {
    my ( $self ) = @_;
@@ -269,8 +302,22 @@ sub _end_statement {
          . "mysqlbinlog --verbose --base64-output=DECODE-ROWS\n";
    }
 
-   foreach my $target ( @{$stmt->{targets}} ) {
-      $self->_queue_event($stmt->{hdr}, %$target);
+   if ( $stmt->{sql} ) {
+      # Only the server knows the statement's default db, but if all its
+      # tables are in one db then that is as good.
+      my %dbs = map { $_->{db} => 1 } @{$stmt->{targets}};
+      my ($db, @others) = keys %dbs;
+      $self->_queue_event(
+         $stmt->{hdr},
+         arg  => $stmt->{sql},
+         db   => @others ? undef : $db,
+         rows => $stmt->{rows},
+      );
+   }
+   else {
+      foreach my $target ( @{$stmt->{targets}} ) {
+         $self->_queue_event($stmt->{hdr}, %$target);
+      }
    }
    return;
 }
@@ -350,6 +397,7 @@ sub _queue_event {
 
 sub _end_of_input {
    my ( $self ) = @_;
+   $self->_end_rows_query();
    $self->_end_statement();
    if ( $self->{sql} ) {
       warn "Input ends inside a SQL statement; the statement is ignored\n";

@@ -1,0 +1,585 @@
+# The proper term is pseudo_replica_mode, but we use this compatibility alias
+# to make the statement usable on server versions 8.0.24 and older.
+/*!50530 SET @@SESSION.PSEUDO_SLAVE_MODE=1*/;
+/*!50003 SET @OLD_COMPLETION_TYPE=@@COMPLETION_TYPE,COMPLETION_TYPE=0*/;
+DELIMITER /*!*/;
+# at 4
+#261226 21:18:27 server id 1  end_log_pos 127 CRC32 0x72721cb1 	Start: binlog v 4, server v 8.4.13-13 created 261226 21:18:27
+# at 127
+#261226 21:18:27 server id 1  end_log_pos 158 CRC32 0x37c762a5 	Previous-GTIDs
+# [empty]
+# at 158
+#261226 21:18:27 server id 1  end_log_pos 235 CRC32 0xf437f358 	Anonymous_GTID	last_committed=0	sequence_number=1	rbr_only=no	original_committed_timestamp=1798348707830540	immediate_commit_timestamp=1798348707830540	transaction_length=191
+# original_commit_timestamp=1798348707830540 (2026-12-26 21:18:27.830540 PST)
+# immediate_commit_timestamp=1798348707830540 (2026-12-26 21:18:27.830540 PST)
+/*!80001 SET @@session.original_commit_timestamp=1798348707830540*//*!*/;
+/*!80014 SET @@session.original_server_version=80413*//*!*/;
+/*!80014 SET @@session.immediate_server_version=80413*//*!*/;
+SET @@SESSION.GTID_NEXT= 'ANONYMOUS'/*!*/;
+# at 235
+#261226 21:18:27 server id 1  end_log_pos 349 CRC32 0x128b0d80 	Query	thread_id=15	exec_time=0	error_code=0	Xid = 71
+SET TIMESTAMP=1798348707/*!*/;
+SET @@session.pseudo_thread_id=15/*!*/;
+SET @@session.foreign_key_checks=1, @@session.sql_auto_is_null=0, @@session.unique_checks=1, @@session.autocommit=1/*!*/;
+SET @@session.sql_mode=1168113696/*!*/;
+SET @@session.auto_increment_increment=1, @@session.auto_increment_offset=1/*!*/;
+/*!\C latin1 *//*!*/;
+SET @@session.character_set_client=8,@@session.collation_connection=8,@@session.collation_server=255/*!*/;
+SET @@session.lc_time_names=0/*!*/;
+SET @@session.collation_database=DEFAULT/*!*/;
+/*!80011 SET @@session.default_collation_for_utf8mb4=255*//*!*/;
+drop database if exists shop
+/*!*/;
+# at 349
+#261226 21:18:27 server id 1  end_log_pos 426 CRC32 0xaaec9940 	Anonymous_GTID	last_committed=1	sequence_number=2	rbr_only=no	original_committed_timestamp=1798348707835867	immediate_commit_timestamp=1798348707835867	transaction_length=185
+# original_commit_timestamp=1798348707835867 (2026-12-26 21:18:27.835867 PST)
+# immediate_commit_timestamp=1798348707835867 (2026-12-26 21:18:27.835867 PST)
+/*!80001 SET @@session.original_commit_timestamp=1798348707835867*//*!*/;
+/*!80014 SET @@session.original_server_version=80413*//*!*/;
+/*!80014 SET @@session.immediate_server_version=80413*//*!*/;
+SET @@SESSION.GTID_NEXT= 'ANONYMOUS'/*!*/;
+# at 426
+#261226 21:18:27 server id 1  end_log_pos 534 CRC32 0x556675c5 	Query	thread_id=15	exec_time=0	error_code=0	Xid = 73
+SET TIMESTAMP=1798348707/*!*/;
+/*!80016 SET @@session.default_table_encryption=0*//*!*/;
+create database shop
+/*!*/;
+# at 534
+#261226 21:18:27 server id 1  end_log_pos 611 CRC32 0xdedfdf75 	Anonymous_GTID	last_committed=2	sequence_number=3	rbr_only=no	original_committed_timestamp=1798348707841255	immediate_commit_timestamp=1798348707841255	transaction_length=240
+# original_commit_timestamp=1798348707841255 (2026-12-26 21:18:27.841255 PST)
+# immediate_commit_timestamp=1798348707841255 (2026-12-26 21:18:27.841255 PST)
+/*!80001 SET @@session.original_commit_timestamp=1798348707841255*//*!*/;
+/*!80014 SET @@session.original_server_version=80413*//*!*/;
+/*!80014 SET @@session.immediate_server_version=80413*//*!*/;
+SET @@SESSION.GTID_NEXT= 'ANONYMOUS'/*!*/;
+# at 611
+#261226 21:18:27 server id 1  end_log_pos 774 CRC32 0x3034d393 	Query	thread_id=15	exec_time=0	error_code=0	Xid = 75
+use `shop`/*!*/;
+SET TIMESTAMP=1798348707/*!*/;
+/*!80013 SET @@session.sql_require_primary_key=0*//*!*/;
+create table orders(id int primary key auto_increment, status varchar(300))
+/*!*/;
+# at 774
+#261226 21:18:27 server id 1  end_log_pos 851 CRC32 0xf436beb8 	Anonymous_GTID	last_committed=3	sequence_number=4	rbr_only=no	original_committed_timestamp=1798348707847929	immediate_commit_timestamp=1798348707847929	transaction_length=227
+# original_commit_timestamp=1798348707847929 (2026-12-26 21:18:27.847929 PST)
+# immediate_commit_timestamp=1798348707847929 (2026-12-26 21:18:27.847929 PST)
+/*!80001 SET @@session.original_commit_timestamp=1798348707847929*//*!*/;
+/*!80014 SET @@session.original_server_version=80413*//*!*/;
+/*!80014 SET @@session.immediate_server_version=80413*//*!*/;
+SET @@SESSION.GTID_NEXT= 'ANONYMOUS'/*!*/;
+# at 851
+#261226 21:18:27 server id 1  end_log_pos 1001 CRC32 0x2dc0ce09 	Query	thread_id=15	exec_time=0	error_code=0	Xid = 76
+SET TIMESTAMP=1798348707/*!*/;
+/*!80013 SET @@session.sql_require_primary_key=0*//*!*/;
+create table audit(id int primary key auto_increment, oid int)
+/*!*/;
+# at 1001
+#261226 21:18:27 server id 1  end_log_pos 1078 CRC32 0x1a26087e 	Anonymous_GTID	last_committed=4	sequence_number=5	rbr_only=no	original_committed_timestamp=1798348707853828	immediate_commit_timestamp=1798348707853828	transaction_length=211
+# original_commit_timestamp=1798348707853828 (2026-12-26 21:18:27.853828 PST)
+# immediate_commit_timestamp=1798348707853828 (2026-12-26 21:18:27.853828 PST)
+/*!80001 SET @@session.original_commit_timestamp=1798348707853828*//*!*/;
+/*!80014 SET @@session.original_server_version=80413*//*!*/;
+/*!80014 SET @@session.immediate_server_version=80413*//*!*/;
+SET @@SESSION.GTID_NEXT= 'ANONYMOUS'/*!*/;
+# at 1078
+#261226 21:18:27 server id 1  end_log_pos 1212 CRC32 0xea9bc959 	Query	thread_id=15	exec_time=0	error_code=0	Xid = 77
+SET TIMESTAMP=1798348707/*!*/;
+/*!80013 SET @@session.sql_require_primary_key=0*//*!*/;
+create table items(id int primary key, v text)
+/*!*/;
+# at 1212
+#261226 21:18:27 server id 1  end_log_pos 1291 CRC32 0x23ef2623 	Anonymous_GTID	last_committed=5	sequence_number=6	rbr_only=no	original_committed_timestamp=1798348707855637	immediate_commit_timestamp=1798348707855637	transaction_length=303
+# original_commit_timestamp=1798348707855637 (2026-12-26 21:18:27.855637 PST)
+# immediate_commit_timestamp=1798348707855637 (2026-12-26 21:18:27.855637 PST)
+/*!80001 SET @@session.original_commit_timestamp=1798348707855637*//*!*/;
+/*!80014 SET @@session.original_server_version=80413*//*!*/;
+/*!80014 SET @@session.immediate_server_version=80413*//*!*/;
+SET @@SESSION.GTID_NEXT= 'ANONYMOUS'/*!*/;
+# at 1291
+#261226 21:18:27 server id 1  end_log_pos 1515 CRC32 0xfd1ca501 	Query	thread_id=15	exec_time=0	error_code=0	Xid = 78
+SET TIMESTAMP=1798348707.854321/*!*/;
+CREATE DEFINER=`root`@`localhost` trigger tr after update on orders for each row insert into audit(oid) values(new.id)
+/*!*/;
+# at 1515
+#261226 21:18:27 server id 1  end_log_pos 1594 CRC32 0xc74b6523 	Anonymous_GTID	last_committed=6	sequence_number=7	rbr_only=yes	original_committed_timestamp=1798348707857432	immediate_commit_timestamp=1798348707857432	transaction_length=1032
+/*!50718 SET TRANSACTION ISOLATION LEVEL READ COMMITTED*//*!*/;
+# original_commit_timestamp=1798348707857432 (2026-12-26 21:18:27.857432 PST)
+# immediate_commit_timestamp=1798348707857432 (2026-12-26 21:18:27.857432 PST)
+/*!80001 SET @@session.original_commit_timestamp=1798348707857432*//*!*/;
+/*!80014 SET @@session.original_server_version=80413*//*!*/;
+/*!80014 SET @@session.immediate_server_version=80413*//*!*/;
+SET @@SESSION.GTID_NEXT= 'ANONYMOUS'/*!*/;
+# at 1594
+#261226 21:18:27 server id 1  end_log_pos 1669 CRC32 0xf1cbb19b 	Query	thread_id=15	exec_time=0	error_code=0
+SET TIMESTAMP=1798348707/*!*/;
+BEGIN
+/*!*/;
+# at 1669
+#261226 21:18:27 server id 1  end_log_pos 1816 CRC32 0x50d85ff8 	Rows_query
+# insert into orders(status) values (repeat('x',100)),(repeat('x',100)),(repeat('x',100)),(repeat('x',100)),(repeat('x',100))
+# at 1816
+#261226 21:18:27 server id 1  end_log_pos 1876 CRC32 0x6ef0ca8d 	Table_map: `shop`.`orders` mapped to number 97
+# has_generated_invisible_primary_key=0
+# at 1876
+#261226 21:18:27 server id 1  end_log_pos 2125 CRC32 0xae5092d6 	Write_rows: table id 97
+# at 2125
+#261226 21:18:27 server id 1  end_log_pos 2374 CRC32 0xad70778c 	Write_rows: table id 97
+# at 2374
+#261226 21:18:27 server id 1  end_log_pos 2516 CRC32 0x31eea2cf 	Write_rows: table id 97 flags: STMT_END_F
+### INSERT INTO `shop`.`orders`
+### SET
+###   @1=1 /* INT meta=0 nullable=0 is_null=0 */
+###   @2='xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' /* VARSTRING(1200) meta=1200 nullable=1 is_null=0 */
+### INSERT INTO `shop`.`orders`
+### SET
+###   @1=2 /* INT meta=0 nullable=0 is_null=0 */
+###   @2='xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' /* VARSTRING(1200) meta=1200 nullable=1 is_null=0 */
+### INSERT INTO `shop`.`orders`
+### SET
+###   @1=3 /* INT meta=0 nullable=0 is_null=0 */
+###   @2='xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' /* VARSTRING(1200) meta=1200 nullable=1 is_null=0 */
+### INSERT INTO `shop`.`orders`
+### SET
+###   @1=4 /* INT meta=0 nullable=0 is_null=0 */
+###   @2='xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' /* VARSTRING(1200) meta=1200 nullable=1 is_null=0 */
+### INSERT INTO `shop`.`orders`
+### SET
+###   @1=5 /* INT meta=0 nullable=0 is_null=0 */
+###   @2='xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' /* VARSTRING(1200) meta=1200 nullable=1 is_null=0 */
+# at 2516
+#261226 21:18:27 server id 1  end_log_pos 2547 CRC32 0xe8bffd96 	Xid = 79
+COMMIT/*!*/;
+# at 2547
+#261226 21:18:27 server id 1  end_log_pos 2626 CRC32 0xaf836fc3 	Anonymous_GTID	last_committed=7	sequence_number=8	rbr_only=yes	original_committed_timestamp=1798348707858988	immediate_commit_timestamp=1798348707858988	transaction_length=769
+/*!50718 SET TRANSACTION ISOLATION LEVEL READ COMMITTED*//*!*/;
+# original_commit_timestamp=1798348707858988 (2026-12-26 21:18:27.858988 PST)
+# immediate_commit_timestamp=1798348707858988 (2026-12-26 21:18:27.858988 PST)
+/*!80001 SET @@session.original_commit_timestamp=1798348707858988*//*!*/;
+/*!80014 SET @@session.original_server_version=80413*//*!*/;
+/*!80014 SET @@session.immediate_server_version=80413*//*!*/;
+SET @@SESSION.GTID_NEXT= 'ANONYMOUS'/*!*/;
+# at 2626
+#261226 21:18:27 server id 1  end_log_pos 2710 CRC32 0xecc2d957 	Query	thread_id=15	exec_time=0	error_code=0
+SET TIMESTAMP=1798348707/*!*/;
+BEGIN
+/*!*/;
+# at 2710
+#261226 21:18:27 server id 1  end_log_pos 2777 CRC32 0x33aec0ba 	Rows_query
+# update orders set status='paid' where id<=2
+# at 2777
+#261226 21:18:27 server id 1  end_log_pos 2837 CRC32 0x0cfbf3a1 	Table_map: `shop`.`orders` mapped to number 97
+# has_generated_invisible_primary_key=0
+# at 2837
+#261226 21:18:27 server id 1  end_log_pos 2889 CRC32 0x3752c449 	Table_map: `shop`.`audit` mapped to number 98
+# has_generated_invisible_primary_key=0
+# at 2889
+#261226 21:18:27 server id 1  end_log_pos 3043 CRC32 0x1fe85d70 	Update_rows: table id 97
+# at 3043
+#261226 21:18:27 server id 1  end_log_pos 3087 CRC32 0xe8184091 	Write_rows: table id 98
+# at 3087
+#261226 21:18:27 server id 1  end_log_pos 3241 CRC32 0xbff789dc 	Update_rows: table id 97
+# at 3241
+#261226 21:18:27 server id 1  end_log_pos 3285 CRC32 0xb0a28357 	Write_rows: table id 98 flags: STMT_END_F
+### UPDATE `shop`.`orders`
+### WHERE
+###   @1=1 /* INT meta=0 nullable=0 is_null=0 */
+###   @2='xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' /* VARSTRING(1200) meta=1200 nullable=1 is_null=0 */
+### SET
+###   @1=1 /* INT meta=0 nullable=0 is_null=0 */
+###   @2='paid' /* VARSTRING(1200) meta=1200 nullable=1 is_null=0 */
+### INSERT INTO `shop`.`audit`
+### SET
+###   @1=1 /* INT meta=0 nullable=0 is_null=0 */
+###   @2=1 /* INT meta=0 nullable=1 is_null=0 */
+### UPDATE `shop`.`orders`
+### WHERE
+###   @1=2 /* INT meta=0 nullable=0 is_null=0 */
+###   @2='xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' /* VARSTRING(1200) meta=1200 nullable=1 is_null=0 */
+### SET
+###   @1=2 /* INT meta=0 nullable=0 is_null=0 */
+###   @2='paid' /* VARSTRING(1200) meta=1200 nullable=1 is_null=0 */
+### INSERT INTO `shop`.`audit`
+### SET
+###   @1=2 /* INT meta=0 nullable=0 is_null=0 */
+###   @2=2 /* INT meta=0 nullable=1 is_null=0 */
+# at 3285
+#261226 21:18:27 server id 1  end_log_pos 3316 CRC32 0x35c6c7c2 	Xid = 80
+COMMIT/*!*/;
+# at 3316
+#261226 21:18:27 server id 1  end_log_pos 3395 CRC32 0x5571b1ff 	Anonymous_GTID	last_committed=6	sequence_number=9	rbr_only=yes	original_committed_timestamp=1798348707860356	immediate_commit_timestamp=1798348707860356	transaction_length=629
+/*!50718 SET TRANSACTION ISOLATION LEVEL READ COMMITTED*//*!*/;
+# original_commit_timestamp=1798348707860356 (2026-12-26 21:18:27.860356 PST)
+# immediate_commit_timestamp=1798348707860356 (2026-12-26 21:18:27.860356 PST)
+/*!80001 SET @@session.original_commit_timestamp=1798348707860356*//*!*/;
+/*!80014 SET @@session.original_server_version=80413*//*!*/;
+/*!80014 SET @@session.immediate_server_version=80413*//*!*/;
+SET @@SESSION.GTID_NEXT= 'ANONYMOUS'/*!*/;
+# at 3395
+#261226 21:18:27 server id 1  end_log_pos 3470 CRC32 0xf98032f9 	Query	thread_id=15	exec_time=0	error_code=0
+SET TIMESTAMP=1798348707/*!*/;
+BEGIN
+/*!*/;
+# at 3470
+#261226 21:18:27 server id 1  end_log_pos 3569 CRC32 0x4b8fb6e9 	Rows_query
+# insert into items values(1,'a;\n# at 123\n### DELETE FROM `x`.`y`'),(2,'b')
+# at 3569
+#261226 21:18:27 server id 1  end_log_pos 3627 CRC32 0x1c7a76c2 	Table_map: `shop`.`items` mapped to number 99
+# has_generated_invisible_primary_key=0
+# at 3627
+#261226 21:18:27 server id 1  end_log_pos 3712 CRC32 0x9cc96446 	Write_rows: table id 99 flags: STMT_END_F
+### INSERT INTO `shop`.`items`
+### SET
+###   @1=1 /* INT meta=0 nullable=0 is_null=0 */
+###   @2='a;\n# at 123\n### DELETE FROM `x`.`y`' /* BLOB/TEXT meta=2 nullable=1 is_null=0 */
+### INSERT INTO `shop`.`items`
+### SET
+###   @1=2 /* INT meta=0 nullable=0 is_null=0 */
+###   @2='b' /* BLOB/TEXT meta=2 nullable=1 is_null=0 */
+# at 3712
+#261226 21:18:27 server id 1  end_log_pos 3770 CRC32 0x2bdfb524 	Rows_query
+# update items set v='z'
+#  where id=1
+# at 3770
+#261226 21:18:27 server id 1  end_log_pos 3828 CRC32 0x94a90750 	Table_map: `shop`.`items` mapped to number 99
+# has_generated_invisible_primary_key=0
+# at 3828
+#261226 21:18:27 server id 1  end_log_pos 3914 CRC32 0xbd1df99e 	Update_rows: table id 99 flags: STMT_END_F
+### UPDATE `shop`.`items`
+### WHERE
+###   @1=1 /* INT meta=0 nullable=0 is_null=0 */
+###   @2='a;\n# at 123\n### DELETE FROM `x`.`y`' /* BLOB/TEXT meta=2 nullable=1 is_null=0 */
+### SET
+###   @1=1 /* INT meta=0 nullable=0 is_null=0 */
+###   @2='z' /* BLOB/TEXT meta=2 nullable=1 is_null=0 */
+# at 3914
+#261226 21:18:27 server id 1  end_log_pos 3945 CRC32 0x5e7d0623 	Xid = 84
+COMMIT/*!*/;
+# at 3945
+#261226 21:18:27 server id 1  end_log_pos 4024 CRC32 0x6e2bd662 	Anonymous_GTID	last_committed=7	sequence_number=10	rbr_only=yes	original_committed_timestamp=1798348707860837	immediate_commit_timestamp=1798348707860837	transaction_length=440
+/*!50718 SET TRANSACTION ISOLATION LEVEL READ COMMITTED*//*!*/;
+# original_commit_timestamp=1798348707860837 (2026-12-26 21:18:27.860837 PST)
+# immediate_commit_timestamp=1798348707860837 (2026-12-26 21:18:27.860837 PST)
+/*!80001 SET @@session.original_commit_timestamp=1798348707860837*//*!*/;
+/*!80014 SET @@session.original_server_version=80413*//*!*/;
+/*!80014 SET @@session.immediate_server_version=80413*//*!*/;
+SET @@SESSION.GTID_NEXT= 'ANONYMOUS'/*!*/;
+# at 4024
+#261226 21:18:27 server id 1  end_log_pos 4099 CRC32 0x9a5f32db 	Query	thread_id=15	exec_time=0	error_code=0
+SET TIMESTAMP=1798348707/*!*/;
+BEGIN
+/*!*/;
+# at 4099
+#261226 21:18:27 server id 1  end_log_pos 4152 CRC32 0xc0bc51e8 	Rows_query
+# delete from orders where id=5
+# at 4152
+#261226 21:18:27 server id 1  end_log_pos 4212 CRC32 0x23cbc3c6 	Table_map: `shop`.`orders` mapped to number 97
+# has_generated_invisible_primary_key=0
+# at 4212
+#261226 21:18:27 server id 1  end_log_pos 4354 CRC32 0x99fdefae 	Delete_rows: table id 97 flags: STMT_END_F
+### DELETE FROM `shop`.`orders`
+### WHERE
+###   @1=5 /* INT meta=0 nullable=0 is_null=0 */
+###   @2='xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' /* VARSTRING(1200) meta=1200 nullable=1 is_null=0 */
+# at 4354
+#261226 21:18:27 server id 1  end_log_pos 4385 CRC32 0xecf3426d 	Xid = 87
+COMMIT/*!*/;
+# at 4385
+#261226 21:18:27 server id 1  end_log_pos 4464 CRC32 0x1f2cabdc 	Anonymous_GTID	last_committed=7	sequence_number=11	rbr_only=yes	original_committed_timestamp=1798348707861659	immediate_commit_timestamp=1798348707861659	transaction_length=440
+/*!50718 SET TRANSACTION ISOLATION LEVEL READ COMMITTED*//*!*/;
+# original_commit_timestamp=1798348707861659 (2026-12-26 21:18:27.861659 PST)
+# immediate_commit_timestamp=1798348707861659 (2026-12-26 21:18:27.861659 PST)
+/*!80001 SET @@session.original_commit_timestamp=1798348707861659*//*!*/;
+/*!80014 SET @@session.original_server_version=80413*//*!*/;
+/*!80014 SET @@session.immediate_server_version=80413*//*!*/;
+SET @@SESSION.GTID_NEXT= 'ANONYMOUS'/*!*/;
+# at 4464
+#261226 21:18:27 server id 1  end_log_pos 4539 CRC32 0x2cf0ca0c 	Query	thread_id=15	exec_time=0	error_code=0
+SET TIMESTAMP=1798348707/*!*/;
+BEGIN
+/*!*/;
+# at 4539
+#261226 21:18:27 server id 1  end_log_pos 4592 CRC32 0x5cad498e 	Rows_query
+# delete from orders where id=4
+# at 4592
+#261226 21:18:27 server id 1  end_log_pos 4652 CRC32 0x802ae96d 	Table_map: `shop`.`orders` mapped to number 97
+# has_generated_invisible_primary_key=0
+# at 4652
+#261226 21:18:27 server id 1  end_log_pos 4794 CRC32 0xcd29033d 	Delete_rows: table id 97 flags: STMT_END_F
+### DELETE FROM `shop`.`orders`
+### WHERE
+###   @1=4 /* INT meta=0 nullable=0 is_null=0 */
+###   @2='xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' /* VARSTRING(1200) meta=1200 nullable=1 is_null=0 */
+# at 4794
+#261226 21:18:27 server id 1  end_log_pos 4825 CRC32 0xd25c7e9e 	Xid = 88
+COMMIT/*!*/;
+# at 4825
+#261226 21:18:27 server id 1  end_log_pos 4904 CRC32 0x80bad8a0 	Anonymous_GTID	last_committed=11	sequence_number=12	rbr_only=no	original_committed_timestamp=1798348707862638	immediate_commit_timestamp=1798348707862638	transaction_length=342
+# original_commit_timestamp=1798348707862638 (2026-12-26 21:18:27.862638 PST)
+# immediate_commit_timestamp=1798348707862638 (2026-12-26 21:18:27.862638 PST)
+/*!80001 SET @@session.original_commit_timestamp=1798348707862638*//*!*/;
+/*!80014 SET @@session.original_server_version=80413*//*!*/;
+/*!80014 SET @@session.immediate_server_version=80413*//*!*/;
+SET @@SESSION.GTID_NEXT= 'ANONYMOUS'/*!*/;
+# at 4904
+#261226 21:18:27 server id 1  end_log_pos 4986 CRC32 0x4f446a6b 	Query	thread_id=15	exec_time=0	error_code=0
+SET TIMESTAMP=1798348707/*!*/;
+BEGIN
+/*!*/;
+# at 4986
+# at 5018
+#261226 21:18:27 server id 1  end_log_pos 5018 CRC32 0x0b0c6e5c 	Intvar
+SET INSERT_ID=3/*!*/;
+#261226 21:18:27 server id 1  end_log_pos 5136 CRC32 0xceb98078 	Query	thread_id=15	exec_time=0	error_code=0
+SET TIMESTAMP=1798348707/*!*/;
+update orders set status='sbr' where id=3
+/*!*/;
+# at 5136
+#261226 21:18:27 server id 1  end_log_pos 5167 CRC32 0x6de8b1b1 	Xid = 91
+COMMIT/*!*/;
+# at 5167
+#261226 21:18:27 server id 1  end_log_pos 5246 CRC32 0xb6c0fece 	Anonymous_GTID	last_committed=12	sequence_number=13	rbr_only=yes	original_committed_timestamp=1798348707863411	immediate_commit_timestamp=1798348707863411	transaction_length=362
+/*!50718 SET TRANSACTION ISOLATION LEVEL READ COMMITTED*//*!*/;
+# original_commit_timestamp=1798348707863411 (2026-12-26 21:18:27.863411 PST)
+# immediate_commit_timestamp=1798348707863411 (2026-12-26 21:18:27.863411 PST)
+/*!80001 SET @@session.original_commit_timestamp=1798348707863411*//*!*/;
+/*!80014 SET @@session.original_server_version=80413*//*!*/;
+/*!80014 SET @@session.immediate_server_version=80413*//*!*/;
+SET @@SESSION.GTID_NEXT= 'ANONYMOUS'/*!*/;
+# at 5246
+#261226 21:18:27 server id 1  end_log_pos 5321 CRC32 0x5caecf9d 	Query	thread_id=15	exec_time=0	error_code=0
+SET TIMESTAMP=1798348707/*!*/;
+BEGIN
+/*!*/;
+# at 5321
+#261226 21:18:27 server id 1  end_log_pos 5388 CRC32 0x72ce7711 	Rows_query
+# insert into items values(101,'it\'s a; #x')
+# at 5388
+#261226 21:18:27 server id 1  end_log_pos 5446 CRC32 0x6ed690f1 	Table_map: `shop`.`items` mapped to number 99
+# has_generated_invisible_primary_key=0
+# at 5446
+#261226 21:18:27 server id 1  end_log_pos 5498 CRC32 0x047c1434 	Write_rows: table id 99 flags: STMT_END_F
+### INSERT INTO `shop`.`items`
+### SET
+###   @1=101 /* INT meta=0 nullable=0 is_null=0 */
+###   @2='it\'s a; #x' /* BLOB/TEXT meta=2 nullable=1 is_null=0 */
+# at 5498
+#261226 21:18:27 server id 1  end_log_pos 5529 CRC32 0x28f986b0 	Xid = 94
+COMMIT/*!*/;
+# at 5529
+#261226 21:18:27 server id 1  end_log_pos 5608 CRC32 0x7a995659 	Anonymous_GTID	last_committed=12	sequence_number=14	rbr_only=yes	original_committed_timestamp=1798348707864048	immediate_commit_timestamp=1798348707864048	transaction_length=359
+/*!50718 SET TRANSACTION ISOLATION LEVEL READ COMMITTED*//*!*/;
+# original_commit_timestamp=1798348707864048 (2026-12-26 21:18:27.864048 PST)
+# immediate_commit_timestamp=1798348707864048 (2026-12-26 21:18:27.864048 PST)
+/*!80001 SET @@session.original_commit_timestamp=1798348707864048*//*!*/;
+/*!80014 SET @@session.original_server_version=80413*//*!*/;
+/*!80014 SET @@session.immediate_server_version=80413*//*!*/;
+SET @@SESSION.GTID_NEXT= 'ANONYMOUS'/*!*/;
+# at 5608
+#261226 21:18:27 server id 1  end_log_pos 5683 CRC32 0x505aea59 	Query	thread_id=15	exec_time=0	error_code=0
+SET TIMESTAMP=1798348707/*!*/;
+BEGIN
+/*!*/;
+# at 5683
+#261226 21:18:27 server id 1  end_log_pos 5749 CRC32 0xfda1d801 	Rows_query
+# insert into items values(102,'who\'s	b\\')
+# at 5749
+#261226 21:18:27 server id 1  end_log_pos 5807 CRC32 0x3e4870c6 	Table_map: `shop`.`items` mapped to number 99
+# has_generated_invisible_primary_key=0
+# at 5807
+#261226 21:18:27 server id 1  end_log_pos 5857 CRC32 0xe9189aed 	Write_rows: table id 99 flags: STMT_END_F
+### INSERT INTO `shop`.`items`
+### SET
+###   @1=102 /* INT meta=0 nullable=0 is_null=0 */
+###   @2='who\'s\tb\\' /* BLOB/TEXT meta=2 nullable=1 is_null=0 */
+# at 5857
+#261226 21:18:27 server id 1  end_log_pos 5888 CRC32 0xcf981fab 	Xid = 95
+COMMIT/*!*/;
+# at 5888
+#261226 21:18:27 server id 1  end_log_pos 5967 CRC32 0x6a32e530 	Anonymous_GTID	last_committed=12	sequence_number=15	rbr_only=yes	original_committed_timestamp=1798348707864870	immediate_commit_timestamp=1798348707864870	transaction_length=344
+/*!50718 SET TRANSACTION ISOLATION LEVEL READ COMMITTED*//*!*/;
+# original_commit_timestamp=1798348707864870 (2026-12-26 21:18:27.864870 PST)
+# immediate_commit_timestamp=1798348707864870 (2026-12-26 21:18:27.864870 PST)
+/*!80001 SET @@session.original_commit_timestamp=1798348707864870*//*!*/;
+/*!80014 SET @@session.original_server_version=80413*//*!*/;
+/*!80014 SET @@session.immediate_server_version=80413*//*!*/;
+SET @@SESSION.GTID_NEXT= 'ANONYMOUS'/*!*/;
+# at 5967
+#261226 21:18:27 server id 1  end_log_pos 6042 CRC32 0xdb64f1ab 	Query	thread_id=15	exec_time=0	error_code=0
+SET TIMESTAMP=1798348707/*!*/;
+BEGIN
+/*!*/;
+# at 6042
+#261226 21:18:27 server id 1  end_log_pos 6100 CRC32 0xfbb0d8f7 	Rows_query
+# insert into items
+# values(103,'c')
+# at 6100
+#261226 21:18:27 server id 1  end_log_pos 6158 CRC32 0xf6adbabb 	Table_map: `shop`.`items` mapped to number 99
+# has_generated_invisible_primary_key=0
+# at 6158
+#261226 21:18:27 server id 1  end_log_pos 6201 CRC32 0x679ab3b9 	Write_rows: table id 99 flags: STMT_END_F
+### INSERT INTO `shop`.`items`
+### SET
+###   @1=103 /* INT meta=0 nullable=0 is_null=0 */
+###   @2='c' /* BLOB/TEXT meta=2 nullable=1 is_null=0 */
+# at 6201
+#261226 21:18:27 server id 1  end_log_pos 6232 CRC32 0xa0575ee4 	Xid = 96
+COMMIT/*!*/;
+# at 6232
+#261226 21:18:27 server id 1  end_log_pos 6311 CRC32 0x17f9a83f 	Anonymous_GTID	last_committed=12	sequence_number=16	rbr_only=yes	original_committed_timestamp=1798348707865726	immediate_commit_timestamp=1798348707865726	transaction_length=373
+/*!50718 SET TRANSACTION ISOLATION LEVEL READ COMMITTED*//*!*/;
+# original_commit_timestamp=1798348707865726 (2026-12-26 21:18:27.865726 PST)
+# immediate_commit_timestamp=1798348707865726 (2026-12-26 21:18:27.865726 PST)
+/*!80001 SET @@session.original_commit_timestamp=1798348707865726*//*!*/;
+/*!80014 SET @@session.original_server_version=80413*//*!*/;
+/*!80014 SET @@session.immediate_server_version=80413*//*!*/;
+SET @@SESSION.GTID_NEXT= 'ANONYMOUS'/*!*/;
+# at 6311
+#261226 21:18:27 server id 1  end_log_pos 6386 CRC32 0x864a4619 	Query	thread_id=15	exec_time=0	error_code=0
+SET TIMESTAMP=1798348707/*!*/;
+BEGIN
+/*!*/;
+# at 6386
+#261226 21:18:27 server id 1  end_log_pos 6473 CRC32 0xeee8464a 	Rows_query
+# insert into items values(104,'d') on duplicate key update v='d'
+# at 6473
+#261226 21:18:27 server id 1  end_log_pos 6531 CRC32 0x3020a054 	Table_map: `shop`.`items` mapped to number 99
+# has_generated_invisible_primary_key=0
+# at 6531
+#261226 21:18:27 server id 1  end_log_pos 6574 CRC32 0x8a692ea4 	Write_rows: table id 99 flags: STMT_END_F
+### INSERT INTO `shop`.`items`
+### SET
+###   @1=104 /* INT meta=0 nullable=0 is_null=0 */
+###   @2='d' /* BLOB/TEXT meta=2 nullable=1 is_null=0 */
+# at 6574
+#261226 21:18:27 server id 1  end_log_pos 6605 CRC32 0xd0093a1c 	Xid = 97
+COMMIT/*!*/;
+# at 6605
+#261226 21:18:27 server id 1  end_log_pos 6684 CRC32 0x46104f1c 	Anonymous_GTID	last_committed=12	sequence_number=17	rbr_only=yes	original_committed_timestamp=1798348707867015	immediate_commit_timestamp=1798348707867015	transaction_length=343
+/*!50718 SET TRANSACTION ISOLATION LEVEL READ COMMITTED*//*!*/;
+# original_commit_timestamp=1798348707867015 (2026-12-26 21:18:27.867015 PST)
+# immediate_commit_timestamp=1798348707867015 (2026-12-26 21:18:27.867015 PST)
+/*!80001 SET @@session.original_commit_timestamp=1798348707867015*//*!*/;
+/*!80014 SET @@session.original_server_version=80413*//*!*/;
+/*!80014 SET @@session.immediate_server_version=80413*//*!*/;
+SET @@SESSION.GTID_NEXT= 'ANONYMOUS'/*!*/;
+# at 6684
+#261226 21:18:27 server id 1  end_log_pos 6759 CRC32 0x76b650cb 	Query	thread_id=15	exec_time=0	error_code=0
+SET TIMESTAMP=1798348707/*!*/;
+BEGIN
+/*!*/;
+# at 6759
+#261226 21:18:27 server id 1  end_log_pos 6816 CRC32 0x6541eb9b 	Rows_query
+# insert into items values(106,'f')
+# at 6816
+#261226 21:18:27 server id 1  end_log_pos 6874 CRC32 0x35b7c248 	Table_map: `shop`.`items` mapped to number 99
+# has_generated_invisible_primary_key=0
+# at 6874
+#261226 21:18:27 server id 1  end_log_pos 6917 CRC32 0x19f0c00e 	Write_rows: table id 99 flags: STMT_END_F
+### INSERT INTO `shop`.`items`
+### SET
+###   @1=106 /* INT meta=0 nullable=0 is_null=0 */
+###   @2='f' /* BLOB/TEXT meta=2 nullable=1 is_null=0 */
+# at 6917
+#261226 21:18:27 server id 1  end_log_pos 6948 CRC32 0x594d1eb8 	Xid = 100
+COMMIT/*!*/;
+# at 6948
+#261226 21:18:27 server id 1  end_log_pos 7027 CRC32 0xd481dbe7 	Anonymous_GTID	last_committed=12	sequence_number=18	rbr_only=yes	original_committed_timestamp=1798348707867910	immediate_commit_timestamp=1798348707867910	transaction_length=457
+/*!50718 SET TRANSACTION ISOLATION LEVEL READ COMMITTED*//*!*/;
+# original_commit_timestamp=1798348707867910 (2026-12-26 21:18:27.867910 PST)
+# immediate_commit_timestamp=1798348707867910 (2026-12-26 21:18:27.867910 PST)
+/*!80001 SET @@session.original_commit_timestamp=1798348707867910*//*!*/;
+/*!80014 SET @@session.original_server_version=80413*//*!*/;
+/*!80014 SET @@session.immediate_server_version=80413*//*!*/;
+SET @@SESSION.GTID_NEXT= 'ANONYMOUS'/*!*/;
+# at 7027
+#261226 21:18:27 server id 1  end_log_pos 7119 CRC32 0xe7b30d56 	Query	thread_id=15	exec_time=0	error_code=0
+SET TIMESTAMP=1798348707/*!*/;
+XA START X'7831',X'',1
+/*!*/;
+# at 7119
+#261226 21:18:27 server id 1  end_log_pos 7176 CRC32 0x51a8eb08 	Rows_query
+# insert into items values(107,'g')
+# at 7176
+#261226 21:18:27 server id 1  end_log_pos 7234 CRC32 0xad5dcd4f 	Table_map: `shop`.`items` mapped to number 99
+# has_generated_invisible_primary_key=0
+# at 7234
+#261226 21:18:27 server id 1  end_log_pos 7277 CRC32 0x18f6fdaa 	Write_rows: table id 99 flags: STMT_END_F
+### INSERT INTO `shop`.`items`
+### SET
+###   @1=107 /* INT meta=0 nullable=0 is_null=0 */
+###   @2='g' /* BLOB/TEXT meta=2 nullable=1 is_null=0 */
+# at 7277
+#261226 21:18:27 server id 1  end_log_pos 7367 CRC32 0xb3412015 	Query	thread_id=15	exec_time=0	error_code=0
+SET TIMESTAMP=1798348707/*!*/;
+XA END X'7831',X'',1
+/*!*/;
+# at 7367
+#261226 21:18:27 server id 1  end_log_pos 7405 CRC32 0xa23d1b99 	XA PREPARE X'7831',X'',1
+XA PREPARE X'7831',X'',1
+/*!*/;
+# at 7405
+#261226 21:18:27 server id 1  end_log_pos 7482 CRC32 0x4e754fd5 	Anonymous_GTID	last_committed=18	sequence_number=19	rbr_only=no	original_committed_timestamp=1798348707868469	immediate_commit_timestamp=1798348707868469	transaction_length=170
+# original_commit_timestamp=1798348707868469 (2026-12-26 21:18:27.868469 PST)
+# immediate_commit_timestamp=1798348707868469 (2026-12-26 21:18:27.868469 PST)
+/*!80001 SET @@session.original_commit_timestamp=1798348707868469*//*!*/;
+/*!80014 SET @@session.original_server_version=80413*//*!*/;
+/*!80014 SET @@session.immediate_server_version=80413*//*!*/;
+SET @@SESSION.GTID_NEXT= 'ANONYMOUS'/*!*/;
+# at 7482
+#261226 21:18:27 server id 1  end_log_pos 7575 CRC32 0x4a24fb0d 	Query	thread_id=15	exec_time=0	error_code=0
+SET TIMESTAMP=1798348707/*!*/;
+XA COMMIT X'7831',X'',1
+/*!*/;
+# at 7575
+#261226 21:18:27 server id 1  end_log_pos 7654 CRC32 0xe160ec2d 	Anonymous_GTID	last_committed=19	sequence_number=20	rbr_only=no	original_committed_timestamp=1798348708870198	immediate_commit_timestamp=1798348708870198	transaction_length=312
+# original_commit_timestamp=1798348708870198 (2026-12-26 21:18:28.870198 PST)
+# immediate_commit_timestamp=1798348708870198 (2026-12-26 21:18:28.870198 PST)
+/*!80001 SET @@session.original_commit_timestamp=1798348708870198*//*!*/;
+/*!80014 SET @@session.original_server_version=80413*//*!*/;
+/*!80014 SET @@session.immediate_server_version=80413*//*!*/;
+SET @@SESSION.GTID_NEXT= 'ANONYMOUS'/*!*/;
+# at 7654
+#261226 21:18:27 server id 1  end_log_pos 7736 CRC32 0x9e0e982f 	Query	thread_id=15	exec_time=1	error_code=0
+SET TIMESTAMP=1798348707/*!*/;
+BEGIN
+/*!*/;
+# at 7736
+#261226 21:18:27 server id 1  end_log_pos 7856 CRC32 0x267b4171 	Query	thread_id=15	exec_time=1	error_code=0
+SET TIMESTAMP=1798348707/*!*/;
+delete from audit where sleep(1)=0 and id=1
+/*!*/;
+# at 7856
+#261226 21:18:27 server id 1  end_log_pos 7887 CRC32 0x9534ea45 	Xid = 110
+COMMIT/*!*/;
+# at 7887
+#261226 21:18:28 server id 1  end_log_pos 7966 CRC32 0x1496d4a3 	Anonymous_GTID	last_committed=20	sequence_number=21	rbr_only=no	original_committed_timestamp=1798348708871523	immediate_commit_timestamp=1798348708871523	transaction_length=483
+# original_commit_timestamp=1798348708871523 (2026-12-26 21:18:28.871523 PST)
+# immediate_commit_timestamp=1798348708871523 (2026-12-26 21:18:28.871523 PST)
+/*!80001 SET @@session.original_commit_timestamp=1798348708871523*//*!*/;
+/*!80014 SET @@session.original_server_version=80413*//*!*/;
+/*!80014 SET @@session.immediate_server_version=80413*//*!*/;
+SET @@SESSION.GTID_NEXT= 'ANONYMOUS'/*!*/;
+# at 7966
+#261226 21:18:28 server id 1  end_log_pos 8048 CRC32 0x27a7e6d1 	Query	thread_id=15	exec_time=0	error_code=0
+SET TIMESTAMP=1798348708/*!*/;
+BEGIN
+/*!*/;
+# at 8048
+#261226 21:18:28 server id 1  end_log_pos 8089 CRC32 0x9474bd23 
+#Begin_load_query: file_id: 2  block_len: 14
+# at 8089
+#261226 21:18:28 server id 1  end_log_pos 8339 CRC32 0x3a883681 	Execute_load_query	thread_id=15	exec_time=0	error_code=0
+SET TIMESTAMP=1798348708/*!*/;
+LOAD DATA LOCAL INFILE '/tmp/SQL_LOAD_MB-2-0' INTO TABLE `items` FIELDS TERMINATED BY ',' ENCLOSED BY '' ESCAPED BY '\\' LINES TERMINATED BY '\n' (`id`, `v`)
+/*!*/;
+# file_id: 2 
+# at 8339
+#261226 21:18:28 server id 1  end_log_pos 8370 CRC32 0x2b418edc 	Xid = 111
+COMMIT/*!*/;
+# at 8370
+#261226 21:18:28 server id 1  end_log_pos 8411 CRC32 0x721debb6 	Rotate to bin.000014  pos: 4
+SET @@SESSION.GTID_NEXT= 'AUTOMATIC' /* added by mysqlbinlog */ /*!*/;
+DELIMITER ;
+# End of log file
+/*!50003 SET COMPLETION_TYPE=@OLD_COMPLETION_TYPE*/;
+/*!50530 SET @@SESSION.PSEUDO_SLAVE_MODE=0*/;
