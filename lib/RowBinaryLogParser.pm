@@ -40,7 +40,15 @@ use English qw(-no_match_vars);
 use constant PTDEBUG => $ENV{PTDEBUG} || 0;
 
 my $ident  = qr/`(?:[^`]|``)*`/;
-my $header = qr/^#(\d{6}\s+\d{1,2}:\d\d:\d\d)\s+server\s+id\s+(\d+)\s+end_log_pos\s+(\d+)\s+(?:CRC32\s+0x[a-f0-9]{8}\s+)?(.*)$/;
+my $header = qr/^#(\d{6}\s+\d{1,2}:\d\d:\d\d)\s+server\s+id\s+(\d+)\s+end_log_pos\s+(\d+)\s+(CRC32\s+0x[a-f0-9]{8}\s+)?(.*)$/;
+
+# What mysqlbinlog 9 changes when it prints the original SQL.
+my %unescape = (
+   '\\' => '\\',
+   b    => "\b",
+   r    => "\r",
+   t    => "\t",
+);
 
 my %verb_for = (
    Write  => 'INSERT INTO',
@@ -76,6 +84,7 @@ sub _reset {
    $self->{db}         = undef;  # last USE
    $self->{thread_id}  = undef;
    $self->{timestamp}  = undef;
+   $self->{escaped}    = undef;  # true if mysqlbinlog escapes original SQL
    $self->{warned}     = {};     # to print each warning once
    $self->{queue}      = [];     # events ready to return
    return;
@@ -164,7 +173,7 @@ sub _parse_line {
    }
 
    if ( $line =~ $header ) {
-      my ($ts, $server_id, $end_log_pos, $rest) = ($1, $2, $3, $4);
+      my ($ts, $server_id, $end_log_pos, $crc, $rest) = ($1, $2, $3, $4, $5);
       $self->_end_rows_query();
       $self->_end_statement() if $self->{stmt} && $self->{stmt}->{ended};
       $self->{hdr} = {
@@ -173,6 +182,7 @@ sub _parse_line {
          server_id   => $server_id,
          end_log_pos => $end_log_pos,
          offset      => $self->{offset},
+         crc_size    => $crc ? 4 : 0,
       };
       $self->_parse_header($rest);
    }
@@ -279,10 +289,42 @@ sub _end_rows_query {
       $self->{offset} = $1;
       pop @$lines;
    }
-   my $sql = join("\n", @$lines);
+   my $sql = $self->_unescape_rows_query(join("\n", @$lines));
    $sql =~ s/[\s;]+\z//;
    $self->{stmt}->{sql} = $sql if $self->{stmt} && length $sql;
    return;
+}
+
+# mysqlbinlog 9 prints the original SQL with \\, \b, \r and \t escaped, but
+# mysqlbinlog 8 does not, and the output does not say which one wrote it.  If
+# 'it\'s' is printed as 'it\\'s' then the string seems to end too early, so
+# the query gets the wrong fingerprint.  But the size of the event is known, so
+# the real length of the SQL is, too: only one of the two can match it.
+sub _unescape_rows_query {
+   my ( $self, $sql ) = @_;
+   return $sql unless $sql =~ m/\\/;
+
+   (my $unescaped = $sql) =~ s/\\([\\brt])/$unescape{$1}/g;
+   my $hdr = $self->{stmt}->{hdr};
+   # common header (19) + unused length (1) + SQL + checksum
+   my $length = defined $hdr->{offset}
+              ? $hdr->{end_log_pos} - $hdr->{offset} - 20 - $hdr->{crc_size}
+              : 0;
+
+   if ( $length >= length($sql) ) {
+      # It is less if there are blank lines: mysqlbinlog 8 does not print them.
+      $self->{escaped} = 0;
+   }
+   elsif ( $length == length($unescaped) ) {
+      $self->{escaped} = 1;
+   }
+   elsif ( !defined $self->{escaped}
+           && $sql =~ m/\\\\/ && !$self->{warned}->{escaped}++ ) {
+      # Events in compressed transactions do not have their own positions.
+      warn "Cannot tell if mysqlbinlog escaped the original SQL, so queries "
+         . "with backslashes may not be grouped correctly\n";
+   }
+   return $self->{escaped} ? $unescaped : $sql;
 }
 
 # Queue the events for the current row-based statement.
