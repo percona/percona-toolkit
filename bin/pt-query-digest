@@ -7343,13 +7343,25 @@ sub chart_distro {
    map { $buckets[$_] = $vals->{$_} } keys %$vals;
    $vals = \@buckets;  # repoint vals from given hashref to our array
 
-   map { $distro[$buck_tens[$_]] += $vals->[$_] } (1 .. @$vals - 1);
+   my $is_time   = $attrib =~ m/time|wait$/;
+   if ( $is_time ) {
+      map { $distro[$buck_tens[$_]] += $vals->[$_] } (1 .. @$vals - 1);
+   }
+   else {
+      foreach my $bucket ( 1 .. $#$vals ) {
+         next unless $vals->[$bucket];
+         my $val  = EventAggregator::bucket_value($bucket + 1);
+         my $tens = $val < 1 ? 0 : int(log($val) / log(10));
+         $distro[$tens > $#distro ? $#distro : $tens] += $vals->[$bucket];
+      }
+   }
 
    my $vals_per_mark; # number of vals represented by 1 #-mark
    my $max_val        = 0;
    my $max_disp_width = 64;
    my $bar_fmt        = "# %5s%s";
-   my @distro_labels  = qw(1us 10us 100us 1ms 10ms 100ms 1s 10s+);
+   my @distro_labels  = $is_time ? qw(1us 10us 100us 1ms 10ms 100ms 1s 10s+)
+                      :            qw(1 10 100 1k 10k 100k 1M 10M+);
    my @results        = "# $attrib distribution";
 
    foreach my $n_vals ( @distro ) {
@@ -15560,8 +15572,7 @@ goes into one of the "buckets" and is counted up.  The buckets are powers of
 ten.  The first bucket is all values in the "single microsecond range" -- that
 is, less than 10us.  The second is "tens of microseconds," which is from 10us
 up to (but not including) 100us; and so on.  The charted attribute can be
-changed by specifying L<"--report-histogram"> but is limited to time-based
-attributes.
+changed by specifying L<"--report-histogram">.
 
  # Tables
  #    SHOW TABLE STATUS LIKE 'table1'\G
@@ -16490,9 +16501,9 @@ type: string; default: Query_time
 
 Chart the distribution of this attribute's values.
 
-The distribution chart is limited to time-based attributes, so charting
-C<Rows_examined>, for example, will produce a useless chart.  Charts look
-like:
+If the attribute is not a time, like C<Rows_examined>, the chart is of powers of
+ten from C<1> to C<10M+>.  The boundaries are approximate: values up to 5% less
+than a power of ten can be counted as it.  Charts look like:
 
   # Query_time distribution
   #   1us

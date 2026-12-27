@@ -769,7 +769,8 @@ sub event_report {
 #  * item    scalar: item in ea results
 #  * attrib  scalar: item's attribute to chart
 # Creates a chart of value distributions in buckets.  Right now it bucketizes
-# into 8 buckets, powers of ten starting with .000001.
+# into 8 buckets, powers of ten starting with .000001 if the attribute is a time,
+# else starting with 1.
 sub chart_distro {
    my ( $self, %args ) = @_;
    foreach my $arg ( qw(ea item attrib) ) {
@@ -794,13 +795,28 @@ sub chart_distro {
    map { $buckets[$_] = $vals->{$_} } keys %$vals;
    $vals = \@buckets;  # repoint vals from given hashref to our array
 
-   map { $distro[$buck_tens[$_]] += $vals->[$_] } (1 .. @$vals - 1);
+   my $is_time   = $attrib =~ m/time|wait$/;
+   if ( $is_time ) {
+      map { $distro[$buck_tens[$_]] += $vals->[$_] } (1 .. @$vals - 1);
+   }
+   else {
+      foreach my $bucket ( 1 .. $#$vals ) {
+         next unless $vals->[$bucket];
+         # A bucket has values from its own value to 5% more.  Use the latter so
+         # that 1000 is not counted as 990.  Then 999 is counted as 1000, but
+         # powers of ten are more likely, e.g. for batches of rows.
+         my $val  = EventAggregator::bucket_value($bucket + 1);
+         my $tens = $val < 1 ? 0 : int(log($val) / log(10));
+         $distro[$tens > $#distro ? $#distro : $tens] += $vals->[$bucket];
+      }
+   }
 
    my $vals_per_mark; # number of vals represented by 1 #-mark
    my $max_val        = 0;
    my $max_disp_width = 64;
    my $bar_fmt        = "# %5s%s";
-   my @distro_labels  = qw(1us 10us 100us 1ms 10ms 100ms 1s 10s+);
+   my @distro_labels  = $is_time ? qw(1us 10us 100us 1ms 10ms 100ms 1s 10s+)
+                      :            qw(1 10 100 1k 10k 100k 1M 10M+);
    my @results        = "# $attrib distribution";
 
    # Find the distro with the most values. This will set
