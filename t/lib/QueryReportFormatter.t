@@ -1410,6 +1410,53 @@ ok(
 );
 
 # #############################################################################
+# A report about a count instead of a time.
+# #############################################################################
+{
+   my $count_ea = new EventAggregator(
+      groupby => 'fingerprint',
+      worst   => 'Rows_affected',
+   );
+   foreach my $event (
+      { fingerprint => 'update t', arg => 'update t', Query_time => 0, Rows_affected => 10 },
+      { fingerprint => 'update t', arg => 'update t', Query_time => 0, Rows_affected => 20 },
+      { fingerprint => 'delete t', arg => 'delete t', Query_time => 0, Rows_affected => 10 },
+      { fingerprint => 'drop t',   arg => 'drop t',   Query_time => 0 },
+   ) {
+      $count_ea->aggregate($event);
+   }
+   $count_ea->calculate_statistical_metrics();
+
+   @ARGV = ();
+   $o->get_opts();
+   my $count_qrf = new QueryReportFormatter(
+      OptionParser  => $o,
+      QueryRewriter => $qr,
+      QueryParser   => $qp,
+      Quoter        => $q,
+      main_attrib   => 'Rows_affected',
+   );
+   my %count_args = (
+      ea      => $count_ea,
+      worst   => [ ['update t', 'top', 1] ],
+      other   => [ ['delete t', 'misc', 2] ],
+      orderby => 'Rows_affected',
+      groupby => 'fingerprint',
+   );
+
+   $result = $count_qrf->profile(%count_args);
+   like($result, qr/^# Rank Query ID +Rows +Calls +R\/Call +V\/M +Item$/m, 'Count profile: columns');
+   like($result, qr/^# +1 0x\S+ +30 +75\.0% +2 +15\.0 /m, 'Count profile: values');
+   like($result, qr/^# MISC 0xMISC +10 +25\.0% +1 +10\.0 /m, 'Count profile: MISC');
+   like($result, qr/^# 1 event does not have Rows_affected and is not reported/m,
+      'Count profile: events without the attribute are not hidden');
+
+   $result = $count_qrf->event_report(%count_args, item => 'update t', rank => 1);
+   like($result, qr/ rows\/s, ID/, 'Count report: rate, not concurrency');
+   unlike($result, qr/Exec time/, 'Count report: no faked time');
+}
+
+# #############################################################################
 # Done.
 # #############################################################################
 $output = '';

@@ -6766,6 +6766,8 @@ sub BUILDARGS {
    }
 
    my $label_width = $args->{label_width} ||= 12;
+
+   my $main_attrib = $args->{main_attrib} ||= 'Query_time';
    PTDEBUG && _d('Label width:', $label_width);
 
    my $o = delete $args->{OptionParser};
@@ -6786,6 +6788,7 @@ sub BUILDARGS {
          fingerprint => 1, # printed at all.
          pos_in_log  => 1,
          ts          => 1,
+         ($main_attrib ne 'Query_time' ? (Query_time => 1) : ()),
       },
    };
    if (!defined($self->{max_hostname_length})) {
@@ -6888,14 +6891,14 @@ sub header {
          my $max  = parse_timestamp($results->{globals}->{ts}->{max});
          my $diff = unix_timestamp($max) - unix_timestamp($min);
          $qps     = $global_cnt / ($diff || 1);
-         $conc    = $results->{globals}->{$args{orderby}}->{sum} / $diff;
+         $conc    = ($results->{globals}->{$self->_rate_attrib($orderby)}->{sum} || 0) / $diff;
       };
    }
 
    PTDEBUG && _d('global_cnt:', $global_cnt, 'unique:',
       scalar keys %{$results->{classes}}, 'qps:', $qps, 'conc:', $conc);
    my $line = sprintf(
-      '# Overall: %s total, %s unique, %s QPS, %sx concurrency ',
+      '# Overall: %s total, %s unique, %s QPS, %s' . $self->_rate_label() . ' ',
       shorten($global_cnt, d=>1_000),
       shorten(scalar keys %{$results->{classes}}, d=>1_000),
       shorten($qps  || 0, d=>1_000),
@@ -7142,7 +7145,7 @@ sub event_report_values {
          my $max  = parse_timestamp($store->{ts}->{max});
          my $diff = unix_timestamp($max) - unix_timestamp($min);
          $qps     = $class_cnt / $diff;
-         $conc    = $store->{$orderby}->{sum} / $diff;
+         $conc    = ($store->{$self->_rate_attrib($orderby)}->{sum} || 0) / $diff;
       };
    }
 
@@ -7153,8 +7156,8 @@ sub event_report_values {
    $vals{pos_in_log}  = $results->{samples}->{$item}->{pos_in_log} || 0;
    $vals{reason}      = $args{reason};
    $vals{variance_to_mean} = do {
-      my $query_time = $ea->metrics(where => $item, attrib => 'Query_time');
-      $query_time->{stddev}**2 / ($query_time->{avg} || 1)
+      my $metrics = $ea->metrics(where => $item, attrib => $self->{main_attrib});
+      $metrics->{stddev}**2 / ($metrics->{avg} || 1)
    };
 
    $vals{counts} = {
@@ -7242,7 +7245,7 @@ sub event_report {
    return "# No such event $item\n" unless $val;
 
    my $line = sprintf(
-      '# %s %d: %s QPS, %sx concurrency, ID 0x%s at byte %.f ',
+      '# %s %d: %s QPS, %s' . $self->_rate_label() . ', ID 0x%s at byte %.f ',
       ($val->{groupby} eq 'fingerprint' ? 'Query' : 'Item'),
       $args{rank} || 0,
       shorten($val->{qps}, d=>1_000),
@@ -7392,6 +7395,10 @@ sub profile {
    my $other   = $args{other};
    my $groupby = $args{groupby};
 
+   if ( $self->{main_attrib} ne 'Query_time' ) {
+      return $self->_count_profile(%args);
+   }
+
    my $qr  = $self->{QueryRewriter};
 
    my $results = $ea->results();
@@ -7475,6 +7482,102 @@ sub profile {
    }
 
    return $report->get_report();
+}
+
+sub _count_profile {
+   my ( $self, %args ) = @_;
+   my ($ea, $worst, $other, $groupby) = @args{qw(ea worst other groupby)};
+   my $attrib  = $self->{main_attrib};
+   my $qr      = $self->{QueryRewriter};
+   my $results = $ea->results();
+   my $total   = $results->{globals}->{$attrib}->{sum} || 0;
+   (my $noun   = $attrib) =~ s/_.*//;
+
+   my $report = ReportFormatter->new(
+      line_width       => LINE_LENGTH + 16,
+      extend_right     => 1,
+   );
+   $report->title('Profile');
+   $report->set_columns(
+      { name => 'Rank',       right_justify => 1,             },
+      { name => 'Query ID',   width => 35                     },
+      { name => $noun,        right_justify => 1,             },
+      { name => 'Calls',      right_justify => 1,             },
+      { name => 'R/Call',     right_justify => 1,             },
+      { name => 'V/M',        right_justify => 1, width => 5, },
+      { name => 'Item',                                       },
+   );
+
+   my $add_line = sub {
+      my ( $rank, $id, $sum, $cnt, $calls, $vmr, $item ) = @_;
+      $report->add_line(
+         $rank,
+         $id,
+         $cnt ? sprintf('%8d %4.1f%%', $sum, $sum / ($total || 1) * 100) : '-',
+         $calls,
+         $cnt ? sprintf('%.1f', $sum / $cnt) : '-',
+         $cnt ? $vmr : '-',
+         $item,
+      );
+   };
+
+   foreach my $top_event ( sort { $a->[2] <=> $b->[2] } @$worst ) {
+      my ($item, undef, $rank) = @$top_event;
+      my $stats   = $results->{classes}->{$item};
+      my $sample  = $results->{samples}->{$item};
+      my $metrics = $ea->metrics(where => $item, attrib => $attrib);
+      my $by_fingerprint = $groupby eq 'fingerprint';
+      $add_line->(
+         $rank,
+         '0x' . ($by_fingerprint ? make_checksum($item) : ''),
+         $stats->{$attrib}->{sum} || 0,
+         $stats->{$attrib}->{cnt} || 0,
+         $stats->{Query_time}->{cnt},
+         sprintf('%4.2f', $metrics->{stddev}**2 / ($metrics->{avg} || 1)),
+         $by_fingerprint
+            ? $qr->distill($sample->{arg} || '', %{$args{distill_args}})
+            : $item,
+      );
+   }
+
+   if ( $other && @$other ) {
+      my ($sum, $cnt, $calls) = (0, 0, 0);
+      foreach my $other_event ( @$other ) {
+         my $stats = $results->{classes}->{$other_event->[0]};
+         $sum     += $stats->{$attrib}->{sum} || 0;
+         $cnt     += $stats->{$attrib}->{cnt} || 0;
+         $calls   += $stats->{Query_time}->{cnt};
+      }
+      $add_line->('MISC', '0xMISC', $sum, $cnt, $calls, '0.0',
+         '<' . scalar(@$other) . ' ITEMS>');
+   }
+
+   my $output  = $report->get_report();
+   my $orderby = $args{orderby} || '';
+   if ( $orderby eq $attrib ) {
+      my $n_missing = ($results->{globals}->{Query_time}->{cnt} || 0)
+                    - ($results->{globals}->{$attrib}->{cnt}    || 0);
+      if ( $n_missing > 0 ) {
+         $output .= "# $n_missing event" . ($n_missing == 1 ? ' does' : 's do')
+                  . " not have $attrib and " . ($n_missing == 1 ? 'is' : 'are')
+                  . " not reported.  Use --order-by Query_time:cnt\n"
+                  . "# to report all events by number of calls.\n";
+      }
+   }
+
+   return $output;
+}
+
+sub _rate_attrib {
+   my ( $self, $orderby ) = @_;
+   return $self->{main_attrib} eq 'Query_time' ? $orderby : $self->{main_attrib};
+}
+
+sub _rate_label {
+   my ( $self ) = @_;
+   return 'x concurrency' if $self->{main_attrib} eq 'Query_time';
+   (my $noun = lc $self->{main_attrib}) =~ s/_.*//;
+   return " $noun/s";
 }
 
 sub prepared {
