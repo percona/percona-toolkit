@@ -17006,7 +17006,8 @@ Chart the distribution of this attribute's values.
 
 If the attribute is not a time, like C<Rows_examined>, the chart is of powers of
 ten from C<1> to C<10M+>.  The boundaries are approximate: values up to 5% less
-than a power of ten can be counted as it.  Charts look like:
+than a power of ten can be counted as it.  For L<"--type"> rowbinlog the default
+is C<Rows_affected>.  Charts look like:
 
   # Query_time distribution
   #   1us
@@ -17287,11 +17288,105 @@ For example:
 
    pt-query-digest --type binlog mysql-bin.000441.txt
 
+Row events are ignored.  If the log was written with C<binlog_format=ROW> or
+C<MIXED>, use C<rowbinlog> instead.
+
 =item genlog
 
 Parse a MySQL general log file.  General logs lack a lot of L<"ATTRIBUTES">,
 notably C<Query_time>.  The default L<"--order-by"> for general logs
 changes to C<Query_time:cnt>.
+
+=item rowbinlog
+
+Parse a binary log which has row events (C<binlog_format=ROW> or C<MIXED>),
+also converted to text by mysqlbinlog.  Statements in the same log which are not
+row-based are parsed, too.  Use mysqlbinlog with C<-vv>, else rows cannot be
+counted.  C<--base64-output=DECODE-ROWS> only makes its output smaller.
+
+   mysqlbinlog -vv --base64-output=DECODE-ROWS mysql-bin.000441 > mysql-bin.000441.txt
+
+   pt-query-digest --type rowbinlog mysql-bin.000441.txt
+
+The report is about rows, not time, so it shows what writes the most.  The default
+L<"--order-by"> is C<Rows_affected:sum> and the default L<"--report-histogram"> is
+C<Rows_affected>.  The profile looks like:
+
+  # Rank Query ID                            Rows    Calls R/Call V/M   Item
+  # ==== =================================== ======= ===== ====== ===== ====
+  #    1 0x01E549099DFCC4CEC722C4F4340C02C2  7 35.0%     6    1.2  0.11 INSERT items
+  #    2 0xF23FF162B4A86FD18CA9F0124C097CE5  5 25.0%     1    5.0  0.00 INSERT orders
+
+C<R/Call> is rows per call and C<V/M> is the variance-to-mean ratio of rows.
+Statements which are not row-based, like C<CREATE TABLE>, do not have a number of
+rows, so the profile only says how many there are.  To report them, too, use
+C<--order-by Query_time:cnt>, which orders by the number of calls.
+
+What is reported depends on the server which wrote the log:
+
+=over
+
+=item *
+
+If C<binlog_rows_query_log_events> was enabled, the original queries are in the
+log.  They are reported like queries from any other log, one event per statement.
+mysqlbinlog prints them only with C<-vv>.
+
+=item *
+
+Else (the default) the queries are not in the log, so there is one event for each
+operation and table that a statement changed, like C<UPDATE `db`.`tbl`>.  A
+statement which changes several tables, including by triggers, is counted once
+for each, so there can be more events than statements.
+
+=back
+
+A binary log is not a log of all queries, and it has no execution times for row
+events.  Be aware that:
+
+=over
+
+=item *
+
+The log does not have the execution time of row events, so C<Query_time> is zero
+and is not reported.  Statements which are not row-based have a time in the log,
+in whole seconds; it is C<Stmt_time>.  Use the slow log if you need times.
+
+=item *
+
+C<Rows_affected> is the number of rows logged.  It includes rows changed by
+triggers, because the log does not tell them apart.
+
+=item *
+
+Statements which changed no rows are not in the log, and neither are changes to
+transactional tables which were rolled back.
+C<BEGIN>, C<COMMIT>, C<SAVEPOINT>, C<XA>, and similar statements are ignored.
+
+=item *
+
+C<CREATE TABLE ... SELECT> can be two events: one for the table and one for the
+rows.
+
+=item *
+
+mysqlbinlog 9 escapes backslashes in the original queries, and mysqlbinlog 8.4
+does not.  The tool undoes this, but if C<binlog_transaction_compression> was
+enabled it may not be able to tell which one was used.  Then it prints a warning,
+and queries with backslashes may not be grouped correctly.
+
+=item *
+
+If L<"--resume"> starts where L<"--run-time"> or an interrupt stopped the tool
+between the events of one statement, the rest of that statement's events are
+skipped.
+
+=item *
+
+MariaDB logs are reported by operation and table.  The original queries which
+MariaDB logs (C<binlog_annotate_row_events>) are not used.
+
+=back
 
 =item slowlog
 
@@ -17706,6 +17801,22 @@ The timestamp of when the query ended.
 Events have all available attributes from the log file.  Therefore, you only
 need to look at the log file to see which events are available, but remember:
 not all events have the same attributes.
+
+These attributes are available when parsing L<"--type"> rowbinlog.
+
+=over
+
+=item Rows_affected
+
+The number of rows that the statement changed in the binary log.  Only row events
+have this attribute.
+
+=item Stmt_time
+
+The execution time in whole seconds.  Only statements which are not row-based
+have this attribute.
+
+=back
 
 Percona Server adds many attributes to the slow log; see
 http://www.percona.com/docs/wiki/patches:slow_extended for more information.
