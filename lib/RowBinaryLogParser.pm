@@ -229,7 +229,7 @@ sub _parse_header {
       $self->_new_statement() if !$self->{stmt};
       $self->{stmt}->{tables}->{$id} = $table if defined $id;
    }
-   elsif ( my ($op) = $type =~ m/^(Write|Update|Delete)_rows/ ) {
+   elsif ( my ($op) = $type =~ m/^(Write|Update|Delete)_(?:compressed_)?rows/ ) {
       $self->_new_statement() if !$self->{stmt};
       my $stmt = $self->{stmt};
       my ($id) = $rest =~ m/table id (\d+)/;
@@ -239,12 +239,17 @@ sub _parse_header {
       $stmt->{row_events}++;
       $stmt->{ended} = 1 if $rest =~ m/flags:.*\bSTMT_END_F\b/;
    }
+   elsif ( $type =~ m/_rows/ && $rest =~ m/table id \d+/ ) {
+      # Do not let the report be wrong without saying so.
+      warn "Unknown row event type $type is ignored; row counts may be too low\n"
+         unless $self->{warned}->{$type}++;
+   }
    elsif ( $self->{stmt} ) {
       # Something else began before the statement's last row event.
       $self->_end_statement();
    }
 
-   if ( $type =~ m/^(?:Query|Execute_load_query)$/ ) {
+   if ( $type =~ m/^(?:Query|Query_compressed|Execute_load_query)$/ ) {
       $hdr->{is_query}     = 1;
       ($hdr->{thread_id})  = $rest =~ m/thread_id=(\d+)/;
       ($hdr->{exec_time})  = $rest =~ m/exec_time=(\d+)/;

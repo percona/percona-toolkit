@@ -242,6 +242,25 @@ is_deeply(
 is($e->[1]->{db}, 'a`b', 'Quoted db');
 is_deeply($w, [], 'No warnings');
 
+# MariaDB's names if log_bin_compress is enabled.
+$log = $start . ev(50, "Query_compressed\tthread_id=1\texec_time=3\terror_code=0",
+      "drop table t9\n/*!*/;\n")
+   . $map . ev(150, 'Write_compressed_rows: table id 9', "### INSERT INTO `d`.`t`\n")
+   . ev(200, "Write_compressed_rows_v1: table id 9 $end", "### INSERT INTO `d`.`t`\n")
+   . $map . ev(300, "Delete_compressed_rows: table id 9 $end", "### DELETE FROM `d`.`t`\n");
+($e, $w) = parse(\$log);
+is_deeply(
+   [ map { [ $_->{arg}, $_->{Rows_affected} ] } @$e ],
+   [ [ 'drop table t9', undef ], [ 'INSERT INTO `d`.`t`', 2 ], [ 'DELETE FROM `d`.`t`', 1 ] ],
+   'MariaDB compressed events'
+);
+is_deeply($w, [], 'MariaDB compressed events: no warnings');
+
+# An event which has decoded rows but an unknown name must not be ignored.
+$log = $start . $map . ev(150, "Upsert_rows: table id 9 $end", "### INSERT INTO `d`.`t`\n");
+($e, $w) = parse(\$log);
+like($w->[0], qr/Unknown row event type Upsert_rows/, 'Unknown row event: warns');
+
 # mysqlbinlog 8.4 does not print blank lines, so the SQL is shorter than its
 # event.  mysqlbinlog 9 only makes it longer, so this is not escaped.
 $sql = "insert into t values ('a\\\\\\\\ b\n\nc')";
