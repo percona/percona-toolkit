@@ -19,6 +19,21 @@ It reads ``sys.schema_unused_indexes`` on every server and keeps only the
 indexes that are unused everywhere. It only reads; it never runs the statements
 it prints.
 
+.. important::
+
+   The result is reliable only if, on **every** server, ``performance_schema``
+   is ``ON``, the instrument ``wait/io/table/sql/handler`` and the consumer
+   ``global_instrumentation`` are enabled, and they have been enabled **long
+   enough** to see the whole workload: a full business cycle, including weekly
+   or monthly jobs.
+
+   Index usage is counted only from the time Performance Schema and these
+   instruments were enabled, or from the last restart. Many servers run with
+   Performance Schema off, or enable instruments online: an index used by a
+   job that has not run since then looks unused. ``pt-unused-indexes`` checks
+   that they are enabled now (see `Safety checks`_), but it cannot tell since
+   when.
+
 Usage
 =====
 

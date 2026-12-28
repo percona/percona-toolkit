@@ -38,7 +38,7 @@ func TestArguments(t *testing.T) {
 		want string
 	}{
 		{[]string{"--help"}, 0, "Usage:"},
-		{[]string{"--version"}, 0, "pt-unused-indexes 0.1.0"},
+		{[]string{"--version"}, 0, "pt-unused-indexes\nVersion 0.1.0\nBuild: unknown using "},
 		{nil, 1, "give the PRIMARY server"},
 		{[]string{"h=a", "h=b"}, 1, "give one PRIMARY server"},
 		{[]string{"--nope", "h=a"}, 1, "unknown option --nope"},

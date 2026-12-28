@@ -38,11 +38,13 @@ import (
 
 const toolName = "pt-unused-indexes"
 
-// Set with -ldflags "-X main.Version=... -X main.Commit=... -X main.Build=...", as for the other toolkit tools.
+// Set with -ldflags "-X main.Version=... -X main.Build=... -X main.GoVersion=... -X main.Commit=...", as for
+// the other toolkit tools.
 var (
-	Version = "0.1.0"
-	Commit  = "unknown"
-	Build   = "unknown"
+	Version   = "0.1.0"
+	Commit    = "unknown"
+	Build     = "unknown"
+	GoVersion = ""
 )
 
 const (
@@ -61,6 +63,18 @@ type options struct {
 	askPass, passwordSet                                        bool
 }
 
+// printVersion prints the version in the format of the other Go tools of the toolkit.
+func printVersion(w io.Writer) {
+	goVersion := GoVersion
+	if goVersion == "" {
+		goVersion = runtime.Version()
+	}
+	fmt.Fprintln(w, toolName)
+	fmt.Fprintf(w, "Version %s\n", Version)
+	fmt.Fprintf(w, "Build: %s using %s\n", Build, goVersion)
+	fmt.Fprintf(w, "Commit: %s\n", Commit)
+}
+
 const usageText = `Usage:
   pt-unused-indexes [OPTIONS] PRIMARY
 
@@ -69,6 +83,13 @@ statements that make them invisible (or drop them). An index unused on the prima
 serve the reports on a replica, so pt-unused-indexes checks sys.schema_unused_indexes on every
 server it finds and keeps only the indexes unused everywhere. It only reads; it never runs the
 statements it prints.
+
+IMPORTANT: the result is reliable only if, on every server, performance_schema is ON, the
+instrument wait/io/table/sql/handler and the consumer global_instrumentation are enabled, and
+they have been enabled long enough to see the whole workload (a full business cycle, including
+weekly or monthly jobs). Usage is counted only from the time they were enabled (or the server
+restarted): an index used by a job that has not run since then looks unused. pt-unused-indexes
+checks that they are enabled now, but cannot tell since when.
 
 PRIMARY is the server to start from, one of:
   h=host,P=3306,u=user        a Percona Toolkit DSN (keys: h P u p S F A)
@@ -236,7 +257,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprint(stdout, usageText)
 			return exitOK
 		case "--version", "-version":
-			fmt.Fprintf(stdout, "%s %s (commit %s, built %s, %s)\n", toolName, Version, Commit, Build, runtime.Version())
+			printVersion(stdout)
 			return exitOK
 		}
 	}
