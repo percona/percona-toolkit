@@ -2,6 +2,7 @@ package utils
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -49,6 +50,53 @@ func WaitForAllStatefulSetReady(ctx context.Context, client kubernetes.Interface
 
 		return allReady, nil
 	})
+}
+
+func CheckMysqldAppArmor() error {
+	modes, _ := filepath.Glob("/sys/kernel/security/apparmor/policy/profiles/*/mode")
+	for _, modeFile := range modes {
+		mode, err := os.ReadFile(modeFile)
+		if err != nil || strings.TrimSpace(string(mode)) != "enforce" {
+			continue
+		}
+
+		for _, field := range []string{"name", "attach"} {
+			value, err := os.ReadFile(filepath.Join(filepath.Dir(modeFile), field))
+			if err == nil && strings.TrimSpace(string(value)) == "/usr/sbin/mysqld" {
+				return errors.New("AppArmor profile for /usr/sbin/mysqld is loaded on this host and blocks mysqld inside k3d, " +
+					"run: sudo apparmor_parser -R /etc/apparmor.d/usr.sbin.mysqld")
+			}
+		}
+	}
+
+	return nil
+}
+
+func PodStates(ctx context.Context, client kubernetes.Interface, namespace string) string {
+	pods, err := client.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return err.Error()
+	}
+
+	var b strings.Builder
+	for _, pod := range pods.Items {
+		fmt.Fprintf(&b, "pod %s: %s\n", pod.Name, pod.Status.Phase)
+		for _, c := range pod.Status.Conditions {
+			if c.Status != corev1.ConditionTrue && c.Message != "" {
+				fmt.Fprintf(&b, "  %s: %s\n", c.Type, c.Message)
+			}
+		}
+		for _, c := range append(pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses...) {
+			if c.State.Waiting != nil {
+				fmt.Fprintf(&b, "  %s: %s %s\n", c.Name, c.State.Waiting.Reason, c.State.Waiting.Message)
+			}
+			if t := c.LastTerminationState.Terminated; t != nil {
+				fmt.Fprintf(&b, "  %s: restarted %d times, last exit %d %s\n", c.Name, c.RestartCount, t.ExitCode, t.Reason)
+			}
+		}
+	}
+
+	return b.String()
 }
 
 func WaitForAllPodsReady(
