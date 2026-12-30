@@ -579,8 +579,16 @@ foreach my $case ( @secrets ) {
 
 # Secrets in the options of programs the documentation names: xtrabackup
 # and xbcloud keys, and MySQL Shell URIs without a scheme
-# (user:password@host).
+# (user:password@host), and the login cookie of pmm-dump.
 my @known_secrets = (
+   [ [qw(pmm-dump export --pmm-cookie=S --dump-qan)],
+     'pmm-dump export --pmm-cookie=*** --dump-qan' ],
+   [ [qw(pmm-dump export --pmm-cookie S --dump-qan)],
+     'pmm-dump export --pmm-cookie *** --dump-qan' ],
+   [ [qw(env PMM_COOKIE=S pmm-dump export)],
+     'env PMM_COOKIE=*** pmm-dump export' ],
+   [ [qw(curl --cookie a=S --cookie-jar /tmp/jar http://h/)],
+     'curl --cookie *** --cookie-jar /tmp/jar http://h/' ],
    [ [qw(xtrabackup --backup --encrypt=AES256 --encrypt-key=S)],
      'xtrabackup --backup --encrypt=AES256 --encrypt-key=***' ],
    [ [qw(xtrabackup --backup --encrypt=AES256 --encrypt-key S)],

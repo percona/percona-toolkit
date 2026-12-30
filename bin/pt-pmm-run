@@ -3883,6 +3883,7 @@ sub _secret_name {
    return 0 if $n =~ m/^(?:no|skip|ask|disable|without|generate)[-_]/;
    return 1 if $n =~ m/password|passwd|passphrase|secret|token|credential|apikey|(?:api|access|private|auth|encrypt|encryption|transition|swift|master)[-_]?key/;
    return 1 if grep { m/^(?:pass|pwd|pw)$/ } split(m/[-_.]+/, $n);
+   return 1 if $n =~ m/(?:\A|[-_.])cookie\z/;  # not --cookie-jar FILE
    return 0;
 }
 
@@ -4382,10 +4383,10 @@ With C<redacted>, the command line is sent with these replaced by C<***>:
 
 The value of an option or variable named like a secret: C<--password>,
 C<-p> (not for PostgreSQL commands, where it is the port), C<--token>,
-C<--api-key>, C<--secret-*>, C<--*-passphrase>, C<PGPASSWORD=>,
-C<MYSQL_PWD=>, C<AWS_SECRET_ACCESS_KEY=> and the like.  For C<mysql*> and
-C<mariadb*> programs, C<-p> and C<--password> without a value ask for the
-password, so the next argument is shown.
+C<--api-key>, C<--secret-*>, C<--*-passphrase>, C<--*-cookie>,
+C<PGPASSWORD=>, C<MYSQL_PWD=>, C<AWS_SECRET_ACCESS_KEY=> and the like.  For
+C<mysql*> and C<mariadb*> programs, C<-p> and C<--password> without a value
+ask for the password, so the next argument is shown.
 
 =item *
 
