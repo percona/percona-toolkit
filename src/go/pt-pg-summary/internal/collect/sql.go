@@ -22,7 +22,7 @@ import (
 	"github.com/percona/percona-toolkit/src/go/pt-pg-summary/internal/samples"
 )
 
-const referenceLSN = `CASE WHEN pg_is_in_recovery() THEN pg_last_wal_receive_lsn() ELSE pg_current_wal_lsn() END`
+const referenceLSN = `CASE WHEN pg_is_in_recovery() THEN greatest(pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn()) ELSE pg_current_wal_lsn() END`
 
 var Global = []Source{
 	{
@@ -102,15 +102,14 @@ var Global = []Source{
        host(r.client_addr)::text AS client_addr,
        r.state::text AS state,
        r.sync_state::text AS sync_state,
-       pg_wal_lsn_diff(w.lsn, r.sent_lsn)::text AS sent_lag_bytes,
-       pg_wal_lsn_diff(w.lsn, r.write_lsn)::text AS write_lag_bytes,
-       pg_wal_lsn_diff(w.lsn, r.flush_lsn)::text AS flush_lag_bytes,
-       pg_wal_lsn_diff(w.lsn, r.replay_lsn)::text AS replay_lag_bytes,
+       pg_wal_lsn_diff(greatest(` + referenceLSN + `, r.sent_lsn), r.sent_lsn)::text AS sent_lag_bytes,
+       pg_wal_lsn_diff(greatest(` + referenceLSN + `, r.write_lsn), r.write_lsn)::text AS write_lag_bytes,
+       pg_wal_lsn_diff(greatest(` + referenceLSN + `, r.flush_lsn), r.flush_lsn)::text AS flush_lag_bytes,
+       pg_wal_lsn_diff(greatest(` + referenceLSN + `, r.replay_lsn), r.replay_lsn)::text AS replay_lag_bytes,
        r.write_lag::text AS write_lag,
        r.flush_lag::text AS flush_lag,
        r.replay_lag::text AS replay_lag
-  FROM pg_stat_replication r,
-       (SELECT ` + referenceLSN + ` AS lsn) w
+  FROM pg_stat_replication r
  ORDER BY r.application_name, r.client_addr, r.pid`,
 	},
 	{
@@ -161,9 +160,8 @@ var Global = []Source{
        s.database::text AS database,
        s.active::text AS active,
        s.wal_status::text AS wal_status,
-       pg_wal_lsn_diff(w.lsn, s.restart_lsn)::text AS retained_bytes
-  FROM pg_replication_slots s,
-       (SELECT ` + referenceLSN + ` AS lsn) w
+       pg_wal_lsn_diff(greatest(` + referenceLSN + `, s.restart_lsn), s.restart_lsn)::text AS retained_bytes
+  FROM pg_replication_slots s
  ORDER BY s.slot_name`,
 	},
 	{
