@@ -415,6 +415,38 @@ foreach my $case ( @secrets ) {
    is(pt_pmm_run::redact_command($cmd->[0], @$cmd), $want, "redacted: @$cmd");
 }
 
+# Secrets in the options of programs the documentation names: xtrabackup
+# and xbcloud keys, and MySQL Shell URIs without a scheme
+# (user:password@host).
+my @known_secrets = (
+   [ [qw(xtrabackup --backup --encrypt=AES256 --encrypt-key=S)],
+     'xtrabackup --backup --encrypt=AES256 --encrypt-key=***' ],
+   [ [qw(xtrabackup --backup --encrypt=AES256 --encrypt-key S)],
+     'xtrabackup --backup --encrypt=AES256 --encrypt-key ***' ],
+   [ [qw(xtrabackup --prepare --transition-key=S)],
+     'xtrabackup --prepare --transition-key=***' ],
+   [ [qw(xtrabackup --backup --generate-transition-key --transition-key S)],
+     'xtrabackup --backup --generate-transition-key --transition-key ***' ],
+   [ [qw(xbcloud put --storage=swift --swift-key=S backup)],
+     'xbcloud put --storage=swift --swift-key=*** backup' ],
+   [ [qw(mysqlsh --uri root:S@db1:3306)],
+     'mysqlsh --uri root:***@db1:3306' ],
+   [ [qw(mysqlsh --uri=root:S@db1:3306)],
+     'mysqlsh --uri=root:***@db1:3306' ],
+   [ [qw(mysqlsh root:S@db1:3306)],
+     'mysqlsh root:***@db1:3306' ],
+   [ [qw(mysqlsh -- util dump-instance /backup --uri=root:S@db1)],
+     'mysqlsh -- util dump-instance /backup --uri=root:***@db1' ],
+);
+foreach my $case ( @known_secrets ) {
+   my ($cmd, $want) = @$case;
+   is(
+      pt_pmm_run::redact_command($cmd->[0], @$cmd),
+      $want,
+      "redacted: @$cmd"
+   );
+}
+
 # #############################################################################
 # The file alone is enough, as when downloaded with wget: no toolkit lib/,
 # and neither of the optional modules JSON::PP and IO::Socket::SSL.
