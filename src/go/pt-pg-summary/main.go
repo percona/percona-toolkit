@@ -16,13 +16,15 @@ package main
 import (
 	"database/sql"
 	"fmt"
+	"net"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/alecthomas/kong"
-	_ "github.com/lib/pq"
+	"github.com/lib/pq"
 	log "github.com/sirupsen/logrus"
 	"golang.org/x/term"
 
@@ -34,7 +36,9 @@ import (
 )
 
 const (
-	toolname = "pt-pg-summary"
+	toolname       = "pt-pg-summary"
+	connectTimeout = 10 * time.Second
+	readTimeout    = 65 * time.Second
 )
 
 // We do not set anything here, these variables are defined by the Makefile
@@ -208,11 +212,45 @@ func summarize(opts cliOptions) int {
 	return 0
 }
 
-func connect(dsn string) (*sql.DB, error) {
-	db, err := sql.Open("postgres", dsn)
+type limitedConn struct {
+	net.Conn
+	limit time.Duration
+}
+
+func (c limitedConn) Read(b []byte) (int, error) {
+	timer := time.AfterFunc(c.limit, func() { _ = c.SetReadDeadline(time.Now()) })
+	defer timer.Stop()
+	return c.Conn.Read(b)
+}
+
+type limitedDialer struct{}
+
+func (d limitedDialer) Dial(network, address string) (net.Conn, error) {
+	return d.DialTimeout(network, address, 0)
+}
+
+func (limitedDialer) DialTimeout(network, address string, timeout time.Duration) (net.Conn, error) {
+	conn, err := net.DialTimeout(network, address, timeout)
 	if err != nil {
 		return nil, err
 	}
+	return limitedConn{conn, readTimeout}, nil
+}
+
+func connect(dsn string) (*sql.DB, error) {
+	cfg, err := pq.NewConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.ConnectTimeout == 0 && os.Getenv("PGCONNECT_TIMEOUT") == "" {
+		cfg.ConnectTimeout = connectTimeout
+	}
+	connector, err := pq.NewConnectorConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	connector.Dialer(limitedDialer{})
+	db := sql.OpenDB(connector)
 	if err := db.Ping(); err != nil {
 		db.Close()
 		return nil, err

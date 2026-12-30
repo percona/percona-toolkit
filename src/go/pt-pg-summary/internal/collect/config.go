@@ -214,9 +214,23 @@ func (cr *configReader) readFile(p string, missingOK bool) (string, bool, error)
 }
 
 func (cr *configReader) sqlReadFile(p string, missingOK bool) (string, bool, error) {
+	var content string
+	var found bool
+	err := readOnly(cr.db, func(tx *sql.Tx) error {
+		var err error
+		content, found, err = txReadFile(tx, p, missingOK)
+		return err
+	})
+	if err != nil {
+		return "", false, err
+	}
+	return content, found, nil
+}
+
+func txReadFile(tx *sql.Tx, p string, missingOK bool) (string, bool, error) {
 	var size sql.NullInt64
 	var isDir sql.NullBool
-	if err := cr.db.QueryRow("SELECT size, isdir FROM pg_stat_file($1::text, true)", p).Scan(&size, &isDir); err != nil {
+	if err := tx.QueryRow("SELECT size, isdir FROM pg_stat_file($1::text, true)", p).Scan(&size, &isDir); err != nil {
 		return "", false, err
 	}
 	switch {
@@ -234,9 +248,9 @@ func (cr *configReader) sqlReadFile(p string, missingOK bool) (string, bool, err
 	var content sql.NullString
 	var err error
 	if missingOK {
-		err = cr.db.QueryRow("SELECT pg_read_file($1::text, 0, $2::bigint, true)", p, configMaxBytes+1).Scan(&content)
+		err = tx.QueryRow("SELECT pg_read_file($1::text, 0, $2::bigint, true)", p, configMaxBytes+1).Scan(&content)
 	} else {
-		err = cr.db.QueryRow("SELECT pg_read_file($1::text, 0, $2::bigint)", p, configMaxBytes+1).Scan(&content)
+		err = tx.QueryRow("SELECT pg_read_file($1::text, 0, $2::bigint)", p, configMaxBytes+1).Scan(&content)
 	}
 	if err != nil {
 		return "", false, err
@@ -354,7 +368,17 @@ func (cr *configReader) listHostDir(p string) ([]string, error) {
 }
 
 func (cr *configReader) sqlListDir(p string) ([]string, error) {
-	rows, err := cr.db.Query(`SELECT name
+	var names []string
+	err := readOnly(cr.db, func(tx *sql.Tx) error {
+		var err error
+		names, err = txListDir(tx, p)
+		return err
+	})
+	return names, err
+}
+
+func txListDir(tx *sql.Tx, p string) ([]string, error) {
+	rows, err := tx.Query(`SELECT name
   FROM pg_ls_dir($1::text) AS name
  WHERE NOT coalesce((pg_stat_file($1::text || '/' || name, true)).isdir, false)`, p)
 	if err != nil {

@@ -264,7 +264,10 @@ func CmdlineOption(args []string, flag string) string {
 	return ""
 }
 
-const ConfigHidden = "config_file is not visible to this role"
+const (
+	ConfigHidden = "config_file is not visible to this role"
+	SlowQuery    = "query took longer than 60 s"
+)
 
 var (
 	passwordRE    = regexp.MustCompile(`(?i)password[\s\v]*=[\s\v]*`)

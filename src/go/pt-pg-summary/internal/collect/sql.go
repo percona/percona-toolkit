@@ -16,6 +16,8 @@ package collect
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"os"
 
 	"github.com/percona/percona-toolkit/src/go/pt-pg-summary/internal/samples"
 )
@@ -43,6 +45,9 @@ var Global = []Source{
        sourcefile::text AS sourcefile,
        current_setting(name)::text AS value
   FROM pg_settings
+ WHERE (SELECT count(set_config(limited.name, NULL, true))
+          FROM pg_settings limited
+         WHERE limited.name IN ('lock_timeout', 'statement_timeout', 'search_path', 'transaction_timeout')) > 0
  ORDER BY name`,
 	},
 	{
@@ -371,42 +376,50 @@ func maskSecretSettings(r *samples.Rows) {
 }
 
 const (
-	lockTimeout      = "3s"
-	statementTimeout = "60s"
+	limits = `SET LOCAL lock_timeout = '3s'; SET LOCAL statement_timeout = '60s'; SET LOCAL search_path = '';
+SELECT set_config(name, '0', true) FROM pg_settings WHERE name = 'transaction_timeout'`
 )
 
 func QueryRows(db *sql.DB, query string) *samples.Rows {
-	tx, err := db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+	var out *samples.Rows
+	err := readOnly(db, func(tx *sql.Tx) (err error) {
+		out, err = queryRows(tx, query)
+		return err
+	})
 	if err != nil {
-		return &samples.Rows{Error: err.Error()}
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec("SET LOCAL lock_timeout = '" + lockTimeout + "'"); err != nil {
-		return &samples.Rows{Error: err.Error()}
-	}
-	if _, err := tx.Exec("SET LOCAL statement_timeout = '" + statementTimeout + "'"); err != nil {
-		return &samples.Rows{Error: err.Error()}
-	}
-	out := queryRows(tx, query)
-	if out.Error != "" {
-		return out
-	}
-	if err := tx.Commit(); err != nil {
 		return &samples.Rows{Error: err.Error()}
 	}
 	return out
 }
 
-func queryRows(tx *sql.Tx, query string) *samples.Rows {
+func readOnly(db *sql.DB, run func(tx *sql.Tx) error) error {
+	tx, err := db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.Exec(limits); err == nil {
+		err = run(tx)
+	}
+	if err == nil {
+		err = tx.Commit()
+	}
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		return errors.New(samples.SlowQuery)
+	}
+	return err
+}
+
+func queryRows(tx *sql.Tx, query string) (*samples.Rows, error) {
 	rows, err := tx.Query(query)
 	if err != nil {
-		return &samples.Rows{Error: err.Error()}
+		return nil, err
 	}
 	defer rows.Close()
 
 	cols, err := rows.Columns()
 	if err != nil {
-		return &samples.Rows{Error: err.Error()}
+		return nil, err
 	}
 	out := &samples.Rows{Columns: cols}
 	vals := make([]sql.NullString, len(cols))
@@ -416,7 +429,7 @@ func queryRows(tx *sql.Tx, query string) *samples.Rows {
 	}
 	for rows.Next() {
 		if err := rows.Scan(ptrs...); err != nil {
-			return &samples.Rows{Error: err.Error()}
+			return nil, err
 		}
 		row := make([]*string, len(cols))
 		for i, v := range vals {
@@ -427,8 +440,5 @@ func queryRows(tx *sql.Tx, query string) *samples.Rows {
 		}
 		out.Rows = append(out.Rows, row)
 	}
-	if err := rows.Err(); err != nil {
-		return &samples.Rows{Error: err.Error()}
-	}
-	return out
+	return out, rows.Err()
 }

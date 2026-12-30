@@ -131,7 +131,10 @@ func connectHost(opts Options) string {
 
 func serverVersion(db *sql.DB) int {
 	var version int
-	if err := db.QueryRow("SELECT current_setting('server_version_num')::int").Scan(&version); err != nil {
+	err := readOnly(db, func(tx *sql.Tx) error {
+		return tx.QueryRow("SHOW server_version_num").Scan(&version)
+	})
+	if err != nil {
 		log.Warnf("Cannot get the server version: %s", err)
 	}
 	return version

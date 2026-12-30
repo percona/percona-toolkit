@@ -58,7 +58,10 @@ be filled says ``(not readable: needs ...)``:
 
 The tool also connects to every database it summarizes. A database that does
 not accept connections is skipped with a warning, and the Databases section
-lists it as not connected.
+lists it as not connected. A connection attempt is limited to 10 seconds, or to
+the value of ``PGCONNECT_TIMEOUT``.
+
+The estimated bloat is shown only for the tables that the role can read.
 
 Passwords found in the settings and in the configuration files are masked.
 
