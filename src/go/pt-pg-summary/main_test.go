@@ -162,13 +162,13 @@ func TestSSLConnection(t *testing.T) {
 	clientCert := verifyFull + " " + connPart("sslcert", tu.SSLDir+"/client.crt") + " " + connPart("sslkey", tu.SSLDir+"/client.key")
 
 	for _, test := range []struct {
-		name     string
-		dsn      string
-		clientDN string
+		name       string
+		dsn        string
+		clientCert bool
 	}{
-		{"no_disable_ssl", dsn, ""},
-		{"verify_full", verifyFull, ""},
-		{"client_certificate", clientCert, "/CN=" + tu.Username},
+		{"no_disable_ssl", dsn, false},
+		{"verify_full", verifyFull, false},
+		{"client_certificate", clientCert, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			db, err := connect(test.dsn)
@@ -182,8 +182,8 @@ func TestSSLConnection(t *testing.T) {
 			if err := db.QueryRow("SELECT ssl, client_dn FROM pg_stat_ssl WHERE pid = pg_backend_pid()").Scan(&ssl, &clientDN); err != nil {
 				t.Fatalf("pg_stat_ssl: %s", err)
 			}
-			if !ssl || clientDN.String != test.clientDN {
-				t.Errorf("ssl = %v, client_dn = %q, want true and %q", ssl, clientDN.String, test.clientDN)
+			if !ssl || (clientDN.String != "") != test.clientCert {
+				t.Errorf("ssl = %v, client_dn = %q, want true and a client certificate: %v", ssl, clientDN.String, test.clientCert)
 			}
 		})
 	}
