@@ -402,6 +402,13 @@ sub finish {
          close $w;
          delete $self->{writer};
          my $child_ok = $self->_wait_child(3 * $self->{timeout} + 3);
+         if ( !$child_ok && $self->{child_signal} ) {
+            # The child was killed, perhaps before it read how the run
+            # ended: send the run record from here.
+            PTDEBUG && _d('PMM reporter child killed by signal',
+               $self->{child_signal});
+            $child_ok = $self->_push_final();
+         }
          if ( defined $child_ok && $child_ok ) {
             print "PMM: run $self->{run_id} recorded in PMM: $outcome, "
                . _duration($self->{state}->{end_time} - $self->{start_time})
@@ -1215,7 +1222,8 @@ sub _child_loop {
 }
 
 # Wait up to $secs for the child.  Returns true if it exited 0, false if
-# it exited non-zero, undef if it is still running.
+# it exited non-zero or was killed (then child_signal is the signal), undef
+# if it is still running.
 sub _wait_child {
    my ( $self, $secs ) = @_;
    my $pid = $self->{child_pid};
@@ -1226,6 +1234,7 @@ sub _wait_child {
       my $r = waitpid($pid, POSIX::WNOHANG());
       if ( $r == $pid || $r == -1 ) {
          delete $self->{child_pid};
+         $self->{child_signal} = $r == $pid ? $? & 127 : 0;
          return $r == $pid && $? == 0 ? 1 : 0;
       }
       return undef if Time::HiRes::time() >= $deadline;

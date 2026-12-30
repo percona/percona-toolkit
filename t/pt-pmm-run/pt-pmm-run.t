@@ -70,53 +70,86 @@ like($err, qr/^PMM: reporting run \S+ to PMM/m, 'ok: PMM messages on stderr');
 ok($pmm->wait_for(qr/pt_run_info\{[^}]*outcome="ok"/), 'ok: recorded as ok');
 my $info = info();
 like($info, qr/tool="sh"/, 'ok: tool is the command name');
-like($info, qr/command="sh -c 'echo hello; exit 0'"/, 'ok: command line sent');
+like(
+   $info,
+   qr/command="sh -c 'echo hello; exit 0'"/,
+   'ok: command line sent'
+);
 like($info, qr/wrapper="pt-pmm-run \d/, 'ok: wrapper label');
 like($info, qr/pid="\d+"/, 'ok: pid label');
 like($info, qr/interactive="no"/, 'ok: not interactive');
-like($pmm->pushed(), qr/^pt_run_duration_seconds\{[^}]*outcome="ok"\} [\d.]+$/m,
-   'ok: duration sent');
-like($pmm->pushed(), qr/^pt_run_exit_status\{[^}]*\} 0$/m, 'ok: exit status sent');
-like($pmm->pushed(), qr/^pt_run_cpu_seconds\{[^}]*mode="user"\} [\d.]+$/m,
-   'ok: CPU time sent');
+like(
+   $pmm->pushed(),
+   qr/^pt_run_duration_seconds\{[^}]*outcome="ok"\} [\d.]+$/m,
+   'ok: duration sent'
+);
+like(
+   $pmm->pushed(),
+   qr/^pt_run_exit_status\{[^}]*\} 0$/m,
+   'ok: exit status sent'
+);
+like(
+   $pmm->pushed(),
+   qr/^pt_run_cpu_seconds\{[^}]*mode="user"\} [\d.]+$/m,
+   'ok: CPU time sent'
+);
 
 # #############################################################################
 # Exit statuses and outcomes.
 # #############################################################################
 run(@pmm, '--quiet', 'sh', '-c', 'echo to-stderr >&2; exit 3');
 is($status >> 8, 3, 'exit 3: same exit status');
-is($err, "to-stderr\n", '--quiet: no PMM messages, stderr of the command unchanged');
-ok($pmm->wait_for(qr/outcome="failed"[^}]*reason="exit status 3"/),
-   'exit 3: failed, reason exit status 3');
+is(
+   $err,
+   "to-stderr\n",
+   '--quiet: no PMM messages, stderr of the command unchanged'
+);
+ok(
+   $pmm->wait_for(qr/outcome="failed"[^}]*reason="exit status 3"/),
+   'exit 3: failed, reason exit status 3'
+);
 
 run(@pmm, '--quiet', '--ok-exit-codes', '0,3', 'sh', '-c', 'exit 3');
 is($status >> 8, 3, '--ok-exit-codes: same exit status');
 ok($pmm->wait_for(qr/pt_run_info\{[^}]*outcome="ok"/), '--ok-exit-codes: ok');
 
 run(@pmm, '--quiet', 'sh', '-c', 'exit 0', 'sh', '--dry-run');
-ok($pmm->wait_for(qr/pt_run_info\{[^}]*outcome="dry-run"/), '--dry-run: dry-run');
+ok(
+   $pmm->wait_for(qr/pt_run_info\{[^}]*outcome="dry-run"/),
+   '--dry-run: dry-run'
+);
 
 run(@pmm, '--quiet', 'no-such-command-pt-pmm-run');
 is($status >> 8, 127, 'not found: exit status 127');
 like($err, qr/cannot run no-such-command-pt-pmm-run/, 'not found: says so');
-ok($pmm->wait_for(qr/outcome="failed"[^}]*reason="cannot run no-such-command/),
-   'not found: failed, reason cannot run');
+ok(
+   $pmm->wait_for(qr/outcome="failed"[^}]*reason="cannot run no-such-command/),
+   'not found: failed, reason cannot run'
+);
 
 # #############################################################################
 # Signals.
 # #############################################################################
 run(@pmm, '--quiet', 'sh', '-c', 'kill -TERM $$');
 is($status & 127, POSIX::SIGTERM(), 'TERM: pt-pmm-run killed by TERM too');
-ok($pmm->wait_for(qr/outcome="interrupted"[^}]*reason="signal TERM"/),
-   'TERM: interrupted, reason signal TERM');
+ok(
+   $pmm->wait_for(qr/outcome="interrupted"[^}]*reason="signal TERM"/),
+   'TERM: interrupted, reason signal TERM'
+);
 
 run(@pmm, '--quiet', 'sh', '-c', 'kill -KILL $$');
 is($status & 127, POSIX::SIGKILL(), 'KILL: pt-pmm-run killed by KILL too');
-ok($pmm->wait_for(qr/outcome="killed"[^}]*reason="signal KILL"/), 'KILL: killed');
+ok(
+   $pmm->wait_for(qr/outcome="killed"[^}]*reason="signal KILL"/),
+   'KILL: killed'
+);
 
 run(@pmm, '--quiet', $EXECUTABLE_NAME, '-e', 'kill "SEGV", $$');
 is($status >> 8, 128 + POSIX::SIGSEGV(), 'SEGV: exit status 128 + 11');
-ok($pmm->wait_for(qr/outcome="failed"[^}]*reason="signal SEGV/), 'SEGV: failed');
+ok(
+   $pmm->wait_for(qr/outcome="failed"[^}]*reason="signal SEGV/),
+   'SEGV: failed'
+);
 
 # TERM sent to pt-pmm-run is passed on to the command.
 {
@@ -135,8 +168,10 @@ ok($pmm->wait_for(qr/outcome="failed"[^}]*reason="signal SEGV/), 'SEGV: failed')
    waitpid($pid, 0);
    is($CHILD_ERROR >> 8, 5, 'TERM passed on: exit status of the command');
    is(slurp("$dir/out"), "got TERM\n", 'TERM passed on: the command got it');
-   ok($pmm->wait_for(qr/outcome="interrupted"[^}]*reason="signal TERM; exit status 5"/),
-      'TERM passed on: interrupted');
+   ok(
+      $pmm->wait_for(qr/outcome="interrupted"[^}]*reason="signal TERM; exit status 5"/),
+      'TERM passed on: interrupted'
+   );
 }
 
 # INT to the process group (Ctrl-C) reaches the command once, not twice.
@@ -157,8 +192,10 @@ ok($pmm->wait_for(qr/outcome="failed"[^}]*reason="signal SEGV/), 'SEGV: failed')
    kill 'INT', -$pid;
    waitpid($pid, 0);
    is(slurp("$dir/out"), "INT 1\n", 'Ctrl-C: the command got INT once');
-   ok($pmm->wait_for(qr/outcome="interrupted"[^}]*reason="signal INT"/),
-      'Ctrl-C: interrupted');
+   ok(
+      $pmm->wait_for(qr/outcome="interrupted"[^}]*reason="signal INT"/),
+      'Ctrl-C: interrupted'
+   );
 }
 
 # TERM to the process group, as sent by timeout(1) or kill -TERM -PGID,
@@ -215,8 +252,10 @@ ok($pmm->wait_for(qr/outcome="failed"[^}]*reason="signal SEGV/), 'SEGV: failed')
    $pmm->wait_for(qr/stage="running"\} 1/);
    kill 'KILL', $pid;
    waitpid($pid, 0);
-   ok($pmm->wait_for(qr/pt_run_info\{[^}]*outcome="killed"/),
-      'pt-pmm-run killed: recorded as killed');
+   ok(
+      $pmm->wait_for(qr/pt_run_info\{[^}]*outcome="killed"/),
+      'pt-pmm-run killed: recorded as killed'
+   );
    sleep 3;  # let the command, now orphaned, end
 }
 
@@ -230,12 +269,18 @@ my @live = $pmm->pushed() =~ m/^pt_run_active\{[^}]*stage="running"\} 1$/mg;
 cmp_ok(scalar @live, '>=', 2, 'heartbeat: sent while running');
 SKIP: {
    skip 'memory and I/O are read on Linux only', 3 unless $OSNAME eq 'linux';
-   like($pmm->pushed(), qr/^pt_run_live_rss_bytes\{[^}]*\} \d+$/m,
-      'heartbeat: memory in use');
+   like(
+      $pmm->pushed(),
+      qr/^pt_run_live_rss_bytes\{[^}]*\} \d+$/m,
+      'heartbeat: memory in use'
+   );
    my ($max) = $pmm->pushed() =~ m/^pt_run_max_rss_bytes\{[^}]*\} (\d+)$/m;
    cmp_ok($max || 0, '>', 20_000_000, 'run record: most memory used');
-   like($pmm->pushed(), qr/^pt_run_io_bytes\{[^}]*direction="write"\} \d+$/m,
-      'run record: I/O');
+   like(
+      $pmm->pushed(),
+      qr/^pt_run_io_bytes\{[^}]*direction="write"\} \d+$/m,
+      'run record: I/O'
+   );
 }
 
 # #############################################################################
@@ -245,7 +290,11 @@ SKIP: {
 # Everything from the command on is the command's.
 run(@pmm, '--quiet', $EXECUTABLE_NAME, '-e', 'print join("|", @ARGV), "\n"',
    '--', 'a', '--quiet', '--pmm-heartbeat', '3');
-is($out, "a|--quiet|--pmm-heartbeat|3\n", 'arguments after the command are its own');
+is(
+   $out,
+   "a|--quiet|--pmm-heartbeat|3\n",
+   'arguments after the command are its own'
+);
 
 # Passwords are not sent.  pt-fake is sh under a Percona Toolkit name, so
 # that its DSN arguments count.
@@ -254,8 +303,11 @@ run(@pmm, '--quiet', "$dir/pt-fake", '-c', 'exit 0', 'sh', '--password',
    'secret1', 'h=db1,p=secret2,D=app,t=log', '-psecret3');
 ok($pmm->wait_for(qr/pt_run_info/), 'passwords: recorded');
 unlike($pmm->pushed(), qr/secret/, 'passwords: not sent');
-like(info(), qr/--password \*\*\* h=db1,p=\*\*\*,D=app,t=log -p\*\*\*/,
-   'passwords: replaced by ***');
+like(
+   info(),
+   qr/--password \*\*\* h=db1,p=\*\*\*,D=app,t=log -p\*\*\*/,
+   'passwords: replaced by ***'
+);
 like(info(), qr/tool="pt-fake"/, 'tool: the command name, without its path');
 like(info(), qr/target="db1:3306"/, 'target from the DSN');
 like(info(), qr/db="app"/, 'db from the DSN');
@@ -293,24 +345,96 @@ is($pmm->pushed(), '', '--no-pmm-push: nothing sent');
 run('--pmm-agent-url', 'http://127.0.0.1:9', 'sh', '-c', 'echo runs; exit 0');
 is($status, 0, 'no PMM client: exit status 0');
 is($out, "runs\n", 'no PMM client: the command ran');
-like($err, qr/This run will not be reported to PMM/, 'no PMM client: says so');
+like(
+   $err,
+   qr/This run will not be reported to PMM/,
+   'no PMM client: says so'
+);
 
-# Only its own config files: not percona-toolkit.conf, which has options of
-# other tools.
+# The config files of every Percona Toolkit tool: percona-toolkit.conf, then
+# the tool's own.
 {
    my $home = tempdir(CLEANUP => 1);
-   open my $fh, '>', "$home/.percona-toolkit.conf" or die $OS_ERROR;
-   print $fh "user=someone\npmm-push\n";
-   close $fh;
-   open $fh, '>', "$home/.pt-pmm-run.conf" or die $OS_ERROR;
-   print $fh "pmm-command=none\n";
-   close $fh;
+   my $conf = sub {
+      my ( $file, $text ) = @_;
+      open my $fh, '>', "$home/$file" or die $OS_ERROR;
+      print $fh $text;
+      close $fh;
+   };
    local $ENV{HOME} = $home;
+
+   $conf->('.percona-toolkit.conf', "pmm-tool=global\npmm-target=db1-mysql\n");
+   $conf->('.pt-pmm-run.conf', "pmm-tool=own\n");
    run(@pmm, '--quiet', 'sh', '-c', 'exit 0');
-   is($status, 0, 'config: percona-toolkit.conf is not read');
    ok($pmm->wait_for(qr/pt_run_info/), 'config: recorded');
-   unlike(info(), qr/command=/, 'config: ~/.pt-pmm-run.conf is read');
+   like(
+      info(),
+      qr/service_name="db1-mysql"/,
+      'config: percona-toolkit.conf is read'
+   );
+   like(
+      info(),
+      qr/tool="own"/,
+      'config: pt-pmm-run.conf wins over percona-toolkit.conf'
+   );
+
+   # An option it does not have is an error, as in the other tools.
+   $conf->('.percona-toolkit.conf', "host=db1\n");
+   run(@pmm, 'sh', '-c', 'echo ran');
+   isnt($status, 0, 'config: unknown option in percona-toolkit.conf: error');
+   like($err, qr/Unknown option: host/, 'config: unknown option: says so');
+   unlike($out, qr/^ran$/m, 'config: unknown option: the command is not run');
+
+   run('--config', "$home/.pt-pmm-run.conf", @pmm, '--quiet', 'sh', '-c',
+      'echo ran');
+   is($out, "ran\n", 'config: --config reads only the file given');
 }
+
+# --dry-run shows what would be sent, runs nothing and sends nothing.
+run('--dry-run', @pmm, '--pmm-target', 'db1-mysql', '--', 'sh', '-c',
+   "touch $dir/ran", 'sh', '--password=secret9');
+is($status, 0, '--dry-run: exit status 0');
+is($err, '', '--dry-run: no errors');
+ok(!-e "$dir/ran", '--dry-run: the command is not run');
+like(
+   $out,
+   qr/^# Command line sent to PMM: sh -c .* --password=\*\*\*$/m,
+   '--dry-run: shows the redacted command line'
+);
+like(
+   $out,
+   qr/^# Send to: \Q@{[ $pmm->push_url() ]}\E$/m,
+   '--dry-run: shows where to'
+);
+like(
+   $out,
+   qr/^pt_run_active\{[^}]*stage="running"\} 1$/m,
+   '--dry-run: shows the heartbeat'
+);
+like(
+   $out,
+   qr/^pt_run_info\{[^}]*service_name="db1-mysql"[^}]*outcome="ok"/m,
+   '--dry-run: shows the run record'
+);
+unlike($out, qr/secret9/, '--dry-run: no secrets');
+sleep 0.5;
+is($pmm->pushed(), '', '--dry-run: nothing sent');
+
+run('--dry-run', '--pmm-agent-url', 'http://127.0.0.1:9', 'no-such-command');
+is($status, 0, '--dry-run, no PMM client: exit status 0');
+like(
+   $out,
+   qr/^# Not reported now: no PMM client found/m,
+   '--dry-run, no PMM client: says so'
+);
+like(
+   $out,
+   qr/^# Command not found: no-such-command$/m,
+   '--dry-run: says that the command is not found'
+);
+
+run('--dry-run', '--no-pmm-push', 'sh', '-c', 'exit 0');
+isnt($status, 0, '--dry-run with --no-pmm-push: error');
 
 run(@pmm);
 isnt($status, 0, 'no command: error');
@@ -327,6 +451,7 @@ my @cases = (
    [ [qw(-hfoo -P 3999)],                       'foo:3999',  undef,   undef ],
    [ [qw(--databases pt_ck)],                   'localhost', 'pt_ck', undef ],
    [ [qw(--tables app.log --host h1)],          'h1:3306',   'app',   'log' ],
+   [ ['h=db1,p=a\,b,D=x'],                      'db1:3306',  'x',     undef ],
    [ ["h=127.0.0.1,P=3307,s=1"],              '127.0.0.1:3307', undef, undef ],
 );
 foreach my $case ( @cases ) {
@@ -338,10 +463,16 @@ foreach my $case ( @cases ) {
       "target of @$args",
    );
 }
-is(pt_pmm_run::dsn_from_args(qw(/var/log/slow.log --limit 10)), undef,
-   'no target without a server, database or table');
-is(pt_pmm_run::dsn_from_args("--databases", "a,b"), undef,
-   'no db with more than one database');
+is(
+   pt_pmm_run::dsn_from_args(qw(/var/log/slow.log --limit 10)),
+   undef,
+   'no target without a server, database or table'
+);
+is(
+   pt_pmm_run::dsn_from_args("--databases", "a,b"),
+   undef,
+   'no db with more than one database'
+);
 
 # Any command: by its family, else long options and URIs only.  (qw()
 # lists below hold DSNs and host lists, with commas.)
@@ -437,6 +568,30 @@ my @known_secrets = (
      'mysqlsh root:***@db1:3306' ],
    [ [qw(mysqlsh -- util dump-instance /backup --uri=root:S@db1)],
      'mysqlsh -- util dump-instance /backup --uri=root:***@db1' ],
+   [ [qw(mysqlsh root:S@(/tmp/mysql.sock))],
+     "mysqlsh 'root:***\@(/tmp/mysql.sock)'" ],
+   [ [qw(mysqladmin -uroot password S)],
+     'mysqladmin -uroot password ***' ],
+   [ [qw(mysqladmin password -u root S)],
+     'mysqladmin password -u root ***' ],
+   [ [qw(mysqladmin -h db1 status)],
+     'mysqladmin -h db1 status' ],
+   [ ['bash', '-c', 'mysqladmin password S && echo done'],
+     q{bash -c 'mysqladmin password *** && echo done'} ],
+   [ ['mysql', '-e', 'ALTER USER u IDENTIFIED BY "S S"'],
+     q{mysql -e 'ALTER USER u IDENTIFIED BY '\\''***'\\'''} ],
+   [ ['mysql', '-e', 'CREATE USER u IDENTIFIED WITH sha2 BY "S"'],
+     q{mysql -e 'CREATE USER u IDENTIFIED WITH sha2 BY '\\''***'\\'''} ],
+   [ ['mysql', '-e', 'SET PASSWORD FOR u = "S"'],
+     q{mysql -e 'SET PASSWORD FOR u = '\\''***'\\'''} ],
+   [ ['psql', '-c', 'ALTER ROLE u PASSWORD "S"'],
+     q{psql -c 'ALTER ROLE u PASSWORD '\\''***'\\'''} ],
+   [ ['mongosh', '--eval', 'db.auth("a", "S")'],
+     q{mongosh --eval 'db.auth("a", '\\''***'\\'')'} ],
+   [ ['mysql', '-e', 'SELECT "a" FROM t'],
+     q{mysql -e 'SELECT "a" FROM t'} ],
+   [ [qw(docker run mysql:8.0@sha256:abc)],
+     'docker run mysql:8.0@sha256:abc' ],
 );
 foreach my $case ( @known_secrets ) {
    my ($cmd, $want) = @$case;
@@ -469,8 +624,10 @@ foreach my $case ( @known_secrets ) {
    my $output = `cd $alone && $EXECUTABLE_NAME ./pt-pmm-run --quiet --pmm-agent-url @{[ $pmm->agent_url() ]} sh -c 'echo alone' 2>&1`;
    is($CHILD_ERROR, 0, 'one file: exit status 0');
    is($output, "alone\n", 'one file: the command ran, no errors');
-   ok($pmm->wait_for(qr/pt_run_info\{[^}]*node_name="test-node"[^}]*outcome="ok"/),
-      'one file: run recorded (pmm-agent status read without JSON::PP)');
+   ok(
+      $pmm->wait_for(qr/pt_run_info\{[^}]*node_name="test-node"[^}]*outcome="ok"/),
+      'one file: run recorded (pmm-agent status read without JSON::PP)'
+   );
 }
 
 $pmm->stop();

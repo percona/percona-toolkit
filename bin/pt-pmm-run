@@ -2142,6 +2142,11 @@ sub finish {
          close $w;
          delete $self->{writer};
          my $child_ok = $self->_wait_child(3 * $self->{timeout} + 3);
+         if ( !$child_ok && $self->{child_signal} ) {
+            PTDEBUG && _d('PMM reporter child killed by signal',
+               $self->{child_signal});
+            $child_ok = $self->_push_final();
+         }
          if ( defined $child_ok && $child_ok ) {
             print "PMM: run $self->{run_id} recorded in PMM: $outcome, "
                . _duration($self->{state}->{end_time} - $self->{start_time})
@@ -2794,7 +2799,7 @@ sub _spawn {
          $SIG{HUP}  = 'IGNORE';
          $SIG{QUIT} = 'IGNORE';
          $SIG{PIPE} = 'IGNORE';
-         $SIG{TERM} = 'DEFAULT';
+         $SIG{TERM} = 'IGNORE';
          $SIG{ALRM} = 'DEFAULT';
          $SIG{__DIE__}  = 'DEFAULT';
          $SIG{__WARN__} = 'DEFAULT';
@@ -2884,6 +2889,7 @@ sub _wait_child {
       my $r = waitpid($pid, POSIX::WNOHANG());
       if ( $r == $pid || $r == -1 ) {
          delete $self->{child_pid};
+         $self->{child_signal} = $r == $pid ? $? & 127 : 0;
          return $r == $pid && $? == 0 ? 1 : 0;
       }
       return undef if Time::HiRes::time() >= $deadline;
@@ -2948,22 +2954,21 @@ sub _d {
 
 # ###########################################################################
 # PMMRunReporter package
-# A PMMReporter that also sends what pt-pmm-run measures of the command it
-# runs: CPU time, memory and I/O.  It is part of this tool only.  It adds a
-# message "res" (name=value pairs) to PMMReporter's messages and adds its
-# values to the heartbeat and to the run record.
+# This package is a copy without comments from the original.  The original
+# with comments and its test file can be found in the GitHub repository at,
+#   lib/PMMRunReporter.pm
+#   t/lib/PMMRunReporter.t
+# See https://github.com/percona/percona-toolkit for more information.
 # ###########################################################################
 {
 package PMMRunReporter;
+use base 'PMMReporter';
 
 use strict;
 use warnings FATAL => 'all';
 use English qw(-no_match_vars);
 use constant PTDEBUG => $ENV{PTDEBUG} || 0;
 
-our @ISA = ('PMMReporter');
-
-# Metric (after pt_run_ or pt_run_live_) and label of each value.
 my %metric = (
    cpu_user   => [ 'cpu_seconds',   [ mode      => 'user'   ] ],
    cpu_system => [ 'cpu_seconds',   [ mode      => 'system' ] ],
@@ -2975,10 +2980,6 @@ my %metric = (
 my @live_values  = qw(cpu_user cpu_system rss io_read io_write);
 my @final_values = qw(cpu_user cpu_system max_rss io_read io_write);
 
-# Sub: resources
-#   Record the latest values of the command: cpu_user, cpu_system (seconds),
-#   rss, max_rss, io_read, io_write (bytes).  They are sent with the next
-#   heartbeat, and the last ones with the run record.
 sub resources {
    my ( $self, %values ) = @_;
    return unless $self->_owner() && !$self->{finished};
@@ -3022,6 +3023,17 @@ sub final_payload {
    $out .= _samples('pt_run_', $self->labels(),
       [[ outcome => $s->{outcome} || 'unknown' ]], $s->{res}, @final_values);
    return $out;
+}
+
+sub preview {
+   my ( $self ) = @_;
+   my ($found, $msg) = $self->detect();
+   $self->{node_name} ||= Sys::Hostname::hostname();
+   $self->_apply_line(PMMReporter::_line('stage', 'running'));
+   my $live = $self->live_payload();
+   $self->_apply_line(PMMReporter::_line('end',
+      $self->{dry_run} ? 'dry-run' : 'ok', 0));
+   return ($found, $msg, $live, $self->final_payload());
 }
 
 sub _samples {
@@ -3094,13 +3106,6 @@ sub main {
    # Get configuration information.
    # ########################################################################
    my $o = new OptionParser();
-   # Only this tool's own configuration files: percona-toolkit.conf has
-   # options of the other tools, which this tool does not have.
-   my $home = $ENV{HOME} || $ENV{HOMEPATH} || $ENV{USERPROFILE} || '.';
-   $o->{default_files} = [
-      '/etc/percona-toolkit/pt-pmm-run.conf',
-      "$home/.pt-pmm-run.conf",
-   ];
    $o->get_specs();
    # Options end at the command: everything after it is the command's.
    Getopt::Long::Configure('require_order');
@@ -3126,7 +3131,18 @@ sub main {
       }
       $ok_code{$code} = 1;
    }
+   if ( $o->get('dry-run') && !$o->get('pmm-push') ) {
+      $o->save_error("--dry-run shows what is sent to PMM: "
+         . "it cannot be used with --no-pmm-push");
+   }
    $o->usage_or_errors();
+
+   # ########################################################################
+   # With --dry-run, show what would be sent.
+   # ########################################################################
+   if ( $o->get('dry-run') ) {
+      return dry_run($o, @cmd);
+   }
 
    # ########################################################################
    # Without --pmm-push, just run the command.
@@ -3139,8 +3155,6 @@ sub main {
 
    my $name = $cmd[0];
    $name =~ s{.*/}{};
-   my $tool = $o->get('pmm-tool');
-   $tool = $name unless defined $tool && length $tool;
    if ( grep { $_ eq '--pmm-push' } @cmd ) {
       warn "pt-pmm-run: $name reports this run to PMM itself too "
          . "(--pmm-push): PMM will show it twice.\n";
@@ -3181,29 +3195,7 @@ sub main {
    # Report the run to PMM.  Started after the command so that it does not
    # wait for PMM.  This never changes how the command runs.
    # ########################################################################
-   my $where = target_from_args($name, @cmd[1..$#cmd]) || {};
-   my $path  = find_command($cmd[0]);
-   my $pmm   = new PMMRunReporter(
-      tool       => $tool,
-      version    => scalar(command_version($path, $name)),
-      agent_url  => $o->get('pmm-agent-url'),
-      push_url   => $o->get('pmm-push-url'),
-      service    => $o->get('pmm-target'),
-      target     => $where->{target},
-      db         => $where->{db},
-      table      => $where->{table},
-      command    => ($o->get('pmm-command') eq 'none' ? undef
-                    : redact_command($name, @cmd)),
-      dry_run    => (grep { $_ eq '--dry-run' } @cmd) ? 1 : 0,
-      heartbeat  => $o->get('pmm-heartbeat'),
-      start_time => $start,
-      info       => [
-         [ wrapper        => "pt-pmm-run $Percona::Toolkit::VERSION" ],
-         [ pid            => $pid ],
-         [ interactive    => (-t STDIN ? 'yes' : 'no') ],
-         [ parent_process => scalar(parent_process()) ],
-      ],
-   );
+   my $pmm = new_reporter($o, \@cmd, start_time => $start, pid => $pid);
    {
       my $old_fh = select($msg_fh);
       $pmm->start();
@@ -3303,6 +3295,61 @@ sub main {
 # ############################################################################
 # Subroutines
 # ############################################################################
+
+# The reporter for a command: its labels come from the options and from the
+# command line.  start_time and pid are those of the command, if it runs.
+sub new_reporter {
+   my ( $o, $cmd, %args ) = @_;
+   my $name = $cmd->[0];
+   $name =~ s{.*/}{};
+   my $tool = $o->get('pmm-tool');
+   $tool = $name unless defined $tool && length $tool;
+   my $where = target_from_args($name, @{$cmd}[1..$#$cmd]) || {};
+   my $path  = find_command($cmd->[0]);
+   return new PMMRunReporter(
+      tool       => $tool,
+      version    => scalar(wrapped_tool_version($path, $name)),
+      agent_url  => $o->get('pmm-agent-url'),
+      push_url   => $o->get('pmm-push-url'),
+      service    => $o->get('pmm-target'),
+      target     => $where->{target},
+      db         => $where->{db},
+      table      => $where->{table},
+      command    => ($o->get('pmm-command') eq 'none' ? undef
+                    : redact_command($name, @$cmd)),
+      dry_run    => (grep { $_ eq '--dry-run' } @$cmd) ? 1 : 0,
+      heartbeat  => $o->get('pmm-heartbeat'),
+      start_time => $args{start_time},
+      info       => [
+         [ wrapper        => "pt-pmm-run $Percona::Toolkit::VERSION" ],
+         [ pid            => $args{pid} ],
+         [ interactive    => (-t STDIN ? 'yes' : 'no') ],
+         [ parent_process => scalar(parent_process()) ],
+      ],
+   );
+}
+
+# --dry-run: print what would be sent to PMM for this command.  Does not run
+# the command and sends nothing.
+sub dry_run {
+   my ( $o, @cmd ) = @_;
+   my $pmm = new_reporter($o, \@cmd);
+   my ($found, $msg, $live, $final) = $pmm->preview();
+   my $command = defined $pmm->{command} ? $pmm->{command}
+               :                           '(not sent: --pmm-command none)';
+   print "# Dry run: the command is not run and nothing is sent to PMM.\n";
+   print "# Command line sent to PMM: $command\n";
+   if ( !find_command($cmd[0]) ) {
+      print "# Command not found: $cmd[0]\n";
+   }
+   print $found ? "# Send to: $pmm->{push_url}\n"
+                : "# Not reported now: $msg\n";
+   print "\n# While the command runs, every $pmm->{heartbeat} seconds, with its "
+      . "CPU time, memory\n# and I/O so far:\n$live";
+   print "\n# When it ends, with its CPU time, memory and I/O (here, as if it "
+      . "had ended at\n# once with exit status 0):\n$final";
+   return 0;
+}
 
 # Start the command in a child process, with the signals of @pass_on and
 # @from_tty blocked in this process until main() handles them.  Returns its
@@ -3523,13 +3570,18 @@ sub dsn_from_args {
 
 # A DSN (h=host,P=3306,D=db,t=table), or undef if the string is not one:
 # one-letter keys (tools add their own, like s or i), and at least one
-# that names a server, database or table.
+# that names a server, database or table.  Values may have commas, written
+# \, as in DSNParser.  DSNParser itself is not used, because these are the
+# arguments of another program, and most are not DSNs: it takes a string
+# without = as a host name (/var/log/slow.log), and it dies for a key that is
+# not one of this tool's DSN options.
 sub parse_dsn {
    my ( $string ) = @_;
    return unless defined $string && $string =~ m/=/;
    my %dsn;
-   foreach my $part ( split(/,/, $string) ) {
+   foreach my $part ( split(/(?<!\\),/, $string) ) {
       my ($key, $value) = $part =~ m/^([A-Za-z])=(.*)\z/s or return;
+      $value =~ s/\\,/,/g;
       $dsn{$key} = $value;
    }
    return unless grep { defined $dsn{$_} } qw(h P S D t F);
@@ -3691,6 +3743,9 @@ sub uri_from_args {
 #   - the password of user:password after -u, --user, --username
 #   - the password in a URI (scheme://user:password@host), a token as the
 #     user of an http(s) URL, and secret query parameters (?password=)
+#   - the password of user:password@host without a scheme (MySQL Shell)
+#   - the new password of mysqladmin password
+#   - quoted passwords in SQL, JSON and JavaScript (IDENTIFIED BY 'x')
 #   - p= in DSNs, and HTTP Authorization, Cookie and API key headers
 #   - the same inside an argument that holds a whole command line
 #     (bash -c "mysql -psecret ...")
@@ -3709,9 +3764,27 @@ sub redact_args {
    my $fname      = $family ? $family->{name} : '';
    my $prompts    = $name =~ m/^(?:mysql|mariadb)/;   # -p asks, takes no value
    my $p_password = $fname ne 'postgresql';           # psql -p is the port
-   my (@out, $hide_next, $user_next);
+   my $mysqladmin = qr{(?:\A|/)(?:mysqladmin|mariadb-admin)\z};
+   my $is_admin   = $name =~ $mysqladmin;   # "password NEW" is a command
+   my (@out, $hide_next, $user_next, $hide_words);
    foreach my $arg ( @args ) {
       my $v = defined $arg ? $arg : '';
+      if ( $v =~ $mysqladmin ) {
+         $is_admin = 1;
+      }
+      elsif ( $v =~ m/[;&|]\z/ ) {   # the next command of a shell script
+         $is_admin = $hide_words = 0;
+      }
+      elsif ( $is_admin && $v =~ m/^(?:old-)?password\z/ ) {
+         $hide_words = 1;
+         push @out, $v;
+         next;
+      }
+      elsif ( $hide_words && $v !~ m/^-/ && !$user_next ) {
+         push @out, '***';
+         $hide_next = 0;
+         next;
+      }
       if ( $hide_next ) {
          push @out, '***';
          $hide_next = 0;
@@ -3772,8 +3845,8 @@ sub redact_args {
 sub _secret_name {
    my ( $name ) = @_;
    my $n = lc $name;
-   return 0 if $n =~ m/^(?:no|skip|ask|disable|without)[-_]/;
-   return 1 if $n =~ m/password|passwd|passphrase|secret|token|credential|apikey|(?:api|access|private|auth|encryption|master)[-_]?key/;
+   return 0 if $n =~ m/^(?:no|skip|ask|disable|without|generate)[-_]/;
+   return 1 if $n =~ m/password|passwd|passphrase|secret|token|credential|apikey|(?:api|access|private|auth|encrypt|encryption|transition|swift|master)[-_]?key/;
    return 1 if grep { m/^(?:pass|pwd|pw)$/ } split(m/[-_.]+/, $n);
    return 0;
 }
@@ -3796,6 +3869,7 @@ sub _redact_value {
    if ( $v =~ s{^(\s*(?:proxy-)?authorization|\s*x-api-key|\s*x-auth-token|\s*cookie)(\s*:).*\z}{$1$2 ***}is ) {
       return $v;
    }
+   $v = _redact_statement($v);
    # A whole command line in one argument: redact its headers (up to the
    # quote that ends them), then its words.
    if ( $v =~ m/\s/ && $v =~ m/\S/ ) {
@@ -3805,9 +3879,25 @@ sub _redact_value {
       return join('', map { m/\S/ ? shift @words : $_ } @parts);
    }
    $v = PMMReporter::_redact_dsn($v);
+   # user:password@host without a scheme (MySQL Shell); not image:tag@sha256:
+   $v =~ s{\A([^:/@\s=,]+):[^@/\s]*@(?!sha\d+:)}{$1:***@};
    $v =~ s{\b((?:https?|git|ftp)://)[^:/@\s]+@}{$1***@}gi;
    $v =~ s{(://[^:/@\s]*):[^@/\s]*@}{$1:***@}g;
    $v =~ s{([?&;]([\w.-]+)=)([^&;#\s]*)}{_secret_name($2) ? "$1***" : "$1$3"}ge;
+   return $v;
+}
+
+# Quoted passwords in SQL and in JSON or JavaScript: IDENTIFIED BY 'x',
+# PASSWORD 'x', SET PASSWORD FOR u = 'x', {pwd: "x"}, db.auth("u", "x")...
+my $quoted = qr{\\"(?:(?!\\").)*\\"|'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*"}s;
+sub _redact_statement {
+   my ( $v ) = @_;
+   return $v unless $v =~ m/['"]/;
+   $v =~ s{(\bIDENTIFIED\s+(?:(?:WITH|VIA)\s+\S+\s+)?(?:BY|AS|USING)\s+(?:PASSWORD\s*\(?\s*)?)$quoted}{$1'***'}gi;
+   $v =~ s{(\bREPLACE\s+)$quoted(?=\s*(?:;|,|\z|RETAIN\b))}{$1'***'}gi;
+   $v =~ s{(\bSET\s+PASSWORD\s+FOR\s+[^=]+=\s*(?:PASSWORD\s*\(\s*)?)$quoted}{$1'***'}gi;
+   $v =~ s{(\b\w*(?:password|passwd|passphrase|pwd|secret|token)\w*(?:\\?["'])?\s*[:=(]?\s*)$quoted}{$1'***'}gi;
+   $v =~ s{(\.auth\(\s*$quoted\s*,\s*)$quoted}{$1'***'}g;
    return $v;
 }
 
@@ -3822,9 +3912,11 @@ sub find_command {
    return;
 }
 
-# The version of a Percona Toolkit tool: the line "TOOL x.y.z" in the
-# VERSION section of its documentation.  Undef for other commands.
-sub command_version {
+# The version of the command that pt-pmm-run runs, if it is a Percona Toolkit
+# tool: the line "TOOL x.y.z" in the VERSION section of its documentation.
+# Undef for other commands.  (Not the version of pt-pmm-run itself, which
+# OptionParser::get_specs() reads.)
+sub wrapped_tool_version {
    my ( $file, $tool ) = @_;
    return unless $file && -f $file && -T _ && -s _ < 64 * 1024 * 1024;
    open my $fh, '<', $file or return;
@@ -4144,6 +4236,12 @@ cannot tell which user sent a run: label C<user> is what pt-pmm-run says,
 and a user on the host could send runs that did not happen.  Use the runs
 to see what was run where, not as an audit log.
 
+This access is part of the PMM client, not something pt-pmm-run adds:
+pt-pmm-run opens no port and changes no setting of PMM.  With or without
+pt-pmm-run, a user on the host can send the PMM client any metrics, also so
+many that they load PMM.  Whether other hosts can do so depends on the
+address the PMM client's vmagent listens on: keep it on 127.0.0.1.
+
 =head2 Signals
 
 HUP, TERM, USR1 and USR2 sent to pt-pmm-run are passed on to the command.
@@ -4172,6 +4270,8 @@ example:
 
 The command runs in all these cases.
 
+With L<"--dry-run">, pt-pmm-run prints what it would send to STDOUT.
+
 =head1 EXIT STATUS
 
 The exit status of the command.  If the command was killed by a signal,
@@ -4191,9 +4291,27 @@ L<"SYNOPSIS"> and usage information for details.
 type: Array
 
 Read this comma-separated list of config files; if specified, this must be the
-first option on the command line.  By default
-F</etc/percona-toolkit/pt-pmm-run.conf> and F<~/.pt-pmm-run.conf> are read,
-but not F<percona-toolkit.conf>, which has the options of other tools.
+first option on the command line.
+
+Like all Percona Toolkit tools, pt-pmm-run reads F<percona-toolkit.conf> and
+F<pt-pmm-run.conf> by default, and stops with an error if one of them has an
+option it does not know.  Then the command is not run.  So put in
+F<percona-toolkit.conf> only options that all tools have, and options like
+C<host> or C<user> in the file of each tool that has them.  To read only
+pt-pmm-run's own file, use
+C<--config /etc/percona-toolkit/pt-pmm-run.conf>.
+
+=item --dry-run
+
+Show what would be sent to PMM, and do not run the command.
+
+Prints the command line with secrets replaced by C<***>, whether the PMM
+client is found, and the metrics with their labels.  Nothing is sent to PMM.
+Use it to check that the command line shows no secrets (see
+L<"--pmm-command">) before the first real run.
+
+Put it before the command.  After the command, it is an option of the command:
+C<pt-pmm-run -- pt-archiver --dry-run ...> runs pt-archiver.
 
 =item --help
 
@@ -4248,6 +4366,20 @@ the user of an C<http(s)://> URL, and query parameters named like a secret
 
 =item *
 
+The password of C<user:password@host> without a scheme, as MySQL Shell takes
+it.
+
+=item *
+
+The new password of C<mysqladmin password>.
+
+=item *
+
+Quoted passwords in SQL, JSON and JavaScript, like C<IDENTIFIED BY 'x'>,
+C<PASSWORD 'x'>, C<{pwd: "x"}> and C<db.auth("u", "x")>.
+
+=item *
+
 C<p=> in DSNs, and the value of HTTP C<Authorization>, C<Cookie> and API
 key headers.
 
@@ -4258,7 +4390,7 @@ C<bash -c>.
 
 =back
 
-Secrets in other forms are sent as they are.  With C<none>, no command line
+Secrets in other forms are sent as they are: check with L<"--dry-run">.  With C<none>, no command line
 is sent.
 
 =item --pmm-heartbeat
