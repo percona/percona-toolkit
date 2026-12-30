@@ -4237,10 +4237,10 @@ or environment variables, or use C<--pmm-command none>.
 
 =head2 Seeing runs in PMM
 
-The "Command runs" dashboard shows the runs: counts by outcome, the runs
-in progress with their CPU time, memory and I/O, what the running tools
-have counted so far, every run with its outcome and duration, and a
-timeline.  Filter it by tool, node and target.  The dashboard is in the
+The "Command runs" dashboard shows only the runs of pt-pmm-run: counts by
+outcome, the runs in progress and every finished run, with their CPU time,
+memory and I/O, how long the runs take over time, and a timeline.  Filter it
+by command, node and target.  The dashboard is in the
 Percona Toolkit source, F<config/pmm/command-runs-dashboard.json>
 (L<https://github.com/percona/percona-toolkit/blob/3.x/config/pmm/command-runs-dashboard.json>).
 To add it to PMM 3, open Dashboards, New, Import, and upload the file.

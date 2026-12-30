@@ -4,11 +4,11 @@
   "tags": [
     "percona-toolkit"
   ],
-  "description": "Runs reported to PMM by pt-pmm-run (any command) and by Percona Toolkit tools with --pmm-push",
+  "description": "Runs of any command, reported to PMM by pt-pmm-run",
   "timezone": "",
   "editable": true,
   "schemaVersion": 39,
-  "version": 9,
+  "version": 10,
   "time": {
     "from": "now-24h",
     "to": "now"
@@ -18,17 +18,17 @@
     "list": [
       {
         "name": "tool",
-        "label": "Tool",
+        "label": "Command",
         "type": "query",
         "datasource": {
           "type": "prometheus",
           "uid": "PA58DA793C7250F1B"
         },
         "query": {
-          "query": "label_values({__name__=~\"pt_run_live_start_time_seconds|pt_run_duration_seconds\"}, tool)",
+          "query": "label_values({__name__=\"pt_run_info\",wrapper=~\"pt-pmm-run.*\" or __name__=\"pt_run_active\",stage=\"running\"}, tool)",
           "refId": "tool"
         },
-        "definition": "label_values({__name__=~\"pt_run_live_start_time_seconds|pt_run_duration_seconds\"}, tool)",
+        "definition": "label_values({__name__=\"pt_run_info\",wrapper=~\"pt-pmm-run.*\" or __name__=\"pt_run_active\",stage=\"running\"}, tool)",
         "refresh": 2,
         "multi": true,
         "includeAll": true,
@@ -48,10 +48,10 @@
           "uid": "PA58DA793C7250F1B"
         },
         "query": {
-          "query": "label_values({__name__=~\"pt_run_live_start_time_seconds|pt_run_duration_seconds\"}, node_name)",
+          "query": "label_values({__name__=\"pt_run_info\",wrapper=~\"pt-pmm-run.*\" or __name__=\"pt_run_active\",stage=\"running\"}, node_name)",
           "refId": "node"
         },
-        "definition": "label_values({__name__=~\"pt_run_live_start_time_seconds|pt_run_duration_seconds\"}, node_name)",
+        "definition": "label_values({__name__=\"pt_run_info\",wrapper=~\"pt-pmm-run.*\" or __name__=\"pt_run_active\",stage=\"running\"}, node_name)",
         "refresh": 2,
         "multi": true,
         "includeAll": true,
@@ -71,10 +71,10 @@
           "uid": "PA58DA793C7250F1B"
         },
         "query": {
-          "query": "label_values({__name__=~\"pt_run_live_start_time_seconds|pt_run_duration_seconds\"}, target)",
+          "query": "label_values({__name__=\"pt_run_info\",wrapper=~\"pt-pmm-run.*\" or __name__=\"pt_run_active\",stage=\"running\"}, target)",
           "refId": "target"
         },
-        "definition": "label_values({__name__=~\"pt_run_live_start_time_seconds|pt_run_duration_seconds\"}, target)",
+        "definition": "label_values({__name__=\"pt_run_info\",wrapper=~\"pt-pmm-run.*\" or __name__=\"pt_run_active\",stage=\"running\"}, target)",
         "refresh": 2,
         "multi": true,
         "includeAll": true,
@@ -97,10 +97,10 @@
         },
         "enable": true,
         "iconColor": "purple",
-        "expr": "pt_run_end_time_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}",
+        "expr": "pt_run_end_time_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"} and on (run_id, node_name) pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",wrapper=~\"pt-pmm-run.*\"}",
         "step": "15s",
         "titleFormat": "{{tool}} {{outcome}}",
-        "textFormat": "{{db}}.{{table}} on {{target}} ({{run_id}})",
+        "textFormat": "on {{node_name}} ({{run_id}})",
         "tagKeys": "tool,outcome",
         "useValueForTime": false
       }
@@ -128,7 +128,7 @@
             "type": "prometheus",
             "uid": "PA58DA793C7250F1B"
           },
-          "expr": "count(last_over_time(pt_run_duration_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[$__range]))",
+          "expr": "count(last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",wrapper=~\"pt-pmm-run.*\"}[$__range]))",
           "instant": true,
           "range": false,
           "format": "time_series"
@@ -179,7 +179,7 @@
             "type": "prometheus",
             "uid": "PA58DA793C7250F1B"
           },
-          "expr": "count(last_over_time(pt_run_duration_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",outcome=\"ok\"}[$__range]))",
+          "expr": "count(last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",wrapper=~\"pt-pmm-run.*\",outcome=\"ok\"}[$__range]))",
           "instant": true,
           "range": false,
           "format": "time_series"
@@ -210,9 +210,9 @@
       }
     },
     {
-      "id": 3,
+      "id": 4,
       "type": "stat",
-      "title": "Dry runs",
+      "title": "Failed or killed",
       "datasource": {
         "type": "prometheus",
         "uid": "PA58DA793C7250F1B"
@@ -230,58 +230,7 @@
             "type": "prometheus",
             "uid": "PA58DA793C7250F1B"
           },
-          "expr": "count(last_over_time(pt_run_duration_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",outcome=\"dry-run\"}[$__range]))",
-          "instant": true,
-          "range": false,
-          "format": "time_series"
-        }
-      ],
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "colorMode": "background",
-        "graphMode": "none",
-        "textMode": "value"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "noValue": "0",
-          "unit": "none",
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "blue"
-          }
-        },
-        "overrides": []
-      }
-    },
-    {
-      "id": 4,
-      "type": "stat",
-      "title": "Failed or killed",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "PA58DA793C7250F1B"
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 4,
-        "x": 12,
-        "y": 0
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "count(last_over_time(pt_run_duration_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",outcome=~\"failed|killed\"}[$__range]))",
+          "expr": "count(last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",wrapper=~\"pt-pmm-run.*\",outcome=~\"failed|killed\"}[$__range]))",
           "instant": true,
           "range": false,
           "format": "time_series"
@@ -322,7 +271,7 @@
       "gridPos": {
         "h": 4,
         "w": 4,
-        "x": 16,
+        "x": 12,
         "y": 0
       },
       "targets": [
@@ -332,7 +281,7 @@
             "type": "prometheus",
             "uid": "PA58DA793C7250F1B"
           },
-          "expr": "count(last_over_time(pt_run_duration_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",outcome=\"interrupted\"}[$__range]))",
+          "expr": "count(last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",wrapper=~\"pt-pmm-run.*\",outcome=\"interrupted\"}[$__range]))",
           "instant": true,
           "range": false,
           "format": "time_series"
@@ -363,6 +312,58 @@
       }
     },
     {
+      "id": 3,
+      "type": "stat",
+      "title": "Dry runs",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PA58DA793C7250F1B"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PA58DA793C7250F1B"
+          },
+          "expr": "count(last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",wrapper=~\"pt-pmm-run.*\",outcome=\"dry-run\"}[$__range]))",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "0",
+          "unit": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "description": "Runs of a command that was given --dry-run."
+    },
+    {
       "id": 6,
       "type": "stat",
       "title": "Running now",
@@ -383,7 +384,7 @@
             "type": "prometheus",
             "uid": "PA58DA793C7250F1B"
           },
-          "expr": "count(last_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m]) == 1)",
+          "expr": "count(last_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",stage=\"running\"}[1m]) == 1)",
           "instant": true,
           "range": false,
           "format": "time_series"
@@ -421,7 +422,6 @@
         "type": "prometheus",
         "uid": "PA58DA793C7250F1B"
       },
-      "description": "Runs that sent a heartbeat in the last minute.",
       "gridPos": {
         "h": 6,
         "w": 24,
@@ -435,7 +435,7 @@
             "type": "prometheus",
             "uid": "PA58DA793C7250F1B"
           },
-          "expr": "max by (run_id, tool, node_name, target, service_name, db, table, user, stage) (last_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m]) == 1)",
+          "expr": "max by (run_id, tool, node_name, target, service_name, db, user) (last_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",stage=\"running\"}[1m]) == 1)",
           "instant": true,
           "range": false,
           "format": "table"
@@ -446,7 +446,7 @@
             "type": "prometheus",
             "uid": "PA58DA793C7250F1B"
           },
-          "expr": "max by (run_id) (last_over_time(pt_run_live_start_time_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m])) * 1000 and on (run_id) max by (run_id) (last_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m]) == 1)",
+          "expr": "max by (run_id, node_name) (last_over_time(pt_run_live_start_time_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m])) * 1000 and on (run_id, node_name) (last_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",stage=\"running\"}[1m]) == 1)",
           "instant": true,
           "range": false,
           "format": "table"
@@ -457,7 +457,7 @@
             "type": "prometheus",
             "uid": "PA58DA793C7250F1B"
           },
-          "expr": "time() - max by (run_id) (last_over_time(pt_run_live_start_time_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m])) and on (run_id) max by (run_id) (last_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m]) == 1)",
+          "expr": "time() - max by (run_id, node_name) (last_over_time(pt_run_live_start_time_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m])) and on (run_id, node_name) (last_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",stage=\"running\"}[1m]) == 1)",
           "instant": true,
           "range": false,
           "format": "table"
@@ -468,7 +468,7 @@
             "type": "prometheus",
             "uid": "PA58DA793C7250F1B"
           },
-          "expr": "max by (run_id) (last_over_time(pt_run_live_progress_ratio{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m])) and on (run_id) max by (run_id) (last_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m]) == 1)",
+          "expr": "sum by (run_id, node_name) (last_over_time(pt_run_live_cpu_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m])) and on (run_id, node_name) (last_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",stage=\"running\"}[1m]) == 1)",
           "instant": true,
           "range": false,
           "format": "table"
@@ -479,7 +479,7 @@
             "type": "prometheus",
             "uid": "PA58DA793C7250F1B"
           },
-          "expr": "sum by (run_id) (last_over_time(pt_run_live_cpu_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m])) and on (run_id) max by (run_id) (last_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m]) == 1)",
+          "expr": "max by (run_id, node_name) (last_over_time(pt_run_live_rss_bytes{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m])) and on (run_id, node_name) (last_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",stage=\"running\"}[1m]) == 1)",
           "instant": true,
           "range": false,
           "format": "table"
@@ -490,7 +490,7 @@
             "type": "prometheus",
             "uid": "PA58DA793C7250F1B"
           },
-          "expr": "max by (run_id) (last_over_time(pt_run_live_rss_bytes{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m])) and on (run_id) max by (run_id) (last_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m]) == 1)",
+          "expr": "max by (run_id, node_name) (last_over_time(pt_run_live_io_bytes{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",direction=\"read\"}[1m])) and on (run_id, node_name) (last_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",stage=\"running\"}[1m]) == 1)",
           "instant": true,
           "range": false,
           "format": "table"
@@ -501,23 +501,13 @@
             "type": "prometheus",
             "uid": "PA58DA793C7250F1B"
           },
-          "expr": "max by (run_id) (last_over_time(pt_run_live_io_bytes{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",direction=\"read\"}[1m])) and on (run_id) max by (run_id) (last_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m]) == 1)",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "refId": "H",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "max by (run_id) (last_over_time(pt_run_live_io_bytes{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",direction=\"write\"}[1m])) and on (run_id) max by (run_id) (last_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m]) == 1)",
+          "expr": "max by (run_id, node_name) (last_over_time(pt_run_live_io_bytes{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",direction=\"write\"}[1m])) and on (run_id, node_name) (last_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",stage=\"running\"}[1m]) == 1)",
           "instant": true,
           "range": false,
           "format": "table"
         }
       ],
+      "description": "Runs that sent a heartbeat in the last minute.",
       "transformations": [
         {
           "id": "merge",
@@ -535,29 +525,30 @@
               "target": 1,
               "service_name": 2,
               "db": 3,
-              "table": 4,
-              "stage": 5,
+              "Value #B": 4,
+              "Value #C": 5,
               "Value #D": 6,
-              "Value #B": 7,
-              "Value #C": 8,
-              "Value #E": 9,
-              "Value #F": 10,
-              "Value #G": 11,
-              "Value #H": 12,
-              "user": 13,
-              "node_name": 14,
-              "run_id": 15
+              "Value #E": 7,
+              "Value #F": 8,
+              "Value #G": 9,
+              "user": 10,
+              "node_name": 11,
+              "run_id": 12
             },
             "renameByName": {
+              "tool": "Command",
+              "target": "Target",
+              "service_name": "PMM service",
+              "db": "Database",
               "Value #B": "Started",
               "Value #C": "Running for",
-              "Value #D": "Progress",
-              "Value #E": "CPU time",
-              "Value #F": "Memory",
-              "Value #G": "Read",
-              "Value #H": "Written",
-              "service_name": "PMM service",
-              "node_name": "Run from node"
+              "Value #D": "CPU time",
+              "Value #E": "Memory",
+              "Value #F": "Read",
+              "Value #G": "Written",
+              "user": "User",
+              "node_name": "Run from node",
+              "run_id": "Run"
             }
           }
         }
@@ -578,6 +569,10 @@
               {
                 "id": "unit",
                 "value": "dateTimeAsIso"
+              },
+              {
+                "id": "custom.width",
+                "value": 170
               }
             ]
           },
@@ -648,33 +643,6 @@
                 "value": "bytes"
               }
             ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Progress"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "percentunit"
-              },
-              {
-                "id": "min",
-                "value": 0
-              },
-              {
-                "id": "max",
-                "value": 1
-              },
-              {
-                "id": "custom.cellOptions",
-                "value": {
-                  "type": "gauge",
-                  "mode": "basic"
-                }
-              }
-            ]
           }
         ]
       },
@@ -683,16 +651,15 @@
       }
     },
     {
-      "id": 17,
+      "id": 8,
       "type": "table",
-      "title": "Live counters",
+      "title": "Finished runs",
       "datasource": {
         "type": "prometheus",
         "uid": "PA58DA793C7250F1B"
       },
-      "description": "What each running tool has counted so far (rows, tables, restarts, queries killed...). Empty when nothing running sends counters, as with plain commands run by pt-pmm-run.",
       "gridPos": {
-        "h": 6,
+        "h": 12,
         "w": 24,
         "x": 0,
         "y": 10
@@ -704,7 +671,7 @@
             "type": "prometheus",
             "uid": "PA58DA793C7250F1B"
           },
-          "expr": "(sum by (run_id, tool, target, event, result) (last_over_time(pt_run_live_events{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m])) or label_replace(max by (run_id, tool, target) (last_over_time(pt_run_live_rows_copied{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m])), \"event\", \"rows\", \"\", \"\")) and on (run_id) max by (run_id) (last_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m]) == 1)",
+          "expr": "max by (run_id, tool, node_name, target, service_name, db, user, outcome, reason, parent_process, command) (last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",wrapper=~\"pt-pmm-run.*\"}[$__range]))",
           "instant": true,
           "range": false,
           "format": "table"
@@ -715,110 +682,7 @@
             "type": "prometheus",
             "uid": "PA58DA793C7250F1B"
           },
-          "expr": "(sum by (run_id, tool, target, event, result) (last_over_time(pt_run_live_events{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m])) * 0 + on (run_id, event) group_left max by (run_id, event) (last_over_time(pt_run_live_last_event_time_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m]))) * 1000 and on (run_id) max by (run_id) (last_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m]) == 1)",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        }
-      ],
-      "transformations": [
-        {
-          "id": "merge",
-          "options": {}
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true
-            },
-            "indexByName": {
-              "tool": 0,
-              "target": 1,
-              "event": 2,
-              "result": 3,
-              "Value #A": 4,
-              "Value #B": 5,
-              "run_id": 6
-            },
-            "renameByName": {
-              "event": "Counter",
-              "result": "Result",
-              "Value #A": "Value",
-              "Value #B": "Last at"
-            }
-          }
-        },
-        {
-          "id": "sortBy",
-          "options": {
-            "sort": [
-              {
-                "field": "tool"
-              }
-            ]
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "align": "auto"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Last at"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "dateTimeAsIso"
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "showHeader": true
-      }
-    },
-    {
-      "id": 8,
-      "type": "table",
-      "title": "Runs",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "PA58DA793C7250F1B"
-      },
-      "description": "Every run that ended in the selected time range. Data is kept as long as PMM keeps metrics.",
-      "gridPos": {
-        "h": 12,
-        "w": 24,
-        "x": 0,
-        "y": 16
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "max by (run_id, tool, node_name, target, service_name, db, table, user, outcome) (last_over_time(pt_run_start_time_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[$__range])) * 1000",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "max by (run_id, tool, node_name, target, service_name, db, table, user, outcome) (last_over_time(pt_run_duration_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[$__range]))",
+          "expr": "max by (run_id, node_name) (last_over_time(pt_run_start_time_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[$__range])) * 1000 and on (run_id, node_name) last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",wrapper=~\"pt-pmm-run.*\"}[$__range])",
           "instant": true,
           "range": false,
           "format": "table"
@@ -829,7 +693,7 @@
             "type": "prometheus",
             "uid": "PA58DA793C7250F1B"
           },
-          "expr": "max by (run_id, tool, node_name, target, service_name, db, table, user, outcome) (last_over_time(pt_run_stage_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",stage=\"copy_rows\"}[$__range]))",
+          "expr": "max by (run_id, node_name) (last_over_time(pt_run_duration_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[$__range])) and on (run_id, node_name) last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",wrapper=~\"pt-pmm-run.*\"}[$__range])",
           "instant": true,
           "range": false,
           "format": "table"
@@ -840,7 +704,7 @@
             "type": "prometheus",
             "uid": "PA58DA793C7250F1B"
           },
-          "expr": "max by (run_id, tool, node_name, target, service_name, db, table, user, outcome) (last_over_time(pt_run_rows_copied{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[$__range]))",
+          "expr": "max by (run_id, node_name) (last_over_time(pt_run_exit_status{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[$__range])) and on (run_id, node_name) last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",wrapper=~\"pt-pmm-run.*\"}[$__range])",
           "instant": true,
           "range": false,
           "format": "table"
@@ -851,7 +715,7 @@
             "type": "prometheus",
             "uid": "PA58DA793C7250F1B"
           },
-          "expr": "max by (run_id, tool, node_name, target, service_name, db, table, user, outcome) (last_over_time(pt_run_exit_status{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[$__range]))",
+          "expr": "sum by (run_id, node_name) (last_over_time(pt_run_cpu_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[$__range])) and on (run_id, node_name) last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",wrapper=~\"pt-pmm-run.*\"}[$__range])",
           "instant": true,
           "range": false,
           "format": "table"
@@ -862,7 +726,7 @@
             "type": "prometheus",
             "uid": "PA58DA793C7250F1B"
           },
-          "expr": "max by (run_id, tool, node_name, target, service_name, db, table, user, outcome, last_stage, reason, command) (last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[$__range]))",
+          "expr": "max by (run_id, node_name) (last_over_time(pt_run_max_rss_bytes{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[$__range])) and on (run_id, node_name) last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",wrapper=~\"pt-pmm-run.*\"}[$__range])",
           "instant": true,
           "range": false,
           "format": "table"
@@ -873,7 +737,7 @@
             "type": "prometheus",
             "uid": "PA58DA793C7250F1B"
           },
-          "expr": "sum by (run_id, tool, node_name, target, service_name, db, table, user, outcome) (last_over_time(pt_run_events{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",event=\"restart\"}[$__range]))",
+          "expr": "max by (run_id, node_name) (last_over_time(pt_run_io_bytes{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",direction=\"read\"}[$__range])) and on (run_id, node_name) last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",wrapper=~\"pt-pmm-run.*\"}[$__range])",
           "instant": true,
           "range": false,
           "format": "table"
@@ -884,23 +748,13 @@
             "type": "prometheus",
             "uid": "PA58DA793C7250F1B"
           },
-          "expr": "sum by (run_id, tool, node_name, target, service_name, db, table, user, outcome) (last_over_time(pt_run_events{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",event=\"tables\"}[$__range]))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "refId": "I",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "sum by (run_id, tool, node_name, target, service_name, db, table, user, outcome) (last_over_time(pt_run_events{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",event=\"tables\",result=\"diff\"}[$__range]))",
+          "expr": "max by (run_id, node_name) (last_over_time(pt_run_io_bytes{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",direction=\"write\"}[$__range])) and on (run_id, node_name) last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",wrapper=~\"pt-pmm-run.*\"}[$__range])",
           "instant": true,
           "range": false,
           "format": "table"
         }
       ],
+      "description": "Every run that ended in the selected time range. Data is kept as long as PMM keeps metrics.",
       "transformations": [
         {
           "id": "merge",
@@ -911,43 +765,47 @@
           "options": {
             "excludeByName": {
               "Time": true,
-              "Value #F": true
+              "Value #A": true
             },
             "indexByName": {
-              "Value #A": 0,
+              "Value #B": 0,
               "tool": 1,
-              "target": 2,
-              "service_name": 3,
-              "db": 4,
-              "table": 5,
-              "outcome": 6,
-              "reason": 7,
-              "Value #B": 8,
-              "Value #C": 9,
-              "Value #D": 10,
-              "Value #H": 11,
-              "Value #I": 12,
-              "Value #G": 13,
-              "Value #E": 14,
-              "last_stage": 15,
-              "user": 16,
-              "node_name": 17,
-              "command": 18,
-              "run_id": 19
+              "outcome": 2,
+              "Value #D": 3,
+              "reason": 4,
+              "Value #C": 5,
+              "target": 6,
+              "service_name": 7,
+              "db": 8,
+              "command": 9,
+              "Value #E": 10,
+              "Value #F": 11,
+              "Value #G": 12,
+              "Value #H": 13,
+              "user": 14,
+              "node_name": 15,
+              "parent_process": 16,
+              "run_id": 17
             },
             "renameByName": {
-              "Value #A": "Started",
-              "Value #B": "Duration",
-              "Value #C": "Copy time",
-              "Value #D": "Rows",
-              "Value #E": "Exit status",
-              "Value #G": "Restarts",
-              "Value #H": "Tables",
-              "Value #I": "Tables with diffs",
+              "Value #B": "Started",
+              "tool": "Command",
+              "outcome": "Outcome",
+              "Value #D": "Exit status",
+              "reason": "Reason",
+              "Value #C": "Duration",
+              "target": "Target",
               "service_name": "PMM service",
+              "db": "Database",
+              "command": "Command line",
+              "Value #E": "CPU time",
+              "Value #F": "Peak memory",
+              "Value #G": "Read",
+              "Value #H": "Written",
+              "user": "User",
               "node_name": "Run from node",
-              "last_stage": "Last stage",
-              "reason": "Reason"
+              "parent_process": "Started by",
+              "run_id": "Run"
             }
           }
         }
@@ -994,7 +852,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Copy time"
+              "options": "CPU time"
             },
             "properties": [
               {
@@ -1004,705 +862,6 @@
               {
                 "id": "decimals",
                 "value": 1
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Rows"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "short"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "outcome"
-            },
-            "properties": [
-              {
-                "id": "mappings",
-                "value": [
-                  {
-                    "type": "value",
-                    "options": {
-                      "ok": {
-                        "text": "ok",
-                        "color": "green",
-                        "index": 0
-                      },
-                      "dry-run": {
-                        "text": "dry-run",
-                        "color": "blue",
-                        "index": 1
-                      },
-                      "failed": {
-                        "text": "failed",
-                        "color": "red",
-                        "index": 2
-                      },
-                      "killed": {
-                        "text": "killed",
-                        "color": "dark-red",
-                        "index": 3
-                      },
-                      "interrupted": {
-                        "text": "interrupted",
-                        "color": "orange",
-                        "index": 4
-                      }
-                    }
-                  }
-                ]
-              },
-              {
-                "id": "custom.cellOptions",
-                "value": {
-                  "type": "color-text"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "command"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 420
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "showHeader": true,
-        "sortBy": [
-          {
-            "displayName": "Started",
-            "desc": true
-          }
-        ]
-      }
-    },
-    {
-      "id": 11,
-      "type": "table",
-      "title": "Replica restarts by error",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "PA58DA793C7250F1B"
-      },
-      "description": "pt-replica-restart: replication errors the tool skipped or repaired, in runs that ended or are still running in the selected time range.",
-      "gridPos": {
-        "h": 7,
-        "w": 24,
-        "x": 0,
-        "y": 28
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "sum by (tool, target, service_name, errno, action) (max by (run_id, tool, target, service_name, errno, action) (last_over_time({__name__=~\"pt_run_events|pt_run_live_events\",tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",event=\"restart\"}[$__range])))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "count by (tool, target, service_name, errno, action) (max by (run_id, tool, target, service_name, errno, action) (last_over_time({__name__=~\"pt_run_events|pt_run_live_events\",tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",event=\"restart\"}[$__range])))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        }
-      ],
-      "transformations": [
-        {
-          "id": "merge",
-          "options": {}
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true
-            },
-            "indexByName": {
-              "target": 0,
-              "service_name": 1,
-              "errno": 2,
-              "action": 3,
-              "Value #A": 4,
-              "Value #B": 5,
-              "tool": 6
-            },
-            "renameByName": {
-              "Value #A": "Restarts",
-              "Value #B": "Runs",
-              "errno": "Error",
-              "action": "Action",
-              "service_name": "PMM service"
-            }
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "align": "auto"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "showHeader": true,
-        "sortBy": [
-          {
-            "displayName": "Restarts",
-            "desc": true
-          }
-        ]
-      }
-    },
-    {
-      "id": 12,
-      "type": "table",
-      "title": "Checksum differences by table",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "PA58DA793C7250F1B"
-      },
-      "description": "pt-table-checksum: tables whose checksums differed on a replica, in runs that ended or are still running in the selected time range. A table fixed since then still shows here: compare \"Last seen\" with the latest run.",
-      "gridPos": {
-        "h": 7,
-        "w": 24,
-        "x": 0,
-        "y": 35
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "max by (tool, target, service_name, db, table) (last_over_time({__name__=~\"pt_run_events|pt_run_live_events\",tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",event=\"diff_chunks\"}[$__range]))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "count by (tool, target, service_name, db, table) (max by (run_id, tool, target, service_name, db, table) (last_over_time({__name__=~\"pt_run_events|pt_run_live_events\",tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",event=\"diff_chunks\"}[$__range])))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "refId": "C",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "max by (tool, target, service_name, db, table) (tlast_over_time({__name__=~\"pt_run_events|pt_run_live_events\",tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",event=\"diff_chunks\"}[$__range])) * 1000",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        }
-      ],
-      "transformations": [
-        {
-          "id": "merge",
-          "options": {}
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true,
-              "tool": true
-            },
-            "indexByName": {
-              "target": 0,
-              "service_name": 1,
-              "db": 2,
-              "table": 3,
-              "Value #A": 4,
-              "Value #B": 5,
-              "Value #C": 6
-            },
-            "renameByName": {
-              "Value #A": "Most chunks that differ",
-              "Value #B": "Runs with diffs",
-              "Value #C": "Last seen",
-              "service_name": "PMM service"
-            }
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "align": "auto"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Last seen"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "dateTimeAsIso"
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "showHeader": true,
-        "sortBy": [
-          {
-            "displayName": "Last seen",
-            "desc": true
-          }
-        ]
-      }
-    },
-    {
-      "id": 13,
-      "type": "table",
-      "title": "Rows changed by table",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "PA58DA793C7250F1B"
-      },
-      "description": "pt-table-sync: rows changed per table and destination in runs that ended in the selected time range (--execute), and rows that runs without --execute found to change (--print, reported as dry runs).",
-      "gridPos": {
-        "h": 7,
-        "w": 24,
-        "x": 0,
-        "y": 42
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "sum by (tool, target, service_name, db, table, dest) (max by (run_id, tool, target, service_name, db, table, dest) (last_over_time(pt_run_events{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",event=\"table_diff\",outcome!=\"dry-run\"}[$__range])))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "sum by (tool, target, service_name, db, table, dest) (max by (run_id, tool, target, service_name, db, table, dest) (last_over_time(pt_run_events{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",event=\"table_diff\",outcome=\"dry-run\"}[$__range])))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "refId": "C",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "count by (tool, target, service_name, db, table, dest) (max by (run_id, tool, target, service_name, db, table, dest) (last_over_time(pt_run_events{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",event=\"table_diff\"}[$__range])))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "refId": "D",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "max by (tool, target, service_name, db, table, dest) (tlast_over_time(pt_run_events{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",event=\"table_diff\"}[$__range])) * 1000",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        }
-      ],
-      "transformations": [
-        {
-          "id": "merge",
-          "options": {}
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true,
-              "tool": true
-            },
-            "indexByName": {
-              "target": 0,
-              "service_name": 1,
-              "dest": 2,
-              "db": 3,
-              "table": 4,
-              "Value #A": 5,
-              "Value #B": 6,
-              "Value #C": 7,
-              "Value #D": 8
-            },
-            "renameByName": {
-              "Value #A": "Rows changed",
-              "Value #B": "Rows to change (dry runs)",
-              "Value #C": "Runs",
-              "Value #D": "Last seen",
-              "dest": "Destination",
-              "service_name": "PMM service"
-            }
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "align": "auto"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Last seen"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "dateTimeAsIso"
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "showHeader": true,
-        "sortBy": [
-          {
-            "displayName": "Last seen",
-            "desc": true
-          }
-        ]
-      }
-    },
-    {
-      "id": 14,
-      "type": "table",
-      "title": "Upgrade checks (pt-upgrade)",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "PA58DA793C7250F1B"
-      },
-      "description": "pt-upgrade runs that ended in the selected time range: queries by result. Differences and queries that fail on one host are what to look at.",
-      "gridPos": {
-        "h": 7,
-        "w": 24,
-        "x": 0,
-        "y": 49
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "sum by (run_id, target, service_name) (last_over_time(pt_run_events{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",tool=\"pt-upgrade\",event=\"queries\",result=\"ok\"}[$__range])) * on (run_id) group_left (host2, mode) max by (run_id, host2, mode) (last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",tool=\"pt-upgrade\"}[$__range]))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "sum by (run_id, target, service_name) (last_over_time(pt_run_events{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",tool=\"pt-upgrade\",event=\"queries\",result=\"diff\"}[$__range])) * on (run_id) group_left (host2, mode) max by (run_id, host2, mode) (last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",tool=\"pt-upgrade\"}[$__range]))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "refId": "C",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "sum by (run_id, target, service_name) (last_over_time(pt_run_events{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",tool=\"pt-upgrade\",event=\"queries\",result=\"error\"}[$__range])) * on (run_id) group_left (host2, mode) max by (run_id, host2, mode) (last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",tool=\"pt-upgrade\"}[$__range]))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "refId": "D",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "sum by (run_id, target, service_name) (last_over_time(pt_run_events{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",tool=\"pt-upgrade\",event=\"queries\",result=\"failed\"}[$__range])) * on (run_id) group_left (host2, mode) max by (run_id, host2, mode) (last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",tool=\"pt-upgrade\"}[$__range]))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "refId": "E",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "sum by (run_id, target, service_name) (last_over_time(pt_run_events{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",tool=\"pt-upgrade\",event=\"queries\",result=\"saved\"}[$__range])) * on (run_id) group_left (host2, mode) max by (run_id, host2, mode) (last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",tool=\"pt-upgrade\"}[$__range]))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "refId": "F",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "max by (run_id, target, service_name) (last_over_time(pt_run_end_time_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",tool=\"pt-upgrade\"}[$__range])) * 1000 * on (run_id) group_left (host2, mode) max by (run_id, host2, mode) (last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",tool=\"pt-upgrade\"}[$__range]))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        }
-      ],
-      "transformations": [
-        {
-          "id": "merge",
-          "options": {}
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true
-            },
-            "indexByName": {
-              "Value #F": 0,
-              "target": 1,
-              "service_name": 2,
-              "host2": 3,
-              "mode": 4,
-              "Value #A": 5,
-              "Value #B": 6,
-              "Value #C": 7,
-              "Value #D": 8,
-              "Value #E": 9,
-              "run_id": 10
-            },
-            "renameByName": {
-              "Value #A": "Same",
-              "Value #B": "Differences",
-              "Value #C": "Failed on one host",
-              "Value #D": "Failed on both",
-              "Value #E": "Saved",
-              "Value #F": "Ended",
-              "target": "Host 1",
-              "host2": "Host 2",
-              "mode": "Mode",
-              "service_name": "PMM service",
-              "run_id": "Run"
-            }
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "align": "auto"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Ended"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "dateTimeAsIso"
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "showHeader": true,
-        "sortBy": [
-          {
-            "displayName": "Ended",
-            "desc": true
-          }
-        ]
-      }
-    },
-    {
-      "id": 15,
-      "type": "table",
-      "title": "Archive and purge (pt-archiver)",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "PA58DA793C7250F1B"
-      },
-      "description": "pt-archiver runs that ended in the selected time range: rows deleted from the source and inserted into --dest, and why the run stopped.",
-      "gridPos": {
-        "h": 7,
-        "w": 24,
-        "x": 0,
-        "y": 56
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "sum by (run_id, target, service_name, db, table) (last_over_time(pt_run_events{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",tool=\"pt-archiver\",event=\"rows\",action=\"deleted\"}[$__range])) * on (run_id) group_left (mode, dest, dest_table, reason, outcome) max by (run_id, mode, dest, dest_table, reason, outcome) (last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",tool=\"pt-archiver\"}[$__range]))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "sum by (run_id, target, service_name, db, table) (last_over_time(pt_run_events{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",tool=\"pt-archiver\",event=\"rows\",action=\"inserted\"}[$__range])) * on (run_id) group_left (mode, dest, dest_table, reason, outcome) max by (run_id, mode, dest, dest_table, reason, outcome) (last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",tool=\"pt-archiver\"}[$__range]))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "refId": "C",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "max by (run_id, target, service_name, db, table) (last_over_time(pt_run_duration_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",tool=\"pt-archiver\"}[$__range])) * on (run_id) group_left (mode, dest, dest_table, reason, outcome) max by (run_id, mode, dest, dest_table, reason, outcome) (last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",tool=\"pt-archiver\"}[$__range]))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "refId": "D",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "max by (run_id, target, service_name, db, table) (last_over_time(pt_run_end_time_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",tool=\"pt-archiver\"}[$__range])) * 1000 * on (run_id) group_left (mode, dest, dest_table, reason, outcome) max by (run_id, mode, dest, dest_table, reason, outcome) (last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",tool=\"pt-archiver\"}[$__range]))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        }
-      ],
-      "transformations": [
-        {
-          "id": "merge",
-          "options": {}
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true
-            },
-            "indexByName": {
-              "Value #D": 0,
-              "target": 1,
-              "service_name": 2,
-              "db": 3,
-              "table": 4,
-              "mode": 5,
-              "dest": 6,
-              "dest_table": 7,
-              "Value #A": 8,
-              "Value #B": 9,
-              "Value #C": 10,
-              "outcome": 11,
-              "reason": 12,
-              "run_id": 13
-            },
-            "renameByName": {
-              "Value #A": "Rows deleted",
-              "Value #B": "Rows inserted",
-              "Value #C": "Duration",
-              "Value #D": "Ended",
-              "target": "Source",
-              "service_name": "PMM service",
-              "mode": "Mode",
-              "dest": "Dest",
-              "dest_table": "Dest table",
-              "outcome": "Outcome",
-              "reason": "Reason",
-              "run_id": "Run"
-            }
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "align": "auto"
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Ended"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "dateTimeAsIso"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Duration"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "s"
               }
             ]
           },
@@ -1754,133 +913,52 @@
                 }
               }
             ]
-          }
-        ]
-      },
-      "options": {
-        "showHeader": true,
-        "sortBy": [
-          {
-            "displayName": "Ended",
-            "desc": true
-          }
-        ]
-      }
-    },
-    {
-      "id": 16,
-      "type": "table",
-      "title": "Queries killed (pt-kill)",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "PA58DA793C7250F1B"
-      },
-      "description": "Queries pt-kill matched in runs that ended in the selected time range, by server, MySQL user and database. killed: KILL or KILL QUERY done; kill_error: the kill failed; matched: not killed (--print or --execute-command only). A query that matches at several checks is counted at each. Runs still going are not counted yet.",
-      "gridPos": {
-        "h": 7,
-        "w": 24,
-        "x": 0,
-        "y": 63
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
           },
-          "expr": "sum by (target, service_name, mysql_user, db, result) (last_over_time(pt_run_events{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",tool=\"pt-kill\",event=\"queries\"}[$__range]))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "count by (target, service_name, mysql_user, db, result) (last_over_time(pt_run_events{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",tool=\"pt-kill\",event=\"queries\"}[$__range]))",
-          "instant": true,
-          "range": false,
-          "format": "table"
-        }
-      ],
-      "transformations": [
-        {
-          "id": "merge",
-          "options": {}
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true
-            },
-            "indexByName": {
-              "target": 0,
-              "service_name": 1,
-              "mysql_user": 2,
-              "db": 3,
-              "result": 4,
-              "Value #A": 5,
-              "Value #B": 6
-            },
-            "renameByName": {
-              "target": "Server",
-              "service_name": "PMM service",
-              "mysql_user": "MySQL user",
-              "db": "Database",
-              "result": "Result",
-              "Value #A": "Queries",
-              "Value #B": "Runs"
-            }
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "align": "auto"
-          }
-        },
-        "overrides": [
           {
             "matcher": {
               "id": "byName",
-              "options": "Result"
+              "options": "Command line"
             },
             "properties": [
               {
-                "id": "mappings",
-                "value": [
-                  {
-                    "type": "value",
-                    "options": {
-                      "killed": {
-                        "text": "killed",
-                        "color": "green",
-                        "index": 0
-                      },
-                      "kill_error": {
-                        "text": "kill_error",
-                        "color": "red",
-                        "index": 1
-                      },
-                      "matched": {
-                        "text": "matched",
-                        "color": "blue",
-                        "index": 2
-                      }
-                    }
-                  }
-                ]
-              },
+                "id": "custom.width",
+                "value": 420
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Peak memory"
+            },
+            "properties": [
               {
-                "id": "custom.cellOptions",
-                "value": {
-                  "type": "color-text"
-                }
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Read"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Written"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
               }
             ]
           }
@@ -1890,10 +968,220 @@
         "showHeader": true,
         "sortBy": [
           {
-            "displayName": "Queries",
+            "displayName": "Started",
             "desc": true
           }
         ]
+      }
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "CPU used while running",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PA58DA793C7250F1B"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 22
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PA58DA793C7250F1B"
+          },
+          "expr": "sum by (tool, run_id, node_name) (rate(pt_run_live_cpu_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m])) and on (run_id, node_name) (last_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",stage=\"running\"}[1m]) == 1)",
+          "instant": false,
+          "range": true,
+          "format": "time_series",
+          "legendFormat": "{{tool}} ({{run_id}})",
+          "interval": "15s"
+        }
+      ],
+      "description": "1 is one CPU core fully used.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "showPoints": "auto",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "Memory while running",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PA58DA793C7250F1B"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 22
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PA58DA793C7250F1B"
+          },
+          "expr": "max by (tool, run_id, node_name) (last_over_time(pt_run_live_rss_bytes{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m])) and on (run_id, node_name) (last_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",stage=\"running\"}[1m]) == 1)",
+          "instant": false,
+          "range": true,
+          "format": "time_series",
+          "legendFormat": "{{tool}} ({{run_id}})",
+          "interval": "15s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "showPoints": "auto",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "Disk I/O while running",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PA58DA793C7250F1B"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 22
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PA58DA793C7250F1B"
+          },
+          "expr": "sum by (tool, direction, run_id, node_name) (rate(pt_run_live_io_bytes{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[1m])) and on (run_id, node_name) (last_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",stage=\"running\"}[1m]) == 1)",
+          "instant": false,
+          "range": true,
+          "format": "time_series",
+          "legendFormat": "{{tool}} {{direction}} ({{run_id}})",
+          "interval": "15s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "showPoints": "auto",
+            "pointSize": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Duration of finished runs",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PA58DA793C7250F1B"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 30
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PA58DA793C7250F1B"
+          },
+          "expr": "max by (tool, outcome, target) (last_over_time(pt_run_duration_seconds{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[$__interval]) and on (run_id, node_name) last_over_time(pt_run_info{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",wrapper=~\"pt-pmm-run.*\"}[$__interval]))",
+          "instant": false,
+          "range": true,
+          "format": "time_series",
+          "legendFormat": "{{tool}} {{target}} {{outcome}}",
+          "interval": "15s"
+        }
+      ],
+      "description": "One point for each run, at the time it ended. Shows whether a scheduled job gets slower.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {
+            "drawStyle": "points",
+            "lineWidth": 2,
+            "showPoints": "always",
+            "pointSize": 8
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
       }
     },
     {
@@ -1908,7 +1196,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 70
+        "y": 38
       },
       "targets": [
         {
@@ -1917,11 +1205,11 @@
             "type": "prometheus",
             "uid": "PA58DA793C7250F1B"
           },
-          "expr": "max by (run_id, tool, db, table, target) (max_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"}[$__interval]))",
+          "expr": "max by (tool, target, run_id, node_name) (max_over_time(pt_run_active{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\",stage=\"running\"}[$__interval]))",
           "instant": false,
           "range": true,
           "format": "time_series",
-          "legendFormat": "{{db}}.{{table}} on {{target}} ({{run_id}})",
+          "legendFormat": "{{tool}} {{target}} ({{run_id}})",
           "interval": "15s"
         }
       ],
@@ -1960,59 +1248,6 @@
         "rowHeight": 0.8,
         "legend": {
           "showLegend": false
-        }
-      }
-    },
-    {
-      "id": 10,
-      "type": "timeseries",
-      "title": "Progress",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "PA58DA793C7250F1B"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 24,
-        "x": 0,
-        "y": 78
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "PA58DA793C7250F1B"
-          },
-          "expr": "max by (run_id, db, table) (pt_run_live_progress_ratio{tool=~\"$tool\",node_name=~\"$node\",target=~\"$target\"})",
-          "instant": false,
-          "range": true,
-          "format": "time_series",
-          "legendFormat": "{{tool}} {{target}} {{db}} {{table}} ({{run_id}})",
-          "interval": "15s"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "min": 0,
-          "max": 1,
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "showPoints": "always",
-            "pointSize": 4
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
         }
       }
     }
