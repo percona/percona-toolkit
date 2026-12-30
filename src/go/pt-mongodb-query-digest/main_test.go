@@ -564,5 +564,5 @@ func assertRegexpLines(t *testing.T, rx string, str string, msgAndArgs ...interf
 func run(arg ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return exec.CommandContext(ctx, "mongo", arg...).Run()
+	return exec.CommandContext(ctx, "mongosh", arg...).Run()
 }

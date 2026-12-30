@@ -427,6 +427,9 @@ func getClusterwideInfo(ctx context.Context, client *mongo.Client) (*clusterwide
 			if err := cursor.Decode(&c); err != nil {
 				return nil, errors.Wrap(err, "cannot decode ListCollections doc")
 			}
+			if c.Type == "view" {
+				continue
+			}
 
 			var collStats proto.CollStats
 			err := client.Database(db.Name).RunCommand(ctx, bson.M{"collStats": c.Name}).Decode(&collStats)

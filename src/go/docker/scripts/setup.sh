@@ -23,7 +23,8 @@ $shell --host ${mongodb1}:${port} <<EOF
         "members": [
             {
                 "_id": 0,
-                "host": "${mongodb1}:${port}"
+                "host": "${mongodb1}:${port}",
+                "priority": 2
             },
             {
                 "_id": 1,

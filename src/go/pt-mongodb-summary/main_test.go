@@ -26,6 +26,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/percona/percona-toolkit/src/go/lib/config"
@@ -140,6 +141,38 @@ func TestClusterWideInfo(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestClusterWideInfoSkipsViews(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	client, err := tu.TestClient(ctx, tu.MongoDBMongosPort)
+	require.NoError(t, err)
+
+	defer client.Disconnect(ctx) //nolint:errcheck
+
+	db := client.Database("test_clusterwide_views")
+	require.NoError(t, db.Drop(ctx))
+
+	defer db.Drop(ctx) //nolint:errcheck
+
+	require.NoError(t, db.CreateCollection(ctx, "orders"))
+	require.NoError(t, db.CreateView(ctx, "orders_view", "orders", mongo.Pipeline{}))
+
+	cwi, err := getClusterwideInfo(ctx, client)
+	require.NoError(t, err)
+
+	databases, err := client.ListDatabaseNames(ctx, bson.M{})
+	require.NoError(t, err)
+
+	want := 0
+	for _, name := range databases {
+		collections, err := client.Database(name).ListCollectionNames(ctx, bson.M{"type": bson.M{"$ne": "view"}})
+		require.NoError(t, err)
+		want += len(collections)
+	}
+	assert.Equal(t, want, cwi.TotalCollectionsCount)
 }
 
 func TestClusterWideNotAuthorized(t *testing.T) {
