@@ -1,0 +1,12 @@
+identifier                     mongo-rs0-0                         mongo-rs0-1                         mongo-rs0-2                         
+current path                   tests/logs/replicaset/mongo-0.log   tests/logs/replicaset/mongo-1.log   tests/logs/replicaset/mongo-2.log   
+last known ip                  192.168.1.10                        192.168.1.11                        192.168.1.12                        
+last known name                mongo-rs0-0                         mongo-rs0-1                         mongo-rs0-2                         
+mongodb version                6.0.12                              6.0.12                              6.0.12                              
+                                                                                                                                           
+2024-06-01T12:00:04.000+0000   election activity                   |                                   |                                   
+2024-06-01T12:00:12.000+0000   |                                   |                                   rollback                            
+2024-06-01T12:00:12.500+0000   |                                   |                                   rollback                            
+2024-06-01T12:00:15.000+0000   step down                           |                                   |                                   
+2024-06-01T12:00:15.100+0000   step down                           |                                   |                                   
+2024-06-01T12:00:15.500+0000   |                                   election activity                   |                                   

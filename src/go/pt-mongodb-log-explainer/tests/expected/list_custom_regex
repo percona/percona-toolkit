@@ -1,0 +1,11 @@
+identifier                     mongo-rs0-0                         mongo-rs0-1                         mongo-rs0-2                         
+current path                   tests/logs/replicaset/mongo-0.log   tests/logs/replicaset/mongo-1.log   tests/logs/replicaset/mongo-2.log   
+last known ip                  192.168.1.10                        192.168.1.11                        192.168.1.12                        
+last known name                mongo-rs0-0                         mongo-rs0-1                         mongo-rs0-2                         
+mongodb version                6.0.12                              6.0.12                              6.0.12                              
+                                                                                                                                           
+2024-06-01T12:00:00.100+0000   mongod starting                     |                                   |                                   
+2024-06-01T12:00:00.120+0000   |                                   mongod starting                     |                                   
+2024-06-01T12:00:00.130+0000   |                                   |                                   mongod starting                     
+2024-06-01T12:00:03.500+0000   custom event                        |                                   |                                   
+2024-06-01T12:00:15.700+0000   |                                   custom event                        |                                   

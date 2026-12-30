@@ -102,6 +102,10 @@ Look at many samples of MySQL C<SHOW GLOBAL STATUS> side-by-side.
 
 Performs checks on MongoDB indexes
 
+=item pt-mongodb-log-explainer
+
+Filter, aggregate, and summarize MongoDB logs from replica sets and sharded clusters.
+
 =item pt-mongodb-query-digest
 
 Reports query usage statistics by aggregating queries from MongoDB query profiler

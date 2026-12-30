@@ -1,0 +1,15 @@
+ip:
+└── 192.168.1.10
+    └── nodename:
+        └── mongo-rs0-0
+            ├── hostport:
+            │   └── mongo-rs0-0:27017
+            │   
+            ├── replicaset:
+            │   └── rs0
+            │   
+            └── _id:
+                └── rs0/0
+                
+        
+
