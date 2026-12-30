@@ -161,6 +161,46 @@ ok($pmm->wait_for(qr/outcome="failed"[^}]*reason="signal SEGV/), 'SEGV: failed')
       'Ctrl-C: interrupted');
 }
 
+# TERM to the process group, as sent by timeout(1) or kill -TERM -PGID,
+# reaches pt-pmm-run, the command and the PMM reporter process together.
+# The reporter must still send the run record.  If it dies of the TERM
+# after pt-pmm-run has told it how the run ended, nobody sends the record.
+# That is a race, so the test runs several times.
+{
+   my $tries = 5;
+   my ($killed_by_term, $recorded) = (0, 0);
+   foreach my $try ( 1..$tries ) {
+      $pmm->reset();
+      my $pid = fork();
+      if ( $pid == 0 ) {
+         setpgrp(0, 0);
+         open STDOUT, '>', "$dir/out";
+         open STDERR, '>', "$dir/err";
+         { no warnings; exec $EXECUTABLE_NAME, $tool, @pmm, '--quiet', $EXECUTABLE_NAME, '-e',
+            'sleep 20'; }
+         POSIX::_exit(99);
+      }
+      $pmm->wait_for(qr/stage="running"\} 1/);
+      sleep 0.5;
+      kill 'TERM', -$pid;
+      waitpid($pid, 0);
+      $killed_by_term++ if ($CHILD_ERROR & 127) == POSIX::SIGTERM();
+      $recorded++ if $pmm->wait_for(
+         qr/pt_run_info\{[^}]*outcome="interrupted"[^}]*reason="signal TERM"/
+      );
+   }
+   is(
+      $killed_by_term,
+      $tries,
+      'TERM to the process group: pt-pmm-run killed by TERM'
+   );
+   is(
+      $recorded,
+      $tries,
+      'TERM to the process group: every run recorded as interrupted'
+   );
+}
+
 # pt-pmm-run itself killed: its reporter process records the run as killed.
 {
    $pmm->reset();
