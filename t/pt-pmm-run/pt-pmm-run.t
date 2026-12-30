@@ -378,13 +378,44 @@ like(
       'config: pt-pmm-run.conf wins over percona-toolkit.conf'
    );
 
-   # An option it does not have is an error, as in the other tools.
-   $conf->('.percona-toolkit.conf', "host=db1\n");
+   # percona-toolkit.conf is for all the tools: an option that pt-pmm-run
+   # does not have must not stop the command.
+   $conf->('.percona-toolkit.conf', "host=db1\nuser me\npmm-tool=global\n");
+   $conf->('.pt-pmm-run.conf', "");
+   $pmm->reset();
    run(@pmm, 'sh', '-c', 'echo ran');
-   isnt($status, 0, 'config: unknown option in percona-toolkit.conf: error');
-   like($err, qr/Unknown option: host/, 'config: unknown option: says so');
-   unlike($out, qr/^ran$/m, 'config: unknown option: the command is not run');
+   is($status, 0, 'config: unknown option in percona-toolkit.conf: no error');
+   is($out, "ran\n", 'config: unknown option: the command is run');
+   like(
+      $err,
+      qr/ignoring option host in \S+percona-toolkit\.conf/,
+      'config: unknown option: warning'
+   );
+   ok($pmm->wait_for(qr/pt_run_info/), 'config: unknown option: recorded');
+   like(
+      info(),
+      qr/tool="global"/,
+      'config: unknown option: the known ones are used'
+   );
 
+   $conf->('.percona-toolkit.conf', "no-pmm-push\n");
+   run('sh', '-c', 'echo ran');
+   is("$out$err", "ran\n", 'config: a --no option is known');
+
+   $conf->('.percona-toolkit.conf', "--\nh=db1,D=x\n");
+   run(@pmm, '--quiet', 'sh', '-c', 'echo ran');
+   is("$out$err", "ran\n", 'config: arguments after -- are not the command');
+
+   # In its own file, it is an error, as in the other tools.
+   $conf->('.percona-toolkit.conf', "");
+   $conf->('.pt-pmm-run.conf', "host=db1\n");
+   run(@pmm, 'sh', '-c', 'echo ran');
+   isnt($status, 0, 'config: unknown option in pt-pmm-run.conf: error');
+   like($err, qr/Unknown option: host/, 'config: own file: says so');
+   unlike($out, qr/^ran$/m, 'config: own file: the command is not run');
+
+   $conf->('.percona-toolkit.conf', "host=db1\n");
+   $conf->('.pt-pmm-run.conf', "");
    run('--config', "$home/.pt-pmm-run.conf", @pmm, '--quiet', 'sh', '-c',
       'echo ran');
    is($out, "ran\n", 'config: --config reads only the file given');

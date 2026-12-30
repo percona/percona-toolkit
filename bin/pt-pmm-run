@@ -3056,6 +3056,41 @@ sub _samples {
 # ###########################################################################
 
 # ###########################################################################
+# OptionParser, except that options in percona-toolkit.conf that pt-pmm-run
+# does not have are skipped with a warning.  That file is for all the tools,
+# so it can have options like host, and an error here would also stop the
+# command, for example a backup.  Everything else is as strict as in the other
+# tools: pt-pmm-run.conf, files given with --config, and the command line.
+# ###########################################################################
+{
+package pt_pmm_run::OptionParser;
+
+use strict;
+use warnings FATAL => 'all';
+
+our @ISA = ('OptionParser');
+
+sub _read_config_file {
+   my ( $self, $filename ) = @_;
+   my @args = $self->SUPER::_read_config_file($filename);
+   return @args if $self->got('config')
+      || $filename !~ m{(?:\A|/)\.?percona-toolkit\.conf\z};
+   my @known;
+   my $keep = 0;  # also drops the arguments after a line with only --
+   foreach my $arg ( @args ) {
+      if ( my ($opt) = $arg =~ m/^--(.+)/s ) {
+         ( my $positive = $opt ) =~ s/^no-?//;
+         $keep = $self->has($opt) || $self->has($positive);
+         print STDERR "pt-pmm-run: ignoring option $opt in $filename: "
+            . "pt-pmm-run does not have it\n" unless $keep;
+      }
+      push @known, $arg if $keep;
+   }
+   return @known;
+}
+}
+
+# ###########################################################################
 # This is a combination of modules and programs in one -- a runnable module.
 # http://www.perl.com/pub/a/2006/07/13/lightning-articles.html?page=last
 # Or, look it up in the Camel book on pages 642 and 643 in the 3rd edition.
@@ -3105,7 +3140,7 @@ sub main {
    # ########################################################################
    # Get configuration information.
    # ########################################################################
-   my $o = new OptionParser();
+   my $o = new pt_pmm_run::OptionParser();
    $o->get_specs();
    # Options end at the command: everything after it is the command's.
    Getopt::Long::Configure('require_order');
@@ -4294,12 +4329,10 @@ Read this comma-separated list of config files; if specified, this must be the
 first option on the command line.
 
 Like all Percona Toolkit tools, pt-pmm-run reads F<percona-toolkit.conf> and
-F<pt-pmm-run.conf> by default, and stops with an error if one of them has an
-option it does not know.  Then the command is not run.  So put in
-F<percona-toolkit.conf> only options that all tools have, and options like
-C<host> or C<user> in the file of each tool that has them.  To read only
-pt-pmm-run's own file, use
-C<--config /etc/percona-toolkit/pt-pmm-run.conf>.
+F<pt-pmm-run.conf> by default.  Options that it does not have, like C<host>,
+are skipped with a warning in F<percona-toolkit.conf>, because that file is for
+all the tools and must not stop the command.  In F<pt-pmm-run.conf>, or in a
+file given with this option, they are an error, and the command is not run.
 
 =item --dry-run
 
