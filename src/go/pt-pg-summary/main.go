@@ -231,19 +231,25 @@ func funcsMap() template.FuncMap {
 	}
 }
 
+func connPart(key, value string) string {
+	value = strings.ReplaceAll(value, `\`, `\\`)
+	value = strings.ReplaceAll(value, `'`, `\'`)
+	return key + "='" + value + "'"
+}
+
 func buildConnString(opts connOpts, dbName string) string {
 	parts := []string{}
 	if opts.Host != "" {
-		parts = append(parts, fmt.Sprintf("host=%s", opts.Host))
+		parts = append(parts, connPart("host", opts.Host))
 	}
 	if opts.Port != 0 {
 		parts = append(parts, fmt.Sprintf("port=%d", opts.Port))
 	}
 	if opts.User != "" {
-		parts = append(parts, fmt.Sprintf("user=%s", opts.User))
+		parts = append(parts, connPart("user", opts.User))
 	}
 	if opts.Password != "" {
-		parts = append(parts, fmt.Sprintf("password=%s", opts.Password))
+		parts = append(parts, connPart("password", string(opts.Password)))
 	}
 	if opts.DisableSSL {
 		parts = append(parts, "sslmode=disable")
@@ -251,7 +257,7 @@ func buildConnString(opts connOpts, dbName string) string {
 	if dbName == "" {
 		dbName = "postgres"
 	}
-	parts = append(parts, fmt.Sprintf("dbname=%s", dbName))
+	parts = append(parts, connPart("dbname", dbName))
 
 	return strings.Join(parts, " ")
 }
@@ -261,13 +267,13 @@ func buildConnString(opts connOpts, dbName string) string {
 func safeConnString(opts connOpts, dbName string) string {
 	parts := []string{}
 	if opts.Host != "" {
-		parts = append(parts, fmt.Sprintf("host=%s", opts.Host))
+		parts = append(parts, connPart("host", opts.Host))
 	}
 	if opts.Port != 0 {
 		parts = append(parts, fmt.Sprintf("port=%d", opts.Port))
 	}
 	if opts.User != "" {
-		parts = append(parts, fmt.Sprintf("user=%s", opts.User))
+		parts = append(parts, connPart("user", opts.User))
 	}
 	if opts.Password != "" {
 		parts = append(parts, "password=******")
@@ -278,7 +284,7 @@ func safeConnString(opts connOpts, dbName string) string {
 	if dbName == "" {
 		dbName = "postgres"
 	}
-	parts = append(parts, fmt.Sprintf("dbname=%s", dbName))
+	parts = append(parts, connPart("dbname", dbName))
 
 	return strings.Join(parts, " ")
 }

@@ -24,6 +24,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/kong"
+	"github.com/lib/pq"
 	"github.com/sirupsen/logrus"
 
 	"github.com/percona/percona-toolkit/src/go/lib/config"
@@ -40,8 +41,10 @@ type Test struct {
 }
 
 func (test Test) dsn(dbName string) string {
-	return fmt.Sprintf("host='%s' port=%s user=%s password=%s sslmode=disable dbname=%s",
-		test.host, test.port, test.username, test.password, dbName)
+	return strings.Join([]string{
+		connPart("host", test.host), connPart("port", test.port), connPart("user", test.username),
+		connPart("password", test.password), "sslmode=disable", connPart("dbname", dbName),
+	}, " ")
 }
 
 var tests []Test = []Test{
@@ -106,6 +109,42 @@ func TestConnection(t *testing.T) {
 	}
 }
 
+func TestConnectionSpecialCharacters(t *testing.T) {
+	skipIfNoSandbox(t)
+
+	const user, password = `pt user's \ name`, `pass word's \ end`
+
+	admin := connectTo(t, tests[0], "postgres")
+	defer admin.Close()
+	dropRole := "DROP ROLE IF EXISTS " + pq.QuoteIdentifier(user)
+	for _, query := range []string{
+		dropRole,
+		fmt.Sprintf("CREATE ROLE %s LOGIN PASSWORD %s", pq.QuoteIdentifier(user), pq.QuoteLiteral(password)),
+	} {
+		if _, err := admin.Exec(query); err != nil {
+			t.Fatalf("%s: %s", query, err)
+		}
+	}
+	defer admin.Exec(dropRole) //nolint:errcheck
+
+	test := tests[0]
+	test.username, test.password = user, password
+	connectTo(t, test, "postgres").Close()
+
+	port, err := strconv.Atoi(test.port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dsn := buildConnString(connOpts{
+		Host: test.host, Port: port, User: user, Password: config.StdinRequestString(password), DisableSSL: true,
+	}, "postgres")
+	db, err := connect(dsn)
+	if err != nil {
+		t.Fatalf("Cannot connect using %q: %s", dsn, err)
+	}
+	db.Close()
+}
+
 func TestSSLConnection(t *testing.T) {
 	skipIfNoSandbox(t)
 	if tu.SSLDir == "" {
@@ -119,7 +158,8 @@ func TestSSLConnection(t *testing.T) {
 	dsn := buildConnString(connOpts{
 		Host: tu.IPv4Host, Port: port, User: tu.Username, Password: config.StdinRequestString(tu.Password),
 	}, "postgres")
-	verifyFull := fmt.Sprintf("%s sslmode=verify-full sslrootcert='%s/ca.crt'", dsn, tu.SSLDir)
+	verifyFull := dsn + " sslmode=verify-full " + connPart("sslrootcert", tu.SSLDir+"/ca.crt")
+	clientCert := verifyFull + " " + connPart("sslcert", tu.SSLDir+"/client.crt") + " " + connPart("sslkey", tu.SSLDir+"/client.key")
 
 	for _, test := range []struct {
 		name     string
@@ -128,7 +168,7 @@ func TestSSLConnection(t *testing.T) {
 	}{
 		{"no_disable_ssl", dsn, ""},
 		{"verify_full", verifyFull, ""},
-		{"client_certificate", fmt.Sprintf("%s sslcert='%[2]s/client.crt' sslkey='%[2]s/client.key'", verifyFull, tu.SSLDir), "/CN=" + tu.Username},
+		{"client_certificate", clientCert, "/CN=" + tu.Username},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			db, err := connect(test.dsn)
