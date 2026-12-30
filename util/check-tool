@@ -187,6 +187,7 @@ sub check_module_usage {
    # by a subclass.
    my %base_class = (
       'AdvisorRules' => [ qw(VariableAdvisorRules) ],
+      'PMMReporter'  => [ qw(PMMRunReporter) ],
    );
 
    # Nearly every tool has or needs these modules.
