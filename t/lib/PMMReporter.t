@@ -188,8 +188,11 @@ like($p, qr/pt_run_duration_seconds\{[^}]*outcome="ok"\} \d/, 'Duration recorded
 like($p, qr/pt_run_exit_status\{[^}]*outcome="ok"\} 0\n/, 'Exit status recorded');
 like($p, qr/pt_run_rows_copied\{[^}]*outcome="ok"\} 1000\n/,
    'Final row count recorded, not the throttled one');
-like($p, qr/pt_run_stage_seconds\{[^}]*outcome="ok",stage="copy_rows"\} /,
-   'Per-stage time recorded');
+like(
+   $p,
+   qr/pt_run_stage_seconds\{[^}]*outcome="ok",stage="copy_rows"\} /,
+   'Per-stage time recorded'
+);
 like($p, qr/pt_run_info\{[^}]*outcome="ok",version="3.7.2",last_stage="swap_tables",dry_run="no",command="pt-online-schema-change --execute h=db1,p=\*\*\*"\} 1/,
    'Run info with redacted command');
 like($p, qr/pt_run_active\{[^}]*stage="swap_tables"\} 0/,
