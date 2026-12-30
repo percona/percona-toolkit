@@ -188,8 +188,11 @@ func guard(db *sql.DB, s Source) *samples.Rows {
 	if r.Error != "" {
 		return r
 	}
-	if len(r.Rows) == 0 || len(r.Rows[0]) == 0 || r.Rows[0][0] == nil || *r.Rows[0][0] != "true" {
+	if len(r.Rows) == 0 {
 		return nil
+	}
+	if reason := r.Get(0, "missing"); reason != nil {
+		return &samples.Rows{Error: *reason}
 	}
 	return &samples.Rows{}
 }

@@ -235,7 +235,7 @@ var PerDatabase = []Source{
 		Name:       "repmgr",
 		MinVersion: 100000,
 		PerDB:      true,
-		Requires:   "SELECT to_regclass('repmgr.nodes') IS NOT NULL",
+		Requires:   "SELECT CASE WHEN NOT r.rolsuper THEN 'repmgr.nodes is not owned by a superuser' END AS missing FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE c.oid = to_regclass('repmgr.nodes')",
 		Query: `SELECT node_id::text AS node_id,
        node_name::text AS node_name,
        type::text AS type,

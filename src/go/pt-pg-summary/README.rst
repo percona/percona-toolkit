@@ -450,7 +450,7 @@ is left out when the server has no replicas.
 * **HA**
 
   Patroni or repmgr, when detected: members, roles, state and lag. ``None
-  detected`` otherwise.
+  detected`` otherwise. ``repmgr.nodes`` is read only when a superuser owns it.
 
 * **Vacuum**
 
