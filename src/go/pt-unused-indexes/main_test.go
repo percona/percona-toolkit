@@ -31,7 +31,7 @@ func runArgs(args ...string) (int, string, string) {
 }
 
 func TestArguments(t *testing.T) {
-	t.Setenv("HOME", t.TempDir()) // no configuration files
+	t.Setenv("HOME", t.TempDir()) // no ~/.my.cnf
 	cases := []struct {
 		args []string
 		code int
@@ -41,14 +41,17 @@ func TestArguments(t *testing.T) {
 		{[]string{"--version"}, 0, "pt-unused-indexes\nVersion 0.1.0\nBuild: unknown using "},
 		{nil, 1, "give the PRIMARY server"},
 		{[]string{"h=a", "h=b"}, 1, "give one PRIMARY server"},
-		{[]string{"--nope", "h=a"}, 1, "unknown option --nope"},
-		{[]string{"h=a", "--action"}, 1, "option --action needs a value"},
-		{[]string{"h=a", "--action", "hide"}, 1, `invalid --action "hide"`},
-		{[]string{"h=a", "--format", "xml"}, 1, `invalid --format "xml"`},
+		{[]string{"--nope", "h=a"}, 1, "unknown flag --nope"},
+		{[]string{"h=a", "--action"}, 1, "--action: expected string value"},
+		{[]string{"h=a", "--action", "hide"}, 1, `--action must be one of "invisible","drop","both" but got "hide"`},
+		{[]string{"h=a", "--format", "xml"}, 1, `--format must be one of "text","json" but got "xml"`},
+		{[]string{"h=a", "--color", "red"}, 1, `--color must be one of`},
 		{[]string{"h=a", "--recursion-method", "magic"}, 1, `invalid --recursion-method "magic"`},
 		{[]string{"h=a", "--recursion-method", "dsn=D=percona"}, 1, "needs D= and t="},
 		{[]string{"h=a,x=1"}, 1, `unknown DSN key "x"`},
-		{[]string{"h=a", "--config", "f"}, 1, "--config must be the first option"},
+		{[]string{"h=a", "--config", "f"}, 1, "--config must be the first argument"},
+		{[]string{"--config", "/nonexistent/f.conf", "h=a"}, 1, "failed to open config"},
+		{[]string{"h=a", "--min-uptime=-1"}, 1, "--min-uptime must be 0 or more"},
 	}
 	for _, c := range cases {
 		code, out, errOut := runArgs(c.args...)
@@ -100,44 +103,63 @@ func TestInventory(t *testing.T) {
 	}
 }
 
-func TestConfigFiles(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	os.WriteFile(filepath.Join(home, ".percona-toolkit.conf"), []byte("# all tools\nuser=percona\n"), 0o600)
-	os.WriteFile(filepath.Join(home, ".pt-unused-indexes.conf"), []byte("action = drop\nforce\n--\nh=primary\n"), 0o600)
-	got, err := configArgs([]string{"--format", "json"})
-	if err != nil {
-		t.Fatal(err)
+func parse(t *testing.T, args ...string) (*options, []string) {
+	t.Helper()
+	var out, errb bytes.Buffer
+	o, pos, code, done := parseOptions(args, &out, &errb)
+	if done {
+		t.Fatalf("%v: exit %d: %s%s", args, code, out.String(), errb.String())
 	}
-	want := []string{"--user=percona", "--action=drop", "--force", "--format", "json", "h=primary"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %v, want %v", got, want)
-	}
+	return o, pos
+}
 
-	own := filepath.Join(home, "own.conf")
-	os.WriteFile(own, []byte("min-uptime=1\n"), 0o600)
-	if got, _ := configArgs([]string{"--config", own, "h=x"}); !reflect.DeepEqual(got, []string{"--min-uptime=1", "h=x"}) {
-		t.Fatalf("--config: got %v", got)
+func TestConfigFiles(t *testing.T) {
+	// The default files are found from the user's home directory (lib/config), so the test gives them with --config,
+	// in the same order.
+	dir := t.TempDir()
+	all, own := filepath.Join(dir, "percona-toolkit.conf"), filepath.Join(dir, "pt-unused-indexes.conf")
+	os.WriteFile(all, []byte("# all tools\nuser=percona\naction=both\n"), 0o600)
+	os.WriteFile(own, []byte("action = drop\nforce\nno-version-check\n--\nh=primary\n"), 0o600)
+	o, pos := parse(t, "--config", all+","+own, "--format", "json")
+	if o.User != "percona" || o.Action != "drop" || !o.Force || o.VersionCheck || o.Format != "json" ||
+		!reflect.DeepEqual(pos, []string{"h=primary"}) {
+		t.Fatalf("options = %+v, positional %v", o, pos)
 	}
-	if _, err := configArgs([]string{"--config", filepath.Join(home, "missing.conf")}); err == nil {
-		t.Fatal("a missing --config file is an error")
+	// the command line wins over the files
+	if o, _ := parse(t, "--config", all+","+own, "--action", "invisible"); o.Action != "invisible" {
+		t.Fatalf("action = %q", o.Action)
 	}
-	os.WriteFile(own, []byte("=x\n"), 0o600)
-	if _, err := configArgs([]string{"--config=" + own}); err == nil || !strings.Contains(err.Error(), "line 1") {
-		t.Fatalf("err = %v", err)
+	// --config '' reads no file
+	if o, _ := parse(t, "--config", "", "h=x"); o.User != "" || o.Action != "invisible" {
+		t.Fatalf("--config '': options = %+v", o)
+	}
+}
+
+func TestDefaults(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	o, _ := parse(t, "h=x")
+	if o.Action != "invisible" || o.Format != "text" || o.Color != "auto" || o.RecursionMethod != "processlist,hosts" ||
+		o.MinUptime != 7 || o.ConnectTimeout != 5 || o.SSLMode != "preferred" || !o.VersionCheck || o.Password != nil {
+		t.Fatalf("defaults = %+v", o)
 	}
 }
 
 func TestShortOptions(t *testing.T) {
-	var o options
-	fs := newFlagSet(&o)
-	pos, err := parseArgs(fs, []string{"h=p", "-u", "me", "-p", "secret", "-P", "3307", "-h", "host", "-S", "/s", "-F", "/f", "-d", "a,b", "-t", "c", "--quiet-summary"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(pos, []string{"h=p"}) || o.user != "me" || o.password != "secret" || !o.passwordSet || o.port != "3307" ||
-		o.host != "host" || o.socket != "/s" || o.defaultsFile != "/f" || o.databases != "a,b" || o.tables != "c" || !o.noSummary {
+	t.Setenv("HOME", t.TempDir())
+	o, pos := parse(t, "h=p", "-u", "me", "-p", "secret", "-P", "3307", "-h", "host", "-S", "/s", "-F", "/f", "-A", "utf8mb4",
+		"-d", "a,b", "-t", "c", "--quiet-summary", "--no-version-check")
+	if !reflect.DeepEqual(pos, []string{"h=p"}) || o.User != "me" || o.Password == nil || *o.Password != "secret" || o.Port != "3307" ||
+		o.Host != "host" || o.Socket != "/s" || o.DefaultsFile != "/f" || o.Charset != "utf8mb4" || o.Databases != "a,b" ||
+		o.Tables != "c" || !o.NoSummary || o.VersionCheck {
 		t.Fatalf("options = %+v", o)
+	}
+	d, err := o.defaults()
+	if err != nil || d.Password != "secret" || !d.passwordSet || d.Host != "host" {
+		t.Fatalf("defaults = %+v, %v", d, err)
+	}
+	// an empty password is a password
+	if o, _ := parse(t, "h=p", "--password", ""); o.Password == nil || *o.Password != "" {
+		t.Fatalf("empty password = %v", o.Password)
 	}
 }
 
@@ -148,11 +170,11 @@ func TestLive(t *testing.T) {
 		t.Skip("set PT_UNUSED_INDEXES_TEST_DSN to run")
 	}
 	t.Setenv("HOME", t.TempDir())
-	code, out, errOut := runArgs(d, "--color", "never", "--min-uptime", "0", "--recursion-method", "none")
+	code, out, errOut := runArgs(d, "--no-version-check", "--color", "never", "--min-uptime", "0", "--recursion-method", "none")
 	if code != 0 || !strings.Contains(out, "Step 2") {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
-	code, out, _ = runArgs(d, "--format", "json", "--recursion-method", "none", "--action", "both")
+	code, out, _ = runArgs(d, "--no-version-check", "--format", "json", "--recursion-method", "none", "--action", "both")
 	if code != 0 || !strings.Contains(out, `"servers_checked": 1`) {
 		t.Fatalf("json: exit %d\n%s", code, out)
 	}

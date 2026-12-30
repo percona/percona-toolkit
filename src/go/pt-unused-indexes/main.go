@@ -21,7 +21,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -33,6 +32,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alecthomas/kong"
+
+	"github.com/percona/percona-toolkit/src/go/lib/config"
+	"github.com/percona/percona-toolkit/src/go/lib/versioncheck"
 	"github.com/percona/percona-toolkit/src/go/pt-unused-indexes/unusedindexes"
 )
 
@@ -52,188 +55,109 @@ const (
 	exitError = 1
 )
 
+// options are the command-line options, parsed with kong and the toolkit's lib/config, as for the other Go tools.
+// Configuration files (see config.Setup) give defaults: one option per line, "option" or "option=value".
 type options struct {
-	inventory, replicas, recursionMethod, action, format, color string
-	databases, ignoreDatabases, tables, ignoreTables            string
-	minUptime                                                   float64
-	connectTimeout                                              int
-	noSummary, force, version, help                             bool
-	host, port, user, password, socket, defaultsFile            string
-	charset, sslMode                                            string
-	askPass, passwordSet                                        bool
+	config.ConfigFlag
+
+	Primary []string `arg:"" optional:"" name:"primary" placeholder:"PRIMARY" help:"The server to start from: a DSN (h=host,P=3306,u=user; keys h P u p S F A), alias=host:port, host:port, or an alias of --inventory."`
+
+	Inventory       string  `name:"inventory" placeholder:"FILE" group:"Topology" help:"Nodes to consider, one per line: alias=host:port, host:port, or a DSN."`
+	Replicas        string  `name:"replicas" placeholder:"LIST" group:"Topology" help:"More nodes, comma-separated: alias=host:port,host:port."`
+	RecursionMethod string  `name:"recursion-method" placeholder:"LIST" default:"processlist,hosts" group:"Topology" help:"How to find replicas (default processlist,hosts): processlist (the hosts of the Binlog Dump threads, needs PROCESS; a replica still not found stops the check, see --force), hosts (SHOW REPLICAS, for replicas that set report_host), dsn=D=db,t=tbl (the dsn column of that table, as in pt-table-checksum; then no other discovery), none (only PRIMARY, --inventory and --replicas)."`
+	Force           bool    `name:"force" group:"Topology" help:"Continue when a server of the topology cannot be checked, using the servers that can (unsafe: an index may be in use on the missing one)."`
+	MinUptime       float64 `name:"min-uptime" placeholder:"DAYS" default:"7" group:"Topology" help:"Warn about servers up for less than DAYS days (default 7; 0 disables); usage statistics start again at every restart."`
+
+	Databases       string `name:"databases" short:"d" placeholder:"LIST" group:"Filters" help:"Check only these databases."`
+	IgnoreDatabases string `name:"ignore-databases" placeholder:"LIST" group:"Filters" help:"Do not check these databases."`
+	Tables          string `name:"tables" short:"t" placeholder:"LIST" group:"Filters" help:"Check only these tables (table or db.table)."`
+	IgnoreTables    string `name:"ignore-tables" placeholder:"LIST" group:"Filters" help:"Do not check these tables."`
+
+	Action    string `name:"action" enum:"invisible,drop,both" default:"invisible" group:"Output" help:"Statements to print: invisible, drop, or both (MariaDB: IGNORED instead of INVISIBLE)."`
+	Format    string `name:"format" enum:"text,json" default:"text" group:"Output" help:"Output format: text or json."`
+	NoSummary bool   `name:"no-summary" aliases:"quiet-summary" group:"Output" help:"Print only the statements, not the table of indexes."`
+	Color     string `name:"color" enum:"auto,always,never" default:"auto" group:"Output" help:"Colors: auto, always, never."`
+
+	Host           string  `name:"host" short:"h" group:"Connection" help:"Host (a default for PRIMARY and every other server)."`
+	Port           string  `name:"port" short:"P" group:"Connection" help:"Port."`
+	User           string  `name:"user" short:"u" group:"Connection" help:"User."`
+	Password       *string `name:"password" short:"p" group:"Connection" help:"Password."`
+	Socket         string  `name:"socket" short:"S" placeholder:"FILE" group:"Connection" help:"Socket file."`
+	DefaultsFile   string  `name:"defaults-file" short:"F" placeholder:"FILE" group:"Connection" help:"Read user, password, host, port and socket from its [client] section (default ~/.my.cnf when it exists)."`
+	Charset        string  `name:"charset" short:"A" group:"Connection" help:"Character set."`
+	AskPass        bool    `name:"ask-pass" group:"Connection" help:"Prompt for the password."`
+	SSLMode        string  `name:"ssl-mode" placeholder:"MODE" default:"preferred" group:"Connection" help:"disabled, preferred (default), required, verify_identity."`
+	ConnectTimeout int     `name:"connect-timeout" placeholder:"SECS" default:"5" group:"Connection" help:"Connection timeout in seconds (default 5)."`
+
+	VersionCheck bool             `name:"version-check" negatable:"" default:"true" help:"Check for a newer version of the tool (--no-version-check to disable)."`
+	Version      kong.VersionFlag `name:"version" help:"Show the version and exit."`
+	Help         helpFlag         `name:"help" help:"Show this help and exit."`
 }
 
-// printVersion prints the version in the format of the other Go tools of the toolkit.
-func printVersion(w io.Writer) {
+// helpFlag is --help. kong's default help flag takes -h, which the toolkit tools use for --host.
+type helpFlag bool
+
+func (h helpFlag) BeforeReset(ctx *kong.Context) error {
+	if err := ctx.PrintUsage(false); err != nil {
+		return err
+	}
+	ctx.Kong.Exit(0)
+	return nil
+}
+
+// versionText is the version in the format of the other Go tools of the toolkit.
+func versionText() string {
 	goVersion := GoVersion
 	if goVersion == "" {
 		goVersion = runtime.Version()
 	}
-	fmt.Fprintln(w, toolName)
-	fmt.Fprintf(w, "Version %s\n", Version)
-	fmt.Fprintf(w, "Build: %s using %s\n", Build, goVersion)
-	fmt.Fprintf(w, "Commit: %s\n", Commit)
+	return fmt.Sprintf("%s\nVersion %s\nBuild: %s using %s\nCommit: %s", toolName, Version, Build, goVersion, Commit)
 }
 
-const usageText = `Usage:
-  pt-unused-indexes [OPTIONS] PRIMARY
+const description = `Finds indexes that no query has used on any server of a MySQL topology, and prints the statements that make them invisible (or drop them). An index unused on the primary can still serve the reports on a replica, so pt-unused-indexes checks sys.schema_unused_indexes on every server it finds and keeps only the indexes unused everywhere. It only reads; it never runs the statements it prints.
 
-Finds indexes that no query has used on any server of a MySQL topology, and prints the
-statements that make them invisible (or drop them). An index unused on the primary can still
-serve the reports on a replica, so pt-unused-indexes checks sys.schema_unused_indexes on every
-server it finds and keeps only the indexes unused everywhere. It only reads; it never runs the
-statements it prints.
+IMPORTANT: the result is reliable only if, on every server, performance_schema is ON, the instrument wait/io/table/sql/handler and the consumer global_instrumentation are enabled, and they have been enabled long enough to see the whole workload (a full business cycle, including weekly or monthly jobs). Usage is counted only from the time they were enabled (or the server restarted): an index used by a job that has not run since then looks unused. pt-unused-indexes checks that they are enabled now, but cannot tell since when.
 
-IMPORTANT: the result is reliable only if, on every server, performance_schema is ON, the
-instrument wait/io/table/sql/handler and the consumer global_instrumentation are enabled, and
-they have been enabled long enough to see the whole workload (a full business cycle, including
-weekly or monthly jobs). Usage is counted only from the time they were enabled (or the server
-restarted): an index used by a job that has not run since then looks unused. pt-unused-indexes
-checks that they are enabled now, but cannot tell since when.
+From PRIMARY it finds the rest of the topology: replicas and their replicas (see --recursion-method), circular replication included; Galera / Percona XtraDB Cluster peers; Aurora MySQL instances; and the nodes of --inventory and --replicas that replicate from a server found, or share its Galera or Aurora cluster. Replicas and peers use PRIMARY's user and password. System schemas are never checked; primary keys, unique keys and indexes that back a foreign key are left out.
 
-PRIMARY is the server to start from, one of:
-  h=host,P=3306,u=user        a Percona Toolkit DSN (keys: h P u p S F A)
-  alias=host:port, host:port  as in the inventory file
-  alias                       a node of --inventory
+Configuration files: /etc/percona-toolkit/percona-toolkit.conf, /etc/percona-toolkit/pt-unused-indexes.conf, ~/.percona-toolkit.conf, ~/.pt-unused-indexes.conf (one option per line, e.g. "user=percona" or "action=drop"), or the files of --config (must be the first option).
 
-From PRIMARY it finds the rest of the topology:
-  - replicas, and their replicas (see --recursion-method), circular replication included
-  - Galera / Percona XtraDB Cluster peers (wsrep_incoming_addresses)
-  - Aurora MySQL instances (information_schema.replica_host_status)
-  - the nodes of --inventory and --replicas that replicate from a server found, or share its
-    Galera or Aurora cluster. The others are left out.
-Replicas and peers use PRIMARY's user and password.
+Exit status: 0 the check ran (whether or not it found unused indexes); 1 error, or a server of the topology could not be checked (without --force).`
 
-Topology:
-  --inventory FILE          Nodes to consider, one per line: alias=host:port, host:port, or a DSN
-  --replicas LIST           More nodes, comma-separated: alias=host:port,host:port
-  --recursion-method LIST   How to find replicas (default processlist,hosts):
-                              processlist  the hosts of the Binlog Dump threads (needs PROCESS).
-                                           The port is not shown there, so pt-unused-indexes
-                                           tries the source's port, and counts the threads: if a
-                                           replica is still not found, it stops (see --force)
-                              hosts        SHOW REPLICAS, for replicas that set report_host
-                              dsn=DSN      the dsn column of table D=db,t=tbl, as in
-                                           pt-table-checksum (then no other discovery)
-                              none         only PRIMARY, --inventory and --replicas
-  --force                   Continue when a server of the topology cannot be checked, using the
-                            servers that can (unsafe: an index may be in use on the missing one)
-  --min-uptime DAYS         Warn about servers up for less than DAYS days (default 7, 0 disables);
-                            usage statistics start again at every restart
+// kongExit carries an exit status out of kong (help, version, or an invalid option).
+type kongExit int
 
-Filters (system schemas are never checked; sys.schema_unused_indexes leaves out primary
-and unique keys, and pt-unused-indexes leaves out indexes that back a foreign key):
-  -d, --databases LIST      Check only these databases
-  --ignore-databases LIST   Do not check these databases
-  -t, --tables LIST         Check only these tables (table or db.table)
-  --ignore-tables LIST      Do not check these tables
-
-Output:
-  --action ACTION           invisible (default), drop, or both. MariaDB: IGNORED instead of INVISIBLE
-  --format FORMAT           text (default) or json
-  --no-summary              Print only the statements, not the table of indexes
-  --color WHEN              auto (default), always, never
-
-Connection (defaults for PRIMARY and every other server):
-  -h, --host HOST           -P, --port PORT          -u, --user USER
-  -p, --password PASS       -S, --socket FILE        -A, --charset CHARSET
-  -F, --defaults-file FILE  Read user, password, host, port and socket from its [client] section
-                            (default ~/.my.cnf when it exists)
-  --ask-pass                Prompt for the password
-  --ssl-mode MODE           disabled, preferred (default), required, verify_identity
-  --connect-timeout SECS    Connection timeout (default 5)
-
-  --config FILE[,FILE]      Read these configuration files instead of the defaults (must be first)
-  --version                 Show the version and exit
-  --help                    Show this help and exit
-
-Configuration files: /etc/percona-toolkit/percona-toolkit.conf,
-/etc/percona-toolkit/pt-unused-indexes.conf, ~/.percona-toolkit.conf, ~/.pt-unused-indexes.conf
-(one option per line, e.g. "user=percona" or "action=drop").
-
-Exit status: 0 the check ran (whether or not it found unused indexes); 1 error, or a server
-of the topology could not be checked (without --force).
-`
-
-func newFlagSet(o *options) *flag.FlagSet {
-	fs := flag.NewFlagSet(toolName, flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	str := func(p *string, def string, names ...string) {
-		for _, n := range names {
-			fs.StringVar(p, n, def, "")
-		}
-	}
-	boolean := func(p *bool, names ...string) {
-		for _, n := range names {
-			fs.BoolVar(p, n, false, "")
-		}
-	}
-	str(&o.inventory, "", "inventory")
-	str(&o.replicas, "", "replicas")
-	str(&o.recursionMethod, "processlist,hosts", "recursion-method")
-	str(&o.action, unusedindexes.ActionInvisible, "action")
-	str(&o.format, "text", "format")
-	str(&o.color, "auto", "color")
-	str(&o.databases, "", "databases", "d")
-	str(&o.ignoreDatabases, "", "ignore-databases")
-	str(&o.tables, "", "tables", "t")
-	str(&o.ignoreTables, "", "ignore-tables")
-	fs.Float64Var(&o.minUptime, "min-uptime", 7, "")
-	fs.IntVar(&o.connectTimeout, "connect-timeout", 5, "")
-	boolean(&o.noSummary, "no-summary", "quiet-summary")
-	boolean(&o.force, "force")
-	boolean(&o.version, "version")
-	boolean(&o.help, "help")
-	str(&o.host, "", "host", "h")
-	str(&o.port, "", "port", "P")
-	str(&o.user, "", "user", "u")
-	for _, n := range []string{"password", "p"} {
-		fs.Func(n, "", func(v string) error { o.password, o.passwordSet = v, true; return nil })
-	}
-	str(&o.socket, "", "socket", "S")
-	str(&o.defaultsFile, "", "defaults-file", "F")
-	str(&o.charset, "", "charset", "A")
-	str(&o.sslMode, "preferred", "ssl-mode")
-	boolean(&o.askPass, "ask-pass")
-	return fs
-}
-
-// argError rewords a flag package error with Toolkit-style --options.
-func argError(err error) string {
-	msg := err.Error()
-	for _, p := range []string{"flag needs an argument: -", "flag provided but not defined: -"} {
-		if strings.HasPrefix(msg, p) {
-			name := strings.TrimPrefix(strings.TrimPrefix(msg, p), "-")
-			dash := "--"
-			if len(name) == 1 {
-				dash = "-"
+// parseOptions parses the configuration files and the command line. done is true when the tool must exit with
+// status code: after --help or --version, or on an error, which it has printed.
+func parseOptions(args []string, stdout, stderr io.Writer) (o *options, positional []string, code int, done bool) {
+	o = &options{}
+	saved := os.Args
+	os.Args = append([]string{toolName}, args...) // config.Setup reads os.Args
+	defer func() { os.Args = saved }()
+	defer func() {
+		if r := recover(); r != nil {
+			e, ok := r.(kongExit)
+			if !ok {
+				panic(r)
 			}
-			if strings.HasPrefix(p, "flag needs") {
-				return "option " + dash + name + " needs a value"
+			o, positional, code, done = nil, nil, exitOK, true
+			if e != 0 {
+				code = exitError
 			}
-			return "unknown option " + dash + name
 		}
+	}()
+	_, passthrough, err := config.Setup(toolName, o,
+		kong.Description(description),
+		kong.NoDefaultHelp(),
+		kong.Writers(stdout, stderr),
+		kong.Exit(func(c int) { panic(kongExit(c)) }),
+		kong.Vars{"version": versionText()},
+	)
+	if err != nil {
+		fmt.Fprintf(stderr, "%s: %s\n", toolName, err)
+		return nil, nil, exitError, true
 	}
-	return strings.Replace(msg, " flag -", " option --", 1)
-}
-
-// parseArgs parses options given anywhere on the command line, before or after the positional arguments.
-func parseArgs(fs *flag.FlagSet, args []string) ([]string, error) {
-	var positional []string
-	for {
-		if err := fs.Parse(args); err != nil {
-			return nil, err
-		}
-		rest := fs.Args()
-		if len(rest) == 0 {
-			return positional, nil
-		}
-		if rest[0] == "--" {
-			return append(positional, rest[1:]...), nil
-		}
-		positional = append(positional, rest[0])
-		args = rest[1:]
-	}
+	return o, append(append([]string{}, o.Primary...), passthrough...), exitOK, false
 }
 
 func main() {
@@ -245,33 +169,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "%s: %s\n", toolName, fmt.Sprintf(format, a...))
 		return exitError
 	}
-	var o options
-	fs := newFlagSet(&o)
-	// --help and --version work even when a configuration file is broken.
-	for _, a := range args {
-		if a == "--" {
-			break
-		}
-		switch a {
-		case "--help", "-help":
-			fmt.Fprint(stdout, usageText)
-			return exitOK
-		case "--version", "-version":
-			printVersion(stdout)
-			return exitOK
-		}
-	}
-	all, err := configArgs(args)
-	if err != nil {
-		return fail("%s", err)
-	}
-	positional, err := parseArgs(fs, all)
-	if errors.Is(err, flag.ErrHelp) {
-		fmt.Fprint(stdout, usageText)
-		return exitOK
-	}
-	if err != nil {
-		return fail("%s\nRun %s --help for the options.", argError(err), toolName)
+	o, positional, code, done := parseOptions(args, stdout, stderr)
+	if done {
+		return code
 	}
 	if len(positional) != 1 {
 		if len(positional) == 0 {
@@ -279,36 +179,35 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return fail("give one PRIMARY server; got %d arguments (%s)", len(positional), strings.Join(positional, " "))
 	}
-	switch o.action {
-	case unusedindexes.ActionInvisible, unusedindexes.ActionDrop, unusedindexes.ActionBoth:
-	default:
-		return fail("invalid --action %q (invisible, drop, both)", o.action)
-	}
-	if o.format != "text" && o.format != "json" {
-		return fail("invalid --format %q (text, json)", o.format)
-	}
-	if o.color != "auto" && o.color != "always" && o.color != "never" {
-		return fail("invalid --color %q (auto, always, never)", o.color)
-	}
-	if o.minUptime < 0 || o.connectTimeout <= 0 {
+	if o.MinUptime < 0 || o.ConnectTimeout <= 0 {
 		return fail("--min-uptime must be 0 or more and --connect-timeout more than 0")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	c, err := newChecker(ctx, &o, positional[0], stdout, stderr)
+	c, err := newChecker(ctx, o, positional[0], stdout, stderr)
 	if err != nil {
 		return fail("%s", err)
 	}
 	defer c.close()
+	if o.VersionCheck {
+		advice, err := versioncheck.CheckUpdates(toolName, Version)
+		if err != nil {
+			fmt.Fprintf(stderr, "cannot check version updates: %s\n", err)
+		} else if advice != "" {
+			fmt.Fprintf(stderr, "%s\n", advice)
+		}
+	}
 	return c.check()
 }
 
 // defaults builds the DSN defaults from the connection options.
 func (o *options) defaults() (dsn, error) {
-	d := dsn{Host: o.host, Port: o.port, User: o.user, Socket: o.socket, Charset: o.charset, DefaultsFile: o.defaultsFile,
-		Password: o.password, passwordSet: o.passwordSet}
-	if o.askPass {
+	d := dsn{Host: o.Host, Port: o.Port, User: o.User, Socket: o.Socket, Charset: o.Charset, DefaultsFile: o.DefaultsFile}
+	if o.Password != nil {
+		d.Password, d.passwordSet = *o.Password, true
+	}
+	if o.AskPass {
 		pw, err := askPass("Enter password: ")
 		if err != nil {
 			return d, err
@@ -464,24 +363,24 @@ type checker struct {
 }
 
 func newChecker(ctx context.Context, o *options, primaryArg string, stdout, stderr io.Writer) (*checker, error) {
-	c := &checker{ctx: ctx, o: o, out: stdout, stderr: stderr, col: newColors(o.color, stdout)}
-	if o.format == "json" {
+	c := &checker{ctx: ctx, o: o, out: stdout, stderr: stderr, col: newColors(o.Color, stdout)}
+	if o.Format == "json" {
 		c.col = colors{}
 	}
-	c.filter = unusedindexes.Filter{Databases: splitList(o.databases), IgnoreDatabases: splitList(o.ignoreDatabases),
-		Tables: splitList(o.tables), IgnoreTables: splitList(o.ignoreTables)}
+	c.filter = unusedindexes.Filter{Databases: splitList(o.Databases), IgnoreDatabases: splitList(o.IgnoreDatabases),
+		Tables: splitList(o.Tables), IgnoreTables: splitList(o.IgnoreTables)}
 	defaults, err := o.defaults()
 	if err != nil {
 		return nil, err
 	}
 
 	// The nodes to consider.
-	if o.inventory != "" {
-		if c.pool, err = loadInventory(o.inventory); err != nil {
+	if o.Inventory != "" {
+		if c.pool, err = loadInventory(o.Inventory); err != nil {
 			return nil, err
 		}
 	}
-	for _, s := range splitList(o.replicas) {
+	for _, s := range splitList(o.Replicas) {
 		n, err := parseSpec(s)
 		if err != nil {
 			return nil, fmt.Errorf("--replicas: %w", err)
@@ -520,8 +419,8 @@ func newChecker(ctx context.Context, o *options, primaryArg string, stdout, stde
 			if c.primary, err = parseSpec(primaryArg); err != nil {
 				return nil, err
 			}
-			if o.inventory != "" && !strings.ContainsAny(primaryArg, "=:") {
-				return nil, fmt.Errorf("primary %q is not an alias in %s (give alias=host:port or a DSN)", primaryArg, o.inventory)
+			if o.Inventory != "" && !strings.ContainsAny(primaryArg, "=:") {
+				return nil, fmt.Errorf("primary %q is not an alias in %s (give alias=host:port or a DSN)", primaryArg, o.Inventory)
 			}
 		}
 	}
@@ -541,10 +440,10 @@ func newChecker(ctx context.Context, o *options, primaryArg string, stdout, stde
 			}
 		}
 	}
-	c.prober = &liveProber{base: base, sslMode: o.sslMode, timeout: time.Duration(o.connectTimeout) * time.Second,
+	c.prober = &liveProber{base: base, sslMode: o.SSLMode, timeout: time.Duration(o.ConnectTimeout) * time.Second,
 		dbs: map[string]*sql.DB{}}
 
-	for _, m := range splitList(o.recursionMethod) {
+	for _, m := range splitList(o.RecursionMethod) {
 		switch {
 		case m == "processlist":
 			c.methods.Processlist = true
@@ -554,7 +453,7 @@ func newChecker(ctx context.Context, o *options, primaryArg string, stdout, stde
 			c.methods.None = true
 		case strings.HasPrefix(m, "dsn="):
 			// dsn=D=db,t=tbl: the comma split above broke it apart; take the rest of the option value.
-			rest := o.recursionMethod[strings.Index(o.recursionMethod, "dsn=")+4:]
+			rest := o.RecursionMethod[strings.Index(o.RecursionMethod, "dsn=")+4:]
 			nodes, err := c.dsnTable(rest, base)
 			if err != nil {
 				return nil, err
@@ -582,7 +481,7 @@ func (c *checker) dsnTable(s string, base dsn) ([]unusedindexes.Node, error) {
 	if d.Host == "" && d.Socket == "" {
 		d.Host, d.Port = c.primary.Addr.Host, strconv.Itoa(c.primary.Addr.Port)
 	}
-	db, err := d.open(c.o.sslMode, time.Duration(c.o.connectTimeout)*time.Second)
+	db, err := d.open(c.o.SSLMode, time.Duration(c.o.ConnectTimeout)*time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -618,7 +517,7 @@ func fileExists(p string) bool {
 func (c *checker) close() { c.prober.close() }
 
 func (c *checker) printf(format string, a ...any) {
-	if c.o.format == "text" {
+	if c.o.Format == "text" {
 		fmt.Fprintf(c.out, format, a...)
 	}
 }
@@ -631,7 +530,7 @@ func (c *checker) warn(format string, a ...any) {
 // check runs the three steps: resolve the topology, read the unused indexes of every server, intersect them.
 func (c *checker) check() int {
 	k := c.col
-	c.rep.Tool, c.rep.Version, c.rep.Action = toolName, Version, c.o.action
+	c.rep.Tool, c.rep.Version, c.rep.Action = toolName, Version, c.o.Action
 
 	c.printf("\n%s=== Step 1: Discovering topology ===%s\n", k.boldCyan, k.reset)
 	c.printf("Mapping the topology from the primary %s%s%s...\n", k.bold, c.primary.Label(), k.reset)
@@ -688,9 +587,9 @@ func (c *checker) check() int {
 		}
 		days := float64(m.Uptime) / 86400
 		c.printf("Checking %s %s%s%s - %s - uptime %.1f days\n", role, k.bold, m.Label(), k.reset, m.Version, days)
-		if c.o.minUptime > 0 && days < c.o.minUptime {
+		if c.o.MinUptime > 0 && days < c.o.MinUptime {
 			c.warn("%s has been up for only %.1f days (threshold %g); its usage statistics may not cover the full workload",
-				m.Label(), days, c.o.minUptime)
+				m.Label(), days, c.o.MinUptime)
 		}
 		set, err := c.unused(m)
 		if err != nil {
@@ -710,7 +609,7 @@ func (c *checker) check() int {
 
 	c.rep.Gaps = topo.Gaps
 	if len(failed) > 0 || len(topo.Gaps) > 0 {
-		if !c.o.force {
+		if !c.o.Force {
 			c.rep.Nodes = append(c.rep.Nodes, failed...)
 			var b strings.Builder
 			if len(failed) > 0 {
@@ -745,7 +644,7 @@ func (c *checker) check() int {
 			c.warn("--force: %d server(s) of the topology were not checked; an index reported here may be in use on them", len(failed))
 		}
 	}
-	if len(c.rep.Warnings) > 0 && c.o.format == "text" {
+	if len(c.rep.Warnings) > 0 && c.o.Format == "text" {
 		c.printf("\n%s⚠  WARNINGS:%s\n", k.boldYellow, k.reset)
 		for _, w := range c.rep.Warnings {
 			c.printf("  - %s\n", w)
@@ -763,7 +662,7 @@ func (c *checker) check() int {
 			return c.fatal("cannot read the index definitions on the primary: %v", err)
 		}
 	}
-	stmts, err := unusedindexes.DDL(indexes, c.o.action, primary.Flavor(), primary.Version)
+	stmts, err := unusedindexes.DDL(indexes, c.o.Action, primary.Flavor(), primary.Version)
 	if err != nil {
 		return c.fatal("%s", err)
 	}
@@ -773,7 +672,7 @@ func (c *checker) check() int {
 	}
 	c.rep.Servers = len(sets)
 
-	if c.o.format == "json" {
+	if c.o.Format == "json" {
 		if c.rep.Indexes == nil {
 			c.rep.Indexes = []indexReport{}
 		}
@@ -796,7 +695,7 @@ func (c *checker) printText(stmts []unusedindexes.Statements) {
 			plural(c.rep.Servers, "server", "servers"), k.reset)
 		return
 	}
-	if !c.o.noSummary {
+	if !c.o.NoSummary {
 		c.printf("\n%s=== Step 3: Intersecting unused indexes across the topology ===%s\n", k.boldCyan, k.reset)
 		c.printf("\n%sUnused on ALL %d checked %s:%s\n", k.bold, c.rep.Servers, plural(c.rep.Servers, "server", "servers"), k.reset)
 		line := strings.Repeat("=", 100)
@@ -855,7 +754,7 @@ func (c *checker) unused(m unusedindexes.Member) (map[unusedindexes.Key]bool, er
 
 func (c *checker) fatal(format string, a ...any) int {
 	msg := fmt.Sprintf(format, a...)
-	if c.o.format == "json" {
+	if c.o.Format == "json" {
 		c.rep.Error = msg
 		enc := json.NewEncoder(c.out)
 		enc.SetIndent("", "  ")

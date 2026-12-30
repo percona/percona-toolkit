@@ -377,7 +377,15 @@ General
 .. option:: --config FILE[,FILE]
 
    Read this comma-separated list of configuration files instead of the
-   defaults. If given, this must be the first option on the command line.
+   defaults. If given, this must be the first option on the command line,
+   without ``=`` (``--config FILE``). ``--config ''`` reads no file.
+
+.. option:: --[no]version-check
+
+   default: yes
+
+   Check for a newer version of the tool at startup, as the other Percona
+   Toolkit tools do.
 
 .. option:: --version
 
@@ -415,6 +423,11 @@ One option per line, without the dashes:
    user=percona
    action=drop
    force
+   no-version-check
+
+A line ``--`` ends the options: the lines after it are arguments, such as the
+``PRIMARY`` server. The options are parsed with the toolkit's common code
+(``kong`` and ``lib/config``), as in the other Go tools.
 
 Privileges
 ==========
