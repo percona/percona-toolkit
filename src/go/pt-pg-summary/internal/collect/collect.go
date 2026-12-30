@@ -15,6 +15,7 @@ package collect
 
 import (
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -63,12 +64,6 @@ func Run(db *sql.DB, dir *samples.Dir, opts Options) error {
 	version := serverVersion(db)
 	log.Infof("PostgreSQL server_version_num: %d", version)
 
-	_, err := runSources(db, dir, applicable([]Source{statDatabase("stat-database-1")}, version), "")
-	if err != nil {
-		return err
-	}
-	snapshot := time.Now()
-
 	got, err := runSources(db, dir, applicable(Global, version), "")
 	if err != nil {
 		return err
@@ -81,17 +76,16 @@ func Run(db *sql.DB, dir *samples.Dir, opts Options) error {
 	locality, pm := collectHost(dir, serverInfo(got, port), opts)
 	collectConfig(db, dir, got["settings"], locality == "local", pm)
 
+	if err := collectCounters(db, dir, opts.Sleep); err != nil {
+		return err
+	}
+
 	databases := opts.Databases
 	if len(databases) == 0 {
 		databases = listDatabases(db)
 	}
 	databases, err = runPerDatabase(dir, databases, version, opts)
 	if err != nil {
-		return err
-	}
-
-	time.Sleep(time.Until(snapshot.Add(time.Duration(opts.Sleep) * time.Second)))
-	if _, err := runSources(db, dir, applicable([]Source{statDatabase("stat-database-2")}, version), ""); err != nil {
 		return err
 	}
 
@@ -117,6 +111,36 @@ func Run(db *sql.DB, dir *samples.Dir, opts Options) error {
 		{"postmaster_pid", pid},
 		{"databases", strings.Join(databases, ",")},
 	})
+}
+
+func collectCounters(db *sql.DB, dir *samples.Dir, sleep int) error {
+	var snapshots [2]*samples.Rows
+	err := readOnly(db, func(tx *sql.Tx) error {
+		if _, err := tx.Exec("SET LOCAL idle_in_transaction_session_timeout = 0"); err != nil {
+			return err
+		}
+		for i, wait := range []time.Duration{maxStatsAge, time.Duration(sleep) * time.Second} {
+			time.Sleep(wait)
+			if _, err := tx.Exec("SELECT pg_stat_clear_snapshot()"); err != nil {
+				return err
+			}
+			r, err := queryRows(tx, statDatabase)
+			if err != nil {
+				return err
+			}
+			snapshots[i] = r
+		}
+		return nil
+	})
+	for i, r := range snapshots {
+		if r == nil {
+			r = &samples.Rows{Error: err.Error()}
+		}
+		if err := dir.WriteRows(fmt.Sprintf("stat-database-%d", i+1), r); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func connectHost(opts Options) string {

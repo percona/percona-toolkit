@@ -55,6 +55,7 @@ func countersDiff(c *Context) string {
 		previous[counterKey(before.Get(i, "datname"))] = i
 	}
 
+	reset := ""
 	t := Table{Header: []string{"Database"}, Right: []bool{false}}
 	for _, col := range counterColumns {
 		t.Header = append(t.Header, col.header)
@@ -66,20 +67,25 @@ func countersDiff(c *Context) string {
 		if !ok {
 			continue
 		}
-		row, changed := counterRow(before, j, after, i)
-		if !changed {
-			continue
-		}
 		label := "(shared)"
 		if name != nil {
 			label = *name
 		}
-		t.Rows = append(t.Rows, append([]string{label}, row...))
+		row, changed, decreased := counterRow(before, j, after, i)
+		switch {
+		case decreased:
+			reset += label + ": statistics were reset between the snapshots\n"
+		case changed:
+			t.Rows = append(t.Rows, append([]string{label}, row...))
+		}
 	}
-	if len(t.Rows) == 0 {
-		return out + "(no activity)\n"
+	switch {
+	case len(t.Rows) > 0:
+		return out + t.String() + reset
+	case reset != "":
+		return out + reset
 	}
-	return out + t.String()
+	return out + "(no activity)\n"
 }
 
 func counterInterval(c *Context) string {
@@ -116,9 +122,9 @@ func counterKey(name *string) string {
 	return "+" + *name
 }
 
-func counterRow(before *samples.Rows, j int, after *samples.Rows, i int) ([]string, bool) {
+func counterRow(before *samples.Rows, j int, after *samples.Rows, i int) ([]string, bool, bool) {
 	row := make([]string, 0, len(counterColumns))
-	changed := false
+	changed, decreased := false, false
 	for n, col := range counterColumns {
 		now := after.Get(i, col.column)
 		if n == 0 {
@@ -130,11 +136,12 @@ func counterRow(before *samples.Rows, j int, after *samples.Rows, i int) ([]stri
 			if b, ok := counterValue(before.Get(j, col.column)); ok {
 				delta = strconv.FormatInt(a-b, 10)
 				changed = changed || a != b
+				decreased = decreased || a < b
 			}
 		}
 		row = append(row, delta)
 	}
-	return row, changed
+	return row, changed, decreased
 }
 
 func counterValue(v *string) (int64, bool) {

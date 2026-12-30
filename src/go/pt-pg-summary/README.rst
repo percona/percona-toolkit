@@ -405,9 +405,9 @@ is left out when the server has no replicas.
 * **Counters diff after N seconds**
 
   The change of the ``pg_stat_database`` counters between two snapshots taken
-  at least ``--sleep`` seconds apart. N is the measured time between the
-  snapshots, which is longer than ``--sleep`` when collecting the rest of the
-  report takes longer. Databases without changes are left out.
+  ``--sleep`` seconds apart. N is the measured time between the snapshots. The
+  tool runs no other queries between them, so its own work is not counted.
+  Databases without changes are left out.
 
 * **Databases**
 

@@ -18,6 +18,7 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"time"
 
 	"github.com/percona/percona-toolkit/src/go/pt-pg-summary/internal/samples"
 )
@@ -334,11 +335,7 @@ SELECT (t.nspname || '.' || t.relname)::text AS table_name,
 	},
 }
 
-func statDatabase(name string) Source {
-	return Source{
-		Name:       name,
-		MinVersion: 100000,
-		Query: `SELECT datname::text AS datname,
+const statDatabase = `SELECT datname::text AS datname,
        numbackends::text AS numbackends,
        xact_commit::text AS xact_commit,
        xact_rollback::text AS xact_rollback,
@@ -355,9 +352,7 @@ func statDatabase(name string) Source {
        deadlocks::text AS deadlocks,
        extract(epoch FROM clock_timestamp())::text AS sampled_at
   FROM pg_stat_database
- ORDER BY datname NULLS FIRST`,
-	}
-}
+ ORDER BY datname NULLS FIRST`
 
 func maskSecretSettings(r *samples.Rows) {
 	for i, row := range r.Rows {
@@ -376,6 +371,7 @@ func maskSecretSettings(r *samples.Rows) {
 const (
 	limits = `SET LOCAL lock_timeout = '3s'; SET LOCAL statement_timeout = '60s'; SET LOCAL search_path = '';
 SELECT set_config(name, '0', true) FROM pg_settings WHERE name = 'transaction_timeout'`
+	maxStatsAge = 500 * time.Millisecond
 )
 
 func QueryRows(db *sql.DB, query string) *samples.Rows {
