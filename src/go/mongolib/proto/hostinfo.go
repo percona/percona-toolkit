@@ -13,7 +13,7 @@
 
 package proto
 
-import "go.mongodb.org/mongo-driver/bson/primitive"
+import "go.mongodb.org/mongo-driver/v2/bson"
 
 type Extra struct {
 	LibcVersion      string  `bson:"libcVersion"`
@@ -34,13 +34,13 @@ type Os struct {
 }
 
 type System struct {
-	CurrentTime primitive.DateTime `bson:"currentTime"`
-	Hostname    string             `bson:"hostname"`
-	MemSizeMB   float64            `bson:"memSizeMB"`
-	NumCores    float64            `bson:"numCores"`
-	NumaEnabled bool               `bson:"numaEnabled"`
-	CpuAddrSize float64            `bson:"cpuAddrSize"`
-	CpuArch     string             `bson:"cpuArch"`
+	CurrentTime bson.DateTime `bson:"currentTime"`
+	Hostname    string        `bson:"hostname"`
+	MemSizeMB   float64       `bson:"memSizeMB"`
+	NumCores    float64       `bson:"numCores"`
+	NumaEnabled bool          `bson:"numaEnabled"`
+	CpuAddrSize float64       `bson:"cpuAddrSize"`
+	CpuArch     string        `bson:"cpuArch"`
 }
 
 // HostInfo has exported field for the 'hostInfo' command plus some other

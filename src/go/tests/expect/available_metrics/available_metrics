@@ -23,6 +23,36 @@
       "Millis": 42,
       "Nreturned": 8,
       "ResponseLength": 370
+    },
+    "4.4.30": {
+      "DocsExamined": 8,
+      "Millis": 42,
+      "Nreturned": 8,
+      "ResponseLength": 354
+    },
+    "6.0.28": {
+      "DocsExamined": 8,
+      "Millis": 42,
+      "Nreturned": 8,
+      "ResponseLength": 354
+    },
+    "7.0.50": {
+      "DocsExamined": 8,
+      "Millis": 42,
+      "Nreturned": 8,
+      "ResponseLength": 354
+    },
+    "8.0.40": {
+      "DocsExamined": 8,
+      "Millis": 42,
+      "Nreturned": 8,
+      "ResponseLength": 354
+    },
+    "9.0.9": {
+      "DocsExamined": 8,
+      "Millis": 42,
+      "Nreturned": 8,
+      "ResponseLength": 354
     }
   },
   "count": {
@@ -47,6 +77,32 @@
       "DocsExamined": 0,
       "Millis": 42,
       "ResponseLength": 29
+    },
+    "4.4.30": {
+      "DocsExamined": 0,
+      "Millis": 42,
+      "ResponseLength": 45
+    },
+    "6.0.28": {
+      "DocsExamined": 0,
+      "Millis": 42,
+      "ResponseLength": 45
+    },
+    "7.0.50": {
+      "DocsExamined": 0,
+      "Millis": 42,
+      "ResponseLength": 45
+    },
+    "8.0.40": {
+      "DocsExamined": 0,
+      "Millis": 42,
+      "ResponseLength": 45
+    },
+    "9.0.9": {
+      "DocsExamined": 0,
+      "Millis": 42,
+      "Nreturned": 1,
+      "ResponseLength": 45
     }
   },
   "count_with_query": {
@@ -71,6 +127,32 @@
       "DocsExamined": 10,
       "Millis": 42,
       "ResponseLength": 29
+    },
+    "4.4.30": {
+      "DocsExamined": 10,
+      "Millis": 42,
+      "ResponseLength": 45
+    },
+    "6.0.28": {
+      "DocsExamined": 10,
+      "Millis": 42,
+      "ResponseLength": 45
+    },
+    "7.0.50": {
+      "DocsExamined": 10,
+      "Millis": 42,
+      "ResponseLength": 45
+    },
+    "8.0.40": {
+      "DocsExamined": 10,
+      "Millis": 42,
+      "ResponseLength": 45
+    },
+    "9.0.9": {
+      "DocsExamined": 10,
+      "Millis": 42,
+      "Nreturned": 1,
+      "ResponseLength": 45
     }
   },
   "delete": {
@@ -90,6 +172,26 @@
     "3.6.2": {
       "DocsExamined": 1,
       "Millis": 42
+    },
+    "4.4.30": {
+      "DocsExamined": 1,
+      "Millis": 42
+    },
+    "6.0.28": {
+      "DocsExamined": 1,
+      "Millis": 42
+    },
+    "7.0.50": {
+      "DocsExamined": 1,
+      "Millis": 42
+    },
+    "8.0.40": {
+      "DocsExamined": 1,
+      "Millis": 42
+    },
+    "9.0.9": {
+      "DocsExamined": 1,
+      "Millis": 42
     }
   },
   "delete_all": {
@@ -107,6 +209,26 @@
       "Millis": 42
     },
     "3.6.2": {
+      "DocsExamined": 8,
+      "Millis": 42
+    },
+    "4.4.30": {
+      "DocsExamined": 8,
+      "Millis": 42
+    },
+    "6.0.28": {
+      "DocsExamined": 8,
+      "Millis": 42
+    },
+    "7.0.50": {
+      "DocsExamined": 8,
+      "Millis": 42
+    },
+    "8.0.40": {
+      "DocsExamined": 8,
+      "Millis": 42
+    },
+    "9.0.9": {
       "DocsExamined": 8,
       "Millis": 42
     }
@@ -133,6 +255,32 @@
       "DocsExamined": 5,
       "Millis": 42,
       "ResponseLength": 90
+    },
+    "4.4.30": {
+      "DocsExamined": 5,
+      "Millis": 42,
+      "ResponseLength": 86
+    },
+    "6.0.28": {
+      "DocsExamined": 5,
+      "Millis": 42,
+      "ResponseLength": 86
+    },
+    "7.0.50": {
+      "DocsExamined": 5,
+      "Millis": 42,
+      "ResponseLength": 86
+    },
+    "8.0.40": {
+      "DocsExamined": 5,
+      "Millis": 42,
+      "ResponseLength": 86
+    },
+    "9.0.9": {
+      "DocsExamined": 5,
+      "Millis": 42,
+      "Nreturned": 5,
+      "ResponseLength": 86
     }
   },
   "eval": {
@@ -179,6 +327,26 @@
     "3.6.2": {
       "Millis": 42,
       "ResponseLength": 328
+    },
+    "4.4.30": {
+      "Millis": 42,
+      "ResponseLength": 396
+    },
+    "6.0.28": {
+      "Millis": 42,
+      "ResponseLength": 945
+    },
+    "7.0.50": {
+      "Millis": 42,
+      "ResponseLength": 1027
+    },
+    "8.0.40": {
+      "Millis": 42,
+      "ResponseLength": 1235
+    },
+    "9.0.9": {
+      "Millis": 42,
+      "ResponseLength": 1053
     }
   },
   "find": {
@@ -211,6 +379,36 @@
       "Millis": 42,
       "Nreturned": 2,
       "ResponseLength": 154
+    },
+    "4.4.30": {
+      "DocsExamined": 2,
+      "Millis": 42,
+      "Nreturned": 2,
+      "ResponseLength": 162
+    },
+    "6.0.28": {
+      "DocsExamined": 2,
+      "Millis": 42,
+      "Nreturned": 2,
+      "ResponseLength": 162
+    },
+    "7.0.50": {
+      "DocsExamined": 2,
+      "Millis": 42,
+      "Nreturned": 2,
+      "ResponseLength": 162
+    },
+    "8.0.40": {
+      "DocsExamined": 2,
+      "Millis": 42,
+      "Nreturned": 2,
+      "ResponseLength": 162
+    },
+    "9.0.9": {
+      "DocsExamined": 2,
+      "Millis": 42,
+      "Nreturned": 2,
+      "ResponseLength": 162
     }
   },
   "find_andrii": {
@@ -243,6 +441,36 @@
       "Millis": 42,
       "Nreturned": 0,
       "ResponseLength": 82
+    },
+    "4.4.30": {
+      "DocsExamined": 0,
+      "Millis": 42,
+      "Nreturned": 0,
+      "ResponseLength": 98
+    },
+    "6.0.28": {
+      "DocsExamined": 0,
+      "Millis": 42,
+      "Nreturned": 0,
+      "ResponseLength": 98
+    },
+    "7.0.50": {
+      "DocsExamined": 0,
+      "Millis": 42,
+      "Nreturned": 0,
+      "ResponseLength": 98
+    },
+    "8.0.40": {
+      "DocsExamined": 0,
+      "Millis": 42,
+      "Nreturned": 0,
+      "ResponseLength": 98
+    },
+    "9.0.9": {
+      "DocsExamined": 0,
+      "Millis": 42,
+      "Nreturned": 0,
+      "ResponseLength": 98
     }
   },
   "find_empty": {
@@ -275,6 +503,36 @@
       "Millis": 42,
       "Nreturned": 0,
       "ResponseLength": 82
+    },
+    "4.4.30": {
+      "DocsExamined": 0,
+      "Millis": 42,
+      "Nreturned": 0,
+      "ResponseLength": 98
+    },
+    "6.0.28": {
+      "DocsExamined": 0,
+      "Millis": 42,
+      "Nreturned": 0,
+      "ResponseLength": 98
+    },
+    "7.0.50": {
+      "DocsExamined": 0,
+      "Millis": 42,
+      "Nreturned": 0,
+      "ResponseLength": 98
+    },
+    "8.0.40": {
+      "DocsExamined": 0,
+      "Millis": 42,
+      "Nreturned": 0,
+      "ResponseLength": 98
+    },
+    "9.0.9": {
+      "DocsExamined": 0,
+      "Millis": 42,
+      "Nreturned": 0,
+      "ResponseLength": 98
     }
   },
   "findandmodify": {
@@ -302,6 +560,32 @@
       "DocsExamined": 3,
       "Millis": 42,
       "ResponseLength": 116
+    },
+    "4.4.30": {
+      "DocsExamined": 3,
+      "Millis": 42,
+      "ResponseLength": 120
+    },
+    "6.0.28": {
+      "DocsExamined": 3,
+      "Millis": 42,
+      "ResponseLength": 120
+    },
+    "7.0.50": {
+      "DocsExamined": 3,
+      "Millis": 42,
+      "ResponseLength": 120
+    },
+    "8.0.40": {
+      "DocsExamined": 3,
+      "Millis": 42,
+      "ResponseLength": 120
+    },
+    "9.0.9": {
+      "DocsExamined": 3,
+      "Millis": 42,
+      "Nreturned": 1,
+      "ResponseLength": 120
     }
   },
   "geonear": {
@@ -370,6 +654,26 @@
     "3.6.2": {
       "Millis": 42,
       "ResponseLength": 29
+    },
+    "4.4.30": {
+      "Millis": 42,
+      "ResponseLength": 45
+    },
+    "6.0.28": {
+      "Millis": 42,
+      "ResponseLength": 45
+    },
+    "7.0.50": {
+      "Millis": 42,
+      "ResponseLength": 45
+    },
+    "8.0.40": {
+      "Millis": 42,
+      "ResponseLength": 45
+    },
+    "9.0.9": {
+      "Millis": 42,
+      "ResponseLength": 45
     }
   },
   "mapreduce": {
@@ -394,6 +698,31 @@
       "DocsExamined": 3,
       "Millis": 42,
       "ResponseLength": 218
+    },
+    "4.4.30": {
+      "DocsExamined": 3,
+      "Millis": 42,
+      "ResponseLength": 160
+    },
+    "6.0.28": {
+      "DocsExamined": 3,
+      "Millis": 42,
+      "ResponseLength": 160
+    },
+    "7.0.50": {
+      "DocsExamined": 3,
+      "Millis": 42,
+      "ResponseLength": 160
+    },
+    "8.0.40": {
+      "DocsExamined": 3,
+      "Millis": 42,
+      "ResponseLength": 160
+    },
+    "9.0.9": {
+      "DocsExamined": 3,
+      "Millis": 42,
+      "ResponseLength": 160
     }
   },
   "update": {
@@ -414,6 +743,26 @@
       "Millis": 42
     },
     "3.6.2": {
+      "DocsExamined": 1,
+      "Millis": 42
+    },
+    "4.4.30": {
+      "DocsExamined": 1,
+      "Millis": 42
+    },
+    "6.0.28": {
+      "DocsExamined": 1,
+      "Millis": 42
+    },
+    "7.0.50": {
+      "DocsExamined": 1,
+      "Millis": 42
+    },
+    "8.0.40": {
+      "DocsExamined": 1,
+      "Millis": 42
+    },
+    "9.0.9": {
       "DocsExamined": 1,
       "Millis": 42
     }

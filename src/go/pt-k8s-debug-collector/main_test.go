@@ -801,8 +801,8 @@ func (s *CollectorSuite) TestSSLResourceOption() {
 	}{
 		{
 			name: "pxc", namespace: "pxc", cmdOut: []CmdCompare{
-				{PreareFindFileInTarCmd("cluster-dump.tar.gz", "cluster-dump/pxc/*-ssl", "ca.crt"), "ca.crt"},
-				{PreareFindFileInTarCmd("cluster-dump.tar.gz", "cluster-dump/pxc/*-ssl", "tls.crt"), "tls.crt"},
+				{PreareFindFileInTarCmd("cluster-dump.tar.gz", "cluster-dump/pxc/cluster1-ssl", "ca.crt"), "ca.crt"},
+				{PreareFindFileInTarCmd("cluster-dump.tar.gz", "cluster-dump/pxc/cluster1-ssl", "tls.crt"), "tls.crt"},
 				{PreareFindFileInTarCmd("cluster-dump.tar.gz", "cluster-dump/pxc/*-ssl-internal", "ca.crt"), "ca.crt"},
 				{PreareFindFileInTarCmd("cluster-dump.tar.gz", "cluster-dump/pxc/*-ssl-internal", "tls.crt"), "tls.crt"},
 			},

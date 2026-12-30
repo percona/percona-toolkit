@@ -1,4 +1,4 @@
-// This program is copyright 2022-2026 Percona LLC and/or its affiliates.
+// This program is copyright 2016-2026 Percona LLC and/or its affiliates.
 //
 // THIS PROGRAM IS PROVIDED "AS IS" AND WITHOUT ANY EXPRESS OR IMPLIED
 // WARRANTIES, INCLUDING, WITHOUT LIMITATION, THE IMPLIED WARRANTIES OF
@@ -13,11 +13,12 @@
 
 package templates
 
-// {{if $i}},{{end}} adds a comma after the first element.
-// When $i == 0 (first element) {{ if $i }} returns false (0)
-
-var Unused = `
-Unused indexes since last restart
-{{ range . }}
-{{ .Spec.Namespace }}, index '{{ .Name }}' with fields { {{- range $i, $val := .Key }}{{if $i}}, {{end}}{{ $val.Key }}:{{ $val.Value }} }{{ end }}{{ end}}
+const DBInventory = `
+{{ header "Database Inventory" }}
+{{- range .Lines }}
+{{ . }}
+{{- end }}
+{{- range .Notes }}
+  Note: {{ . }}
+{{- end }}
 `

@@ -20,8 +20,7 @@ import (
 	"strings"
 
 	"github.com/percona/percona-toolkit/src/go/mongolib/proto"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 const (
@@ -75,14 +74,14 @@ func (f *Fingerprinter) Fingerprint(doc proto.SystemProfile) (Fingerprint, error
 
 	// if there is a sort clause in the query, we have to add all fields in the sort
 	// fields list that are not in the query keys list (retKeys)
-	if sortKeys, ok := query.Map()["sort"]; ok {
+	if sortKeys, ok := proto.ShallowMap(query)["sort"]; ok {
 		sortKeys := keys(sortKeys, f.keyFilters)
 		retKeys = append(retKeys, sortKeys...)
 	}
 
 	// if there is a orderby clause in the query, we have to add all fields in the sort
 	// fields list that are not in the query keys list (retKeys)
-	if sortKeys, ok := query.Map()["orderby"]; ok {
+	if sortKeys, ok := proto.ShallowMap(query)["orderby"]; ok {
 		sortKeys := keys(sortKeys, f.keyFilters)
 		retKeys = append(retKeys, sortKeys...)
 	}
@@ -91,6 +90,7 @@ func (f *Fingerprinter) Fingerprint(doc proto.SystemProfile) (Fingerprint, error
 	op := ""
 	collection := ""
 	database := ""
+	batch := false
 	ns := strings.SplitN(doc.Ns, ".", 2)
 	if len(ns) > 0 {
 		database = ns[0]
@@ -100,6 +100,19 @@ func (f *Fingerprinter) Fingerprint(doc proto.SystemProfile) (Fingerprint, error
 	}
 
 	switch doc.Op {
+	case "msg":
+		op = doc.Op
+		if len(query) > 0 {
+			switch query[0].Key {
+			case "update":
+				op = "update"
+			case "delete":
+				op = "remove"
+			case "insert":
+				op = "insert"
+				retKeys = nil
+			}
+		}
 	case "remove", "update":
 		op = doc.Op
 	case "insert":
@@ -113,7 +126,7 @@ func (f *Fingerprinter) Fingerprint(doc proto.SystemProfile) (Fingerprint, error
 		//   },
 		//	 "$explain" : true
 		// },
-		if _, ok := doc.Query.Map()["$explain"]; ok {
+		if _, ok := proto.ShallowMap(doc.Query)["$explain"]; ok {
 			op = "explain"
 			database = ""
 			collection = ""
@@ -130,7 +143,7 @@ func (f *Fingerprinter) Fingerprint(doc proto.SystemProfile) (Fingerprint, error
 		switch op {
 		case "group":
 			retKeys = []string{}
-			if g, ok := query.Map()["group"]; ok {
+			if g, ok := proto.ShallowMap(query)["group"]; ok {
 				m, err := asMap(g)
 				if err != nil {
 					return Fingerprint{}, err
@@ -149,14 +162,14 @@ func (f *Fingerprinter) Fingerprint(doc proto.SystemProfile) (Fingerprint, error
 				}
 			}
 		case "distinct":
-			if key, ok := query.Map()["key"]; ok {
+			if key, ok := proto.ShallowMap(query)["key"]; ok {
 				if k, ok := key.(string); ok {
 					retKeys = append(retKeys, k)
 				}
 			}
 		case "aggregate":
 			retKeys = []string{}
-			if v, ok := query.Map()["pipeline"]; ok {
+			if v, ok := proto.ShallowMap(query)["pipeline"]; ok {
 				retKeys = append(retKeys, keys(v, []string{})...)
 			}
 		case "geoNear":
@@ -173,6 +186,21 @@ func (f *Fingerprinter) Fingerprint(doc proto.SystemProfile) (Fingerprint, error
 			retKeys = []string{}
 		case "createIndexes":
 			retKeys = []string{}
+		case "bulkWrite":
+			batch = true
+			retKeys = nil
+		case "update", "delete":
+			// Command level entry of a write batch (MongoDB logs it apart from its statements).
+			// With OP_MSG the statements are a separate document sequence and are not included.
+			batch = true
+			retKeys = []string{}
+			if statements, ok := proto.ShallowMap(query)[op+"s"].(bson.A); ok {
+				for _, st := range statements {
+					if m, err := asMap(st); err == nil {
+						retKeys = append(retKeys, keys(m["q"], f.keyFilters)...)
+					}
+				}
+			}
 		}
 	default:
 		op = doc.Op
@@ -193,6 +221,9 @@ func (f *Fingerprinter) Fingerprint(doc proto.SystemProfile) (Fingerprint, error
 	}
 	if keys != "" {
 		parts = append(parts, keys)
+	}
+	if batch {
+		parts = append(parts, "(batch)")
 	}
 	ns = []string{}
 	if database != "" {
@@ -221,21 +252,21 @@ func getKeys(query interface{}, keyFilters []string, level int) []string {
 	ks := []string{}
 	var q []bson.M
 	switch v := query.(type) {
-	case primitive.M:
+	case bson.M:
 		q = append(q, v)
-	case primitive.D:
+	case bson.D:
 		for _, intval := range v {
 			ks = append(ks, getKeys(intval, keyFilters, level+1)...)
 		}
 		return ks
 	case []bson.M:
 		q = v
-	case primitive.A:
+	case bson.A:
 		for _, intval := range v {
 			ks = append(ks, getKeys(intval, keyFilters, level+1)...)
 		}
 		return ks
-	case primitive.E:
+	case bson.E:
 		if matched, _ := regexp.MatchString("^\\$", v.Key); !matched {
 			ks = append(ks, v.Key)
 		}
@@ -287,7 +318,7 @@ func deduplicate(s []string) (r []string) {
 }
 
 // GetQueryFieldD returns the correct field to build the fingerprint, based on the operation.
-func GetQueryFieldD(doc proto.SystemProfile) (primitive.M, error) {
+func GetQueryFieldD(doc proto.SystemProfile) (bson.M, error) {
 	// Proper way to detect if protocol used is "op_msg" or "op_command"
 	// would be to look at "doc.Protocol" field,
 	// however MongoDB 3.0 doesn't have that field
@@ -296,7 +327,7 @@ func GetQueryFieldD(doc proto.SystemProfile) (primitive.M, error) {
 	if len(doc.Command) > 0 {
 		query = doc.Command
 		if doc.Op == "update" || doc.Op == "remove" {
-			return asMap(query.Map()["q"])
+			return asMap(proto.ShallowMap(query)["q"])
 		}
 	}
 
@@ -326,29 +357,29 @@ func GetQueryFieldD(doc proto.SystemProfile) (primitive.M, error) {
 	// 		...
 	// }
 	//
-	if squery, ok := query.Map()["query"]; ok {
+	if squery, ok := proto.ShallowMap(query)["query"]; ok {
 		return asMap(squery)
 	}
 
 	// "query" in MongoDB 3.2+ is better structured and always has a "filter" subkey:
-	if squery, ok := query.Map()["filter"]; ok {
+	if squery, ok := proto.ShallowMap(query)["filter"]; ok {
 		return asMap(squery)
 	}
 
 	// {"ns":"test.system.js","op":"query","query":{"find":"system.js"}}
 	if len(query) == 1 && query[0].Key == "find" {
-		return primitive.M{}, nil
+		return bson.M{}, nil
 	}
 
-	return query.Map(), nil
+	return proto.ShallowMap(query), nil
 }
 
-func asMap(field interface{}) (primitive.M, error) {
+func asMap(field interface{}) (bson.M, error) {
 	switch v := field.(type) {
-	case primitive.M:
+	case bson.M:
 		return v, nil
-	case primitive.D:
-		return v.Map(), nil
+	case bson.D:
+		return proto.ShallowMap(v), nil
 	default:
 		return nil, fmt.Errorf("don't know how to handle %T", v)
 	}

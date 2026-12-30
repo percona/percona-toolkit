@@ -13,6 +13,8 @@
 
 package proto
 
+import "go.mongodb.org/mongo-driver/v2/bson"
+
 // ProfilerStatus is a struct to hold the results of db.getProfilingLevel()
 //
 //	var ps proto.ProfilerStatus
@@ -21,7 +23,7 @@ type ProfilerStatus struct {
 	Was      int64 `bson:"was"`
 	SlowMs   int64 `bson:"slowms"`
 	GleStats struct {
-		ElectionID string `bson:"electionId"`
-		LastOpTime int64  `bson:"lastOpTime"`
+		ElectionID bson.ObjectID `bson:"electionId"`
+		LastOpTime int64         `bson:"lastOpTime"`
 	} `bson:"$gleStats"`
 }

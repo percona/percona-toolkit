@@ -1,7 +1,15 @@
-version: '3'
 services:
   mongo:
     image: ${MONGO_IMAGE:-mongo}
+    command: mongod --bind_ip_all
+  mongosh:
+    image: mongo:8.0
+    user: ${RUN_AS:-0:0}
+    environment:
+      - HOME=/tmp
     volumes:
       - ./script:/script
       - ./out:/out
+    entrypoint: sh /script/main.sh
+    depends_on:
+      - mongo

@@ -39,6 +39,7 @@ type ClusterConfig struct {
 	CR                   string
 	Job                  string
 	ServerSide           bool
+	PatchCR              func(*unstructured.Unstructured) error
 }
 
 var CLUSTERS = map[string]ClusterConfig{
@@ -47,6 +48,7 @@ var CLUSTERS = map[string]ClusterConfig{
 		OperatorURL: "https://raw.githubusercontent.com/percona/percona-xtradb-cluster-operator/main/deploy/bundle.yaml",
 		CRURL:       "https://raw.githubusercontent.com/percona/percona-xtradb-cluster-operator/main/deploy/cr.yaml",
 		ServerSide:  true,
+		PatchCR:     shrinkPXC,
 	},
 	"ps": {
 		Port:        6444,
@@ -239,7 +241,19 @@ func waitForCRDReady(ctx context.Context, dynamicClient *dynamic.DynamicClient, 
 	})
 }
 
-func downloadAndApplyYAML(ctx context.Context, dynamicClient *dynamic.DynamicClient, url, namespace string, waitForCRDs bool) error {
+func shrinkPXC(obj *unstructured.Unstructured) error {
+	if obj.GetKind() != "PerconaXtraDBCluster" {
+		return nil
+	}
+	if err := unstructured.SetNestedField(obj.Object, false, "spec", "pxc", "autoConfig", "enabled"); err != nil {
+		return err
+	}
+	return unstructured.SetNestedMap(obj.Object, map[string]interface{}{
+		"requests": map[string]interface{}{"memory": "1G", "cpu": "600m"},
+	}, "spec", "pxc", "resources")
+}
+
+func downloadAndApplyYAML(ctx context.Context, dynamicClient *dynamic.DynamicClient, url, namespace string, waitForCRDs bool, patch func(*unstructured.Unstructured) error) error {
 	resp, err := http.Get(url)
 	if err != nil {
 		return fmt.Errorf("failed to download YAML: %w", err)
@@ -250,7 +264,7 @@ func downloadAndApplyYAML(ctx context.Context, dynamicClient *dynamic.DynamicCli
 		return fmt.Errorf("failed to download YAML: status %d", resp.StatusCode)
 	}
 
-	return applyYAML(ctx, dynamicClient, resp.Body, namespace, waitForCRDs)
+	return applyYAML(ctx, dynamicClient, resp.Body, namespace, waitForCRDs, patch)
 }
 
 func kustomizeAndApplyYAML(ctx context.Context, dynamicClient *dynamic.DynamicClient, url, namespace string) error {
@@ -274,10 +288,10 @@ func kustomizeAndApplyYAML(ctx context.Context, dynamicClient *dynamic.DynamicCl
 		return fmt.Errorf("failed to build kustomization %s: %w", url, err)
 	}
 
-	return applyYAML(ctx, dynamicClient, bytes.NewReader(out), namespace, true)
+	return applyYAML(ctx, dynamicClient, bytes.NewReader(out), namespace, true, nil)
 }
 
-func applyYAML(ctx context.Context, dynamicClient *dynamic.DynamicClient, r io.Reader, namespace string, waitForCRDs bool) error {
+func applyYAML(ctx context.Context, dynamicClient *dynamic.DynamicClient, r io.Reader, namespace string, waitForCRDs bool, patch func(*unstructured.Unstructured) error) error {
 	var objects []unstructured.Unstructured
 	decoder := yaml.NewYAMLOrJSONDecoder(r, 4096)
 
@@ -292,6 +306,12 @@ func applyYAML(ctx context.Context, dynamicClient *dynamic.DynamicClient, r io.R
 
 		if obj.Object == nil {
 			continue
+		}
+
+		if patch != nil {
+			if err := patch(&obj); err != nil {
+				return fmt.Errorf("failed to patch %s %s: %w", obj.GetKind(), obj.GetName(), err)
+			}
 		}
 
 		objects = append(objects, obj)
@@ -451,7 +471,7 @@ func DeployK3d(ctx context.Context, name string) (string, error) {
 	if cfg.OperatorKustomizeURL != "" {
 		err = kustomizeAndApplyYAML(ctx, dynamicClient, cfg.OperatorKustomizeURL, name)
 	} else {
-		err = downloadAndApplyYAML(ctx, dynamicClient, cfg.OperatorURL, name, true)
+		err = downloadAndApplyYAML(ctx, dynamicClient, cfg.OperatorURL, name, true, nil)
 	}
 	if err != nil {
 		return "", fmt.Errorf("failed to deploy operator %s: %w", name, err)
@@ -470,9 +490,9 @@ func DeployK3d(ctx context.Context, name string) (string, error) {
 	err = wait.PollUntilContextTimeout(ctx, 5*time.Second, 120*time.Second, true, func(ctx context.Context) (bool, error) {
 		var err error
 		if cfg.CR != "" {
-			err = applyYAML(ctx, dynamicClient, strings.NewReader(cfg.CR), name, false)
+			err = applyYAML(ctx, dynamicClient, strings.NewReader(cfg.CR), name, false, nil)
 		} else {
-			err = downloadAndApplyYAML(ctx, dynamicClient, cfg.CRURL, name, false)
+			err = downloadAndApplyYAML(ctx, dynamicClient, cfg.CRURL, name, false, cfg.PatchCR)
 		}
 		if err != nil {
 			if strings.Contains(err.Error(), "could not find the requested resource") {

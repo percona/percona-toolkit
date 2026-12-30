@@ -60,7 +60,7 @@ type StdinRequestString string
 const ASK_PLACEHOLDER = "*"
 
 func (p *StdinRequestString) Decode(ctx *kong.DecodeContext, target reflect.Value) error {
-	if ctx.Scan.Len() == 0 {
+	if ctx.Scan.Len() == 0 || !ctx.Scan.Peek().IsValue() {
 		target.SetString(ASK_PLACEHOLDER)
 		return nil
 	}

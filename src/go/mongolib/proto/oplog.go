@@ -16,18 +16,8 @@ package proto
 import (
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
-
-type OplogEntry struct {
-	Name    string
-	Options struct {
-		Capped      bool
-		Size        int64
-		AutoIndexId bool
-	}
-}
 
 type OplogInfo struct {
 	Hostname      string
@@ -40,6 +30,19 @@ type OplogInfo struct {
 	TLast         time.Time
 	Now           time.Time
 	ElectionTime  time.Time
+
+	ReplicaSet     string
+	State          string
+	MaxSize        int64
+	MaxSizeMB      int64
+	Primary        string
+	ElectionReason string
+	Error          string
+	ErrorDetail    string
+}
+
+func (o OplogInfo) HasData() bool {
+	return o.Error == "" && !o.TLast.IsZero()
 }
 
 type OpLogs []OplogInfo
@@ -53,17 +56,21 @@ func (s OpLogs) Swap(i, j int) {
 }
 
 func (s OpLogs) Less(i, j int) bool {
+	if a, b := s[i].HasData(), s[j].HasData(); a != b {
+		return a
+	}
+
 	return s[i].TimeDiffHours < s[j].TimeDiffHours
 }
 
 type OplogRow struct {
-	Timestamp primitive.Timestamp `bson:"ts,omitempty"`
-	HistoryId int64               `bson:"h,omitempty"`
-	Version   int64               `bson:"v,omitempty"`
-	Operation string              `bson:"op,omitempty"`
-	Namespace string              `bson:"ns,omitempty"`
-	Object    bson.D              `bson:"o,omitempty"`
-	Query     bson.D              `bson:"o2,omitempty"`
+	Timestamp bson.Timestamp `bson:"ts,omitempty"`
+	HistoryId int64          `bson:"h,omitempty"`
+	Version   int64          `bson:"v,omitempty"`
+	Operation string         `bson:"op,omitempty"`
+	Namespace string         `bson:"ns,omitempty"`
+	Object    bson.D         `bson:"o,omitempty"`
+	Query     bson.D         `bson:"o2,omitempty"`
 }
 
 type OplogColStats struct {
@@ -78,7 +85,7 @@ type OplogColStats struct {
 	IndexSizes        bson.M
 	GleStats          struct {
 		LastOpTime time.Time
-		ElectionId string
+		ElectionId bson.ObjectID
 	} `bson:"$gleStats"`
 	StorageSize    int64
 	PaddingFactor  int64

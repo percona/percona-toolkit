@@ -17,11 +17,13 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/sha256"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/percona/percona-toolkit/src/go/lib/config"
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
 	"golang.org/x/crypto/hkdf"
@@ -52,6 +54,67 @@ var (
 	}
 )
 
+type EncryptCmd struct {
+	EncryptInFile   string                    `arg:"" name:"infile" help:"Unencrypted file."`
+	EncryptOutFile  string                    `name:"outfile" help:"Encrypted file. Default: <input file>.aes"`
+	EncryptPassword config.StdinRequestString `name:"encrypt-password" placeholder:"PASSWORD" help:"Password to encrypt the file. If omitted, the password is requested from the terminal."`
+}
+
+func (c *EncryptCmd) AfterApply() error {
+	if c.EncryptOutFile == "" {
+		c.EncryptOutFile = filepath.Base(c.EncryptInFile) + ".aes"
+	}
+
+	if c.EncryptPassword == "" {
+		c.EncryptPassword = config.ASK_PLACEHOLDER
+	}
+	return c.EncryptPassword.Request(func() (string, error) {
+		return askEncryptionPassword(true)
+	})
+}
+
+func (c *EncryptCmd) Run() error {
+	key, err := deriveKey(string(c.EncryptPassword))
+	if err != nil {
+		return errors.WithStack(err)
+	}
+
+	log.Infof("Encrypting file %q into %q", c.EncryptInFile, c.EncryptOutFile)
+	return encrypt(c.EncryptInFile, c.EncryptOutFile, key)
+}
+
+type DecryptCmd struct {
+	DecryptInFile   string                    `arg:"" name:"infile" help:"Encrypted file."`
+	DecryptOutFile  string                    `name:"outfile" help:"Unencrypted file. Default: same name without .aes extension"`
+	EncryptPassword config.StdinRequestString `name:"encrypt-password" placeholder:"PASSWORD" help:"Password to decrypt the file. If omitted, the password is requested from the terminal."`
+}
+
+func (c *DecryptCmd) AfterApply() error {
+	if c.DecryptOutFile == "" {
+		if !strings.HasSuffix(c.DecryptInFile, ".aes") {
+			return fmt.Errorf("Input file does not have .aes extension. I cannot infer the output file")
+		}
+		c.DecryptOutFile = strings.TrimSuffix(filepath.Base(c.DecryptInFile), ".aes")
+	}
+
+	if c.EncryptPassword == "" {
+		c.EncryptPassword = config.ASK_PLACEHOLDER
+	}
+	return c.EncryptPassword.Request(func() (string, error) {
+		return askEncryptionPassword(false)
+	})
+}
+
+func (c *DecryptCmd) Run() error {
+	key, err := deriveKey(string(c.EncryptPassword))
+	if err != nil {
+		return errors.WithStack(err)
+	}
+
+	log.Infof("Decrypting file %q into %q", c.DecryptInFile, c.DecryptOutFile)
+	return decrypt(c.DecryptInFile, c.DecryptOutFile, key)
+}
+
 // deriveKey derives a cryptographically strong key from password.
 func deriveKey(password string) ([]byte, error) {
 	hkdf := hkdf.New(sha256.New, []byte(password), salt[:], hkdfInfo)
@@ -61,29 +124,6 @@ func deriveKey(password string) ([]byte, error) {
 	}
 
 	return key, nil
-}
-
-func encryptorCmd(opts *cliOptions) (err error) {
-	key, err := deriveKey(*opts.EncryptPassword)
-	if err != nil {
-		return errors.WithStack(err)
-	}
-
-	switch opts.Command {
-	case "decrypt":
-		if *opts.DecryptOutFile == "" && strings.HasSuffix(*opts.DecryptInFile, ".aes") {
-			*opts.DecryptOutFile = strings.TrimSuffix(filepath.Base(*opts.DecryptInFile), ".aes")
-		}
-		log.Infof("Decrypting file %q into %q", *opts.DecryptInFile, *opts.DecryptOutFile)
-		err = decrypt(*opts.DecryptInFile, *opts.DecryptOutFile, key)
-	case "encrypt":
-		if *opts.EncryptOutFile == "" {
-			*opts.EncryptOutFile = filepath.Base(*opts.EncryptInFile) + ".aes"
-		}
-		log.Infof("Encrypting file %q into %q", *opts.EncryptInFile, *opts.EncryptOutFile)
-		err = encrypt(*opts.EncryptInFile, *opts.EncryptOutFile, key)
-	}
-	return
 }
 
 func encrypt(infile, outfile string, key []byte) error {

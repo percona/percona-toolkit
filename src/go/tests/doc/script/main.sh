@@ -12,7 +12,7 @@ do
 done
 
 # wait until mongo is available
-until mongo --eval 'db.serverStatus()' > /dev/null
+until mongosh --host mongo --quiet --eval "db.serverStatus()" > /dev/null
 do
     sleep 1
 done
@@ -29,6 +29,6 @@ set_profiling_level
 for p in $profiles
 do
     f="${p%.*}"
-    cat "${DIR}/profile/${p}" | mongo
+    mongosh --host mongo --quiet --file "${DIR}/profile/${p}" || continue
     get_single_profile > "${RESULT_DIR}/${f}_${MONGO_VERSION}"
 done

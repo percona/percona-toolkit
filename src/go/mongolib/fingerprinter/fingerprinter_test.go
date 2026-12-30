@@ -25,7 +25,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/percona/percona-toolkit/src/go/lib/tutil"
 	"github.com/percona/percona-toolkit/src/go/mongolib/proto"
@@ -80,7 +80,7 @@ func TestSingleFingerprint(t *testing.T) {
 func TestFingerprints(t *testing.T) {
 	t.Parallel()
 
-	dir := filepath.Join(vars.RootPath, "/src/go/tests/doc/profiles")
+	dir := filepath.Join(vars.RootPath, "/src/go/tests/doc/out")
 	dirExpect := filepath.Join(vars.RootPath, "/src/go/tests/expect/fingerprints/")
 	files, err := ioutil.ReadDir(dir)
 	if err != nil {
