@@ -1130,7 +1130,10 @@ sub _spawn {
          $SIG{HUP}  = 'IGNORE';
          $SIG{QUIT} = 'IGNORE';
          $SIG{PIPE} = 'IGNORE';
-         $SIG{TERM} = 'DEFAULT';
+         # A TERM sent to the whole process group (timeout, systemd) must
+         # not kill the reporter before the tool says how the run ended.
+         # It exits when the tool closes the socket, or is gone.
+         $SIG{TERM} = 'IGNORE';
          $SIG{ALRM} = 'DEFAULT';
          $SIG{__DIE__}  = 'DEFAULT';
          $SIG{__WARN__} = 'DEFAULT';
