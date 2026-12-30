@@ -25,9 +25,9 @@ Supported PostgreSQL versions are 14 to 18.
 The tool runs on the database host to see the host-side details (local
 instances, executable path, pidfile, configuration files, Transparent Huge
 Pages). Run it as the ``postgres`` operating system user or as ``root``. When
-it runs on another host, or as another user, the sections that need the host
-are shortened or say that they are not readable, and the rest of the report is
-still printed.
+it runs on another host, in a separate container, or as another user, the
+sections that need the host are shortened or say that they are not readable,
+and the rest of the report is still printed.
 
 Privileges
 ----------

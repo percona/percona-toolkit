@@ -17,38 +17,31 @@ package collect
 
 import (
 	"context"
-	"errors"
-	"io/fs"
-	"net"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/shirou/gopsutil/host"
 	"github.com/shirou/gopsutil/process"
 	log "github.com/sirupsen/logrus"
 
 	"github.com/percona/percona-toolkit/src/go/pt-pg-summary/internal/samples"
 )
 
-const thpPath = "/sys/kernel/mm/transparent_hugepage/enabled"
-
-var (
-	hostProcessNames = map[string]bool{"postgres": true, "postmaster": true, "patroni": true, "repmgrd": true}
-	localSocketDirs  = []string{"/run/postgresql", "/var/run/postgresql", "/tmp"}
-)
-
-type check int
-
 const (
-	cannot check = iota
-	no
-	yes
+	thpPath          = "/sys/kernel/mm/transparent_hugepage/enabled"
+	hostPIDNamespace = "pid:[4026531836]"
 )
+
+var hostProcessNames = map[string]bool{"postgres": true, "postmaster": true, "patroni": true, "repmgrd": true}
 
 type hostProcess struct {
 	proc    *process.Process
@@ -57,21 +50,27 @@ type hostProcess struct {
 }
 
 type postmaster struct {
-	proc    *process.Process
-	cmdline []string
-	dataDir string
-	pidFile []byte
-	pf      *samples.PidFile
+	proc     *process.Process
+	children []*process.Process
+	cmdline  []string
+	dataDir  string
+	pidFile  []byte
+	pf       *samples.PidFile
 }
 
-func collectHost(dir *samples.Dir, srv ServerInfo, opts Options) (string, postmasterInfo) {
+func collectHost(dir *samples.Dir, srv ServerInfo) (string, postmasterInfo) {
 	procs, pms, patroniProcs, listed := listProcesses()
-	locality, reason := decideLocality(srv, opts, pms, listed)
+	found := sessionPostmasters(srv, pms)
+	ns, err := os.Readlink("/proc/self/ns/pid")
+	locality, reason := decideLocality(srv, found, listed, err == nil && ns != hostPIDNamespace)
 	log.Infof("Server locality: %s (%s)", locality, reason)
 	if locality != "local" {
 		return locality, postmasterInfo{}
 	}
 
+	if len(found) == 0 && !listed {
+		procs = &samples.Rows{Error: "cannot see the processes of other users"}
+	}
 	if err := dir.WriteRows("processes", procs); err != nil {
 		log.Warnf("%s", err)
 	}
@@ -88,19 +87,15 @@ func collectHost(dir *samples.Dir, srv ServerInfo, opts Options) (string, postma
 		name := samples.FileName("postmaster.pid", strconv.Itoa(int(pm.proc.Pid)))
 		content := pm.pidFile
 		if content == nil {
-			content = []byte(samples.MaskSecrets(strings.Join(samples.MaskArgs(pm.cmdline), " ")) + "\n")
+			content = []byte(samples.MaskSecrets(strings.Join(samples.MaskArgs(pm.cmdline), "\n")) + "\n")
 		}
 		write(name, content)
 	}
 
 	var info postmasterInfo
-	if pm := reportedPostmaster(srv, pms); pm == nil {
-		log.Infof("Cannot tell which postmaster serves port %d", srv.Port)
-	} else {
-		info = postmasterInfo{pid: int(pm.proc.Pid), dataDir: pm.dataDir, configFile: cmdlineConfigFile(pm.cmdline)}
-		if b, ok := executable(pm); ok {
-			write("executable", b)
-		}
+	if len(found) == 1 {
+		info = postmasterInfo{pid: int(found[0].proc.Pid), dataDir: found[0].dataDir, configFile: cmdlineConfigFile(found[0].cmdline)}
+		write("executable", executable(found[0]))
 	}
 
 	if b, err := os.ReadFile(thpPath); err != nil {
@@ -112,26 +107,10 @@ func collectHost(dir *samples.Dir, srv ServerInfo, opts Options) (string, postma
 }
 
 func cmdlineConfigFile(args []string) string {
-	file := ""
-	for i := 1; i < len(args); i++ {
-		var opt string
-		switch a := args[i]; {
-		case a == "-c" && i+1 < len(args):
-			i++
-			opt = args[i]
-		case strings.HasPrefix(a, "-c"), strings.HasPrefix(a, "--"):
-			opt = a[2:]
-		default:
-			continue
-		}
-		if name, value, ok := strings.Cut(opt, "="); ok && strings.EqualFold(strings.ReplaceAll(name, "-", "_"), "config_file") {
-			file = value
-		}
+	if file := samples.CmdlineSetting(args, "", "config_file"); filepath.IsAbs(file) {
+		return file
 	}
-	if !filepath.IsAbs(file) {
-		return ""
-	}
-	return file
+	return ""
 }
 
 func hostRoot(pid int) string {
@@ -171,6 +150,10 @@ func listProcesses() (*samples.Rows, []*postmaster, []hostProcess, bool) {
 	sort.Slice(found, func(i, j int) bool { return found[i].proc.Pid < found[j].proc.Pid })
 
 	rows := &samples.Rows{Columns: []string{"pid", "ppid", "cmdline"}}
+	children := map[int32][]*process.Process{}
+	for _, hp := range found {
+		children[hp.ppid] = append(children[hp.ppid], hp.proc)
+	}
 	var pms []*postmaster
 	var patroniProcs []hostProcess
 	for _, hp := range found {
@@ -182,10 +165,13 @@ func listProcesses() (*samples.Rows, []*postmaster, []hostProcess, bool) {
 		cmd := samples.MaskSecrets(strings.Join(samples.MaskArgs(hp.cmdline), " "))
 		rows.Rows = append(rows.Rows, []*string{&pid, &ppid, &cmd})
 		if isPG[hp.proc.Pid] && !isPG[hp.ppid] {
-			pms = append(pms, newPostmaster(hp.proc, hp.cmdline))
+			pm := newPostmaster(hp.proc, hp.cmdline)
+			pm.children = children[hp.proc.Pid]
+			pms = append(pms, pm)
 		}
 	}
-	return rows, pms, patroniProcs, true
+	_, err = (&process.Process{Pid: 1}).Ppid()
+	return rows, pms, patroniProcs, err == nil
 }
 
 func isHostProcess(name string, cmdline []string) bool {
@@ -221,7 +207,7 @@ func newPostmaster(p *process.Process, cmdline []string) *postmaster {
 	}
 	ownPID := namespacePID(procDir, int(p.Pid))
 	for _, c := range dirs {
-		b, err := os.ReadFile(c.file)
+		b, err := readRegular(c.file)
 		if err != nil {
 			log.Debugf("Cannot read the postmaster.pid of postmaster %d: %s", p.Pid, err)
 			continue
@@ -260,85 +246,83 @@ func namespacePID(procDir string, pid int) int {
 	return pid
 }
 
-func decideLocality(srv ServerInfo, opts Options, pms []*postmaster, listed bool) (string, string) {
-	if opts.ViaSocket {
+func sessionPostmasters(srv ServerInfo, pms []*postmaster) []*postmaster {
+	started := srv.BackendStart
+	if started.IsZero() {
+		started = srv.Connected
+	}
+	var found, same []*postmaster
+	for _, pm := range pms {
+		if !slices.ContainsFunc(pm.children, func(p *process.Process) bool {
+			pid := int(p.Pid)
+			if namespacePID(filepath.Join("/proc", strconv.Itoa(pid)), pid) != srv.BackendPID {
+				return false
+			}
+			start, err := processStart(p)
+			return err == nil && start.Sub(started).Abs() < 5*time.Second
+		}) {
+			continue
+		}
+		found = append(found, pm)
+		if pm.pf != nil && pm.pf.Port == srv.Port && (srv.DataDir == "" || samePath(pm.dataDir, srv.DataDir)) {
+			same = append(same, pm)
+		}
+	}
+	if len(same) == 1 {
+		return same
+	}
+	return found
+}
+
+func processStart(p *process.Process) (time.Time, error) {
+	created, err := p.CreateTime()
+	if err != nil {
+		return time.Time{}, err
+	}
+	boot, err := host.BootTime()
+	if err != nil {
+		return time.Time{}, err
+	}
+	var info syscall.Sysinfo_t
+	if err := syscall.Sysinfo(&info); err != nil {
+		return time.Time{}, err
+	}
+	age := int64(info.Uptime) - (created/1000 - int64(boot))
+	return time.Now().Add(-time.Duration(age) * time.Second), nil
+}
+
+func decideLocality(srv ServerInfo, found []*postmaster, listed, container bool) (string, string) {
+	switch {
+	case len(found) > 0:
+		var pids []string
+		for _, pm := range found {
+			pids = append(pids, strconv.Itoa(int(pm.proc.Pid)))
+		}
+		return "local", fmt.Sprintf("backend %d of this session belongs to postmaster %s", srv.BackendPID, strings.Join(pids, " or "))
+	case container:
+		return "unknown", "the tool runs in a container"
+	case srv.BackendPID != 0 && !srv.BackendStart.IsZero() && listed:
+		return "remote", fmt.Sprintf("no local postmaster has backend %d of this session", srv.BackendPID)
+	case srv.ViaSocket:
 		return "local", "connected over a Unix socket"
 	}
-	byPidFile := matchPidFiles(srv, pms, listed)
-	if byPidFile == yes {
-		return "local", "a postmaster.pid matches the data directory and port"
-	}
-	bySocket := matchSocketFile(srv)
-	if bySocket == yes {
-		return "local", "loopback address and a local socket file for the port"
-	}
-	if byPidFile == cannot && bySocket == cannot {
-		return "unknown", "cannot read the postmaster.pid files or the data directory, and no local socket file proves it"
-	}
-	return "remote", "no local postmaster or socket file matches"
+	return "unknown", "cannot see the backend of this session or the processes of other users"
 }
 
-func matchPidFiles(srv ServerInfo, pms []*postmaster, listed bool) check {
-	if !listed || srv.DataDir == "" || srv.Port == 0 {
-		return cannot
+func readRegular(path string) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
 	}
-	result := no
-	for _, pm := range pms {
-		if pm.pf == nil {
-			result = cannot
-			continue
-		}
-		if pm.pf.Port == srv.Port && samePath(pm.pf.DataDir, srv.DataDir) {
-			return yes
-		}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, err
 	}
-	return result
-}
-
-func matchSocketFile(srv ServerInfo) check {
-	ip := net.ParseIP(srv.Addr)
-	if ip == nil || !ip.IsLoopback() || srv.Port == 0 {
-		return cannot
+	if !fi.Mode().IsRegular() {
+		return nil, errNotRegular
 	}
-	result := no
-	if len(srv.SocketDirs) == 0 {
-		result = cannot
-	}
-	name := ".s.PGSQL." + strconv.Itoa(srv.Port)
-	for _, d := range append(append([]string{}, localSocketDirs...), srv.SocketDirs...) {
-		fi, err := os.Stat(filepath.Join(d, name))
-		switch {
-		case err == nil && fi.Mode()&fs.ModeSocket != 0:
-			return yes
-		case errors.Is(err, fs.ErrPermission):
-			result = cannot
-		}
-	}
-	return result
-}
-
-func reportedPostmaster(srv ServerInfo, pms []*postmaster) *postmaster {
-	var candidates []*postmaster
-	for _, pm := range pms {
-		dataDir := pm.dataDir
-		port, _ := strconv.Atoi(samples.CmdlineOption(pm.cmdline, "-p"))
-		if pm.pf != nil {
-			dataDir, port = pm.pf.DataDir, pm.pf.Port
-		}
-		dirKnown := dataDir != "" && srv.DataDir != ""
-		portKnown := port != 0 && srv.Port != 0
-		switch {
-		case dirKnown && !samePath(dataDir, srv.DataDir), portKnown && port != srv.Port, !dirKnown && !portKnown:
-			continue
-		case dirKnown && portKnown && pm.pf != nil:
-			return pm
-		}
-		candidates = append(candidates, pm)
-	}
-	if len(candidates) == 1 {
-		return candidates[0]
-	}
-	return nil
+	return io.ReadAll(io.LimitReader(f, configMaxBytes))
 }
 
 func samePath(a, b string) bool {
@@ -355,37 +339,37 @@ func samePath(a, b string) bool {
 
 const notRunInContainer = "(not run: postmaster in a container)"
 
-func executable(pm *postmaster) ([]byte, bool) {
+func executable(pm *postmaster) []byte {
 	procDir := filepath.Join("/proc", strconv.Itoa(int(pm.proc.Pid)))
 	link := filepath.Join(procDir, "exe")
 	exe, err := os.Readlink(link)
-	if err != nil || exe == "" {
-		log.Infof("Cannot read the executable of postmaster %d: %v", pm.proc.Pid, err)
-		return nil, false
+	if err != nil {
+		log.Infof("Cannot read the executable of postmaster %d: %s", pm.proc.Pid, err)
+		return []byte("error: " + pathError(err).Error() + "\n")
 	}
 	out := []byte(exe + "\n")
 	if !sameFile(filepath.Join(procDir, "root"), "/") {
 		log.Infof("Not running %s --version: postmaster %d runs in a container", exe, pm.proc.Pid)
-		return append(out, notRunInContainer+"\n"...), true
+		return append(out, notRunInContainer+"\n"...)
 	}
 	f, err := os.Open(link)
 	if err != nil {
 		log.Infof("Cannot open the executable of postmaster %d: %s", pm.proc.Pid, err)
-		return out, true
+		return out
 	}
 	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil {
 		log.Infof("Cannot stat the executable of postmaster %d: %s", pm.proc.Pid, err)
-		return out, true
+		return out
 	}
 	if !safeToRun(fi) {
 		log.Infof("Not running %s --version: it is not a regular executable file, or, as root, it is not owned by root or is writable by others", exe)
-		return out, true
+		return out
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, link, "--version")
+	cmd := exec.CommandContext(ctx, fmt.Sprintf("/proc/self/fd/%d", f.Fd()), "--version")
 	cmd.Args[0] = strings.TrimSuffix(exe, " (deleted)")
 	cmd.WaitDelay = time.Second
 	version, err := cmd.CombinedOutput()
@@ -395,7 +379,7 @@ func executable(pm *postmaster) ([]byte, bool) {
 			version = []byte(err.Error() + "\n")
 		}
 	}
-	return append(out, version...), true
+	return append(out, version...)
 }
 
 func safeToRun(fi os.FileInfo) bool {

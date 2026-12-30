@@ -17,6 +17,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"os/signal"
 	"strings"
@@ -182,7 +183,8 @@ func summarize(opts cliOptions) int {
 	}
 
 	log.Infof("Connecting to the database server using: %s", safeConnString(opts.connOpts, "postgres"))
-	db, err := connect(buildConnString(opts.connOpts, "postgres"))
+	dsn := buildConnString(opts.connOpts, "postgres")
+	db, err := connect(dsn)
 	if err != nil {
 		log.Errorf("Cannot connect to the database: %s", err)
 		return 1
@@ -190,11 +192,22 @@ func summarize(opts cliOptions) int {
 	defer db.Close()
 	log.Infof("Connection OK")
 
+	server, err := pq.NewConfig(dsn)
+	if err != nil {
+		log.Errorf("Cannot parse the connection parameters: %s", err)
+		return 1
+	}
+
+	hosts := []string{connectHost(server.Host, server.Hostaddr)}
+	for _, m := range server.Multi {
+		hosts = append(hosts, connectHost(m.Host, m.Hostaddr))
+	}
+
 	err = collect.Run(db, dir, collect.Options{
 		Databases:   opts.Databases,
 		Sleep:       opts.Seconds,
-		Host:        opts.Host,
-		Port:        opts.Port,
+		Host:        strings.Join(hosts, ","),
+		Port:        int(server.Port),
 		ToolVersion: Version,
 		Connect: func(dbname string) (*sql.DB, error) {
 			return connect(buildConnString(opts.connOpts, dbname))
@@ -210,6 +223,13 @@ func summarize(opts cliOptions) int {
 		return 1
 	}
 	return 0
+}
+
+func connectHost(host string, addr netip.Addr) string {
+	if addr.IsValid() && (host == "" || host == "localhost") {
+		return addr.String()
+	}
+	return host
 }
 
 type limitedConn struct {

@@ -47,11 +47,11 @@ func localInstances(c *Context) []instance {
 		if parsed {
 			in.dataDir, in.port, in.socketDir, in.pidFile = pf.DataDir, pf.Port, pf.SocketDir, true
 		} else {
-			args := strings.Fields(string(b))
+			args := strings.Split(strings.TrimSpace(string(b)), "\n")
 			if d := samples.CmdlineOption(args, "-D"); filepath.IsAbs(d) {
 				in.dataDir = d
 			}
-			in.port, _ = strconv.Atoi(samples.CmdlineOption(args, "-p"))
+			in.port, _ = strconv.Atoi(samples.CmdlineSetting(args, "-p", "port"))
 		}
 		rows = append(rows, in)
 	}
@@ -117,6 +117,9 @@ func postgresExecutable(c *Context) string {
 	b, ok := c.Raw("executable")
 	if !ok {
 		return out + "(not collected)\n"
+	}
+	if reason, isErr := strings.CutPrefix(string(b), "error: "); isErr {
+		return out + "(not readable: " + strings.TrimSpace(reason) + ")\n"
 	}
 	path, rest, _ := strings.Cut(string(b), "\n")
 	version := "(not collected)"

@@ -27,17 +27,6 @@ const referenceLSN = `CASE WHEN pg_is_in_recovery() THEN greatest(pg_last_wal_re
 
 var Global = []Source{
 	{
-		Name: "server",
-		Query: `SELECT version()::text AS version,
-       current_setting('server_version_num')::text AS server_version_num,
-       pg_postmaster_start_time()::text AS postmaster_start_time,
-       now()::text AS now,
-       pg_is_in_recovery()::text AS is_in_recovery,
-       host(inet_server_addr())::text AS server_addr,
-       inet_server_port()::text AS server_port,
-       current_user::text AS current_user`,
-	},
-	{
 		Name: "settings",
 		Query: `SELECT name::text AS name,
        setting::text AS setting,
@@ -197,6 +186,20 @@ var Global = []Source{
        coalesce(string_agg(DISTINCT auth_method, ', ' ORDER BY auth_method) FILTER (WHERE error IS NULL), '')::text AS methods,
        count(*) FILTER (WHERE error IS NOT NULL)::text AS errors
   FROM pg_hba_file_rules`,
+	},
+	{
+		Name: "server",
+		Query: `SELECT version()::text AS version,
+       current_setting('server_version_num')::text AS server_version_num,
+       pg_postmaster_start_time()::text AS postmaster_start_time,
+       pg_backend_pid()::text AS backend_pid,
+       (SELECT floor(extract(epoch FROM backend_start))::bigint::text
+          FROM pg_stat_get_activity(pg_backend_pid())) AS backend_start_epoch,
+       now()::text AS now,
+       pg_is_in_recovery()::text AS is_in_recovery,
+       host(inet_server_addr())::text AS server_addr,
+       inet_server_port()::text AS server_port,
+       current_user::text AS current_user`,
 	},
 }
 

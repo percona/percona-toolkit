@@ -17,7 +17,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
-	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -38,7 +38,6 @@ type Source struct {
 type Options struct {
 	Databases   []string
 	Sleep       int
-	ViaSocket   bool
 	Host        string
 	Port        int
 	ToolVersion string
@@ -52,10 +51,12 @@ type postmasterInfo struct {
 }
 
 type ServerInfo struct {
-	DataDir    string
-	Port       int
-	SocketDirs []string
-	Addr       string
+	DataDir      string
+	Port         int
+	ViaSocket    bool
+	BackendPID   int
+	BackendStart time.Time
+	Connected    time.Time
 }
 
 func Run(db *sql.DB, dir *samples.Dir, opts Options) error {
@@ -69,11 +70,10 @@ func Run(db *sql.DB, dir *samples.Dir, opts Options) error {
 		return err
 	}
 
-	if srv := got["server"]; srv != nil && srv.Error == "" && len(srv.Rows) > 0 {
-		opts.ViaSocket = srv.Get(0, "server_addr") == nil
-	}
 	port := reportedPort(got, opts)
-	locality, pm := collectHost(dir, serverInfo(got, port), opts)
+	srv := serverInfo(got, port, opts.Host)
+	srv.Connected = start
+	locality, pm := collectHost(dir, srv)
 	collectConfig(db, dir, got["settings"], locality == "local", pm)
 
 	if err := collectCounters(db, dir, opts.Sleep); err != nil {
@@ -105,8 +105,9 @@ func Run(db *sql.DB, dir *samples.Dir, opts Options) error {
 		{"tool_version", opts.ToolVersion},
 		{"sleep", strconv.Itoa(opts.Sleep)},
 		{"port", port},
-		{"via_socket", strconv.FormatBool(opts.ViaSocket)},
-		{"connect_host", connectHost(opts)},
+		{"via_socket", strconv.FormatBool(srv.ViaSocket)},
+		{"connect_host", opts.Host},
+		{"connect_port", strconv.Itoa(opts.Port)},
 		{"locality", locality},
 		{"postmaster_pid", pid},
 		{"databases", strings.Join(databases, ",")},
@@ -143,14 +144,8 @@ func collectCounters(db *sql.DB, dir *samples.Dir, sleep int) error {
 	return nil
 }
 
-func connectHost(opts Options) string {
-	if opts.Host != "" {
-		return opts.Host
-	}
-	if h := os.Getenv("PGHOST"); h != "" {
-		return h
-	}
-	return "localhost"
+func socketHost(host string) bool {
+	return strings.HasPrefix(host, "/") || strings.HasPrefix(host, "@")
 }
 
 func serverVersion(db *sql.DB) int {
@@ -268,10 +263,7 @@ func reportedPort(got map[string]*samples.Rows, opts Options) string {
 	if p := got["server"].Get(0, "server_port"); p != nil {
 		return *p
 	}
-	if opts.Port != 0 {
-		return strconv.Itoa(opts.Port)
-	}
-	return ""
+	return strconv.Itoa(opts.Port)
 }
 
 func setting(r *samples.Rows, name string) (string, bool) {
@@ -288,20 +280,17 @@ func setting(r *samples.Rows, name string) (string, bool) {
 	return "", false
 }
 
-func serverInfo(got map[string]*samples.Rows, port string) ServerInfo {
+func serverInfo(got map[string]*samples.Rows, port, host string) ServerInfo {
 	srv := ServerInfo{}
 	srv.Port, _ = strconv.Atoi(port)
 	srv.DataDir, _ = setting(got["settings"], "data_directory")
-	if v, ok := setting(got["settings"], "unix_socket_directories"); ok {
-		for _, d := range strings.Split(v, ",") {
-			d = strings.Trim(strings.TrimSpace(d), `"`)
-			if filepath.IsAbs(d) {
-				srv.SocketDirs = append(srv.SocketDirs, d)
-			}
-		}
+	srv.ViaSocket = got["server"].Get(0, "server_addr") == nil && slices.ContainsFunc(strings.Split(host, ","), socketHost)
+	if p := got["server"].Get(0, "backend_pid"); p != nil {
+		srv.BackendPID, _ = strconv.Atoi(*p)
 	}
-	if a := got["server"].Get(0, "server_addr"); a != nil {
-		srv.Addr = *a
+	if s := got["server"].Get(0, "backend_start_epoch"); s != nil {
+		epoch, _ := strconv.ParseInt(*s, 10, 64)
+		srv.BackendStart = time.Unix(epoch, 0)
 	}
 	return srv
 }

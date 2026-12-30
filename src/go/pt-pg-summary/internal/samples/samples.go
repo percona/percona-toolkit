@@ -249,6 +249,33 @@ func ParsePidFile(b []byte) (PidFile, bool) {
 	return pf, true
 }
 
+func CmdlineSetting(args []string, short, setting string) string {
+	found := ""
+	for i := 1; i < len(args); i++ {
+		var opt string
+		switch a := args[i]; {
+		case short != "" && a == short && i+1 < len(args):
+			i++
+			found = args[i]
+			continue
+		case short != "" && strings.HasPrefix(a, short):
+			found = a[len(short):]
+			continue
+		case a == "-c" && i+1 < len(args):
+			i++
+			opt = args[i]
+		case strings.HasPrefix(a, "-c"), strings.HasPrefix(a, "--"):
+			opt = a[2:]
+		default:
+			continue
+		}
+		if name, value, ok := strings.Cut(opt, "="); ok && strings.EqualFold(strings.ReplaceAll(name, "-", "_"), setting) {
+			found = value
+		}
+	}
+	return found
+}
+
 func CmdlineOption(args []string, flag string) string {
 	for i := 1; i < len(args); i++ {
 		if args[i] == flag {

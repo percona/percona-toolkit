@@ -69,13 +69,10 @@ func endpoint(c *Context, get func(string) *string) string {
 		}
 		return "socket"
 	}
-	port := get("server_port")
-	if port == nil {
-		if p := c.Internal("port"); p != "" {
-			port = &p
-		}
+	if addr := get("server_addr"); addr != nil {
+		return net.JoinHostPort(*addr, Dash(get("server_port")))
 	}
-	return net.JoinHostPort(Dash(get("server_addr")), Dash(port))
+	return net.JoinHostPort(orDash(c.Internal("connect_host")), orDash(c.Internal("connect_port")))
 }
 
 func socketDir(c *Context) string {
@@ -95,16 +92,14 @@ func isSocketPath(h string) bool {
 }
 
 func hostname(c *Context, addr *string) string {
-	if c.Internal("locality") == "local" {
-		if h := c.Internal("hostname"); h != "" {
-			return h
-		}
-		return "-"
-	}
 	host := c.Internal("connect_host")
 	switch {
+	case c.Internal("locality") == "local":
+		host = c.Internal("hostname")
+	case c.Internal("via_socket") == "true":
+		return c.NotLocal()
 	case addr == nil || *addr == host:
-	case host == "":
+	case host == "", isSocketPath(host):
 		host = *addr
 	default:
 		host += " (" + *addr + ")"
