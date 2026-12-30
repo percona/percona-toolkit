@@ -186,7 +186,7 @@ env-wait:					## Wait until the MongoDB docker containers are ready
 .PHONY: test-mongodb
 test-mongodb: build				## Run MongoDB tools tests in docker containers
 	@$(MAKE) env-up env-wait || { $(MAKE) env-down; exit 1; }
-	@cd ${TOP_DIR} && export PATH="${TOP_DIR}/docker/bin:$$PATH" PT_TEST_MONGODB_DSN=mongodb://127.0.0.1:27017; \
+	@cd ${TOP_DIR} && export PATH="${TOP_DIR}/docker/bin:$$PATH" PT_TEST_MONGODB_DSN=mongodb://127.0.0.1:$(TEST_MONGODB_STANDALONE_PORT); \
 	go test -count=1 ./internal/testutils/... ./lib/profiling/... ./lib/tutil/... ./mongolib/... \
 		$(addsuffix /...,$(wildcard ./pt-mongodb-*)); \
 	status=$$?; $(MAKE) env-down; exit $$status
