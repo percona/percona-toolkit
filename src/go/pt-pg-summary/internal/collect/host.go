@@ -74,7 +74,6 @@ func collectHost(dir *samples.Dir, srv ServerInfo) (string, postmasterInfo) {
 	if err := dir.WriteRows("processes", procs); err != nil {
 		log.Warnf("%s", err)
 	}
-	collectPatroni(dir, patroniProcs)
 	write := func(name string, b []byte) {
 		if err := dir.WriteRaw(name, b); err != nil {
 			log.Warnf("%s", err)
@@ -97,6 +96,8 @@ func collectHost(dir *samples.Dir, srv ServerInfo) (string, postmasterInfo) {
 		info = postmasterInfo{pid: int(found[0].proc.Pid), dataDir: found[0].dataDir, configFile: cmdlineConfigFile(found[0].cmdline)}
 		write("executable", executable(found[0]))
 	}
+
+	collectPatroni(dir, patroniProcs, srv, info)
 
 	if b, err := os.ReadFile(thpPath); err != nil {
 		log.Infof("Cannot read %s: %s", thpPath, err)

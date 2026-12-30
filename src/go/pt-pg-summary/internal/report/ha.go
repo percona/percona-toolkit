@@ -69,7 +69,7 @@ func patroniSection(c *Context) (string, bool) {
 		scope = "-"
 	}
 	out := NameVal("Patroni", "cluster "+scope)
-	t := Table{Header: []string{"Member", "Host", "Role", "State", "Lag"}, Right: []bool{false, false, false, false, true}}
+	t := Table{Header: []string{"Member", "Host", "Role", "State", "Lag (bytes)"}, Right: []bool{false, false, false, false, true}}
 	for _, m := range cl.Members {
 		t.Rows = append(t.Rows, []string{orDash(m.Name), orDash(m.Host), orDash(m.Role), orDash(m.State), lagText(m.Lag)})
 	}
