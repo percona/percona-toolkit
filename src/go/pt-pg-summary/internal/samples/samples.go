@@ -307,10 +307,20 @@ const (
 )
 
 var (
-	passwordRE    = regexp.MustCompile(`(?i)password[\s\v]*=[\s\v]*`)
-	uriPasswordRE = regexp.MustCompile(`(?i)(postgres(?:ql)?://[^:@/\s\v]*:)[^@/\s\v]*@`)
-	secretNameRE  = regexp.MustCompile(`(?i)password|passphrase`)
-	publicNames   = map[string]bool{
+	passwordRE     = regexp.MustCompile(`(?i)password[\s\v]*=[\s\v]*`)
+	doubleQuotedRE = regexp.MustCompile(`(?s)^"(?:[^"\\]|\\.)*"`)
+	uriRE          = regexp.MustCompile(`(?i)^postgres(?:ql)?://`)
+	uriParameterRE = regexp.MustCompile(`(?i)(password=)[^&]*`)
+	uriQueryRE     = regexp.MustCompile(`(?i)(?:(")postgres(?:ql)?://[^"]*|(')postgres(?:ql)?://[^']*|postgres(?:ql)?://[^\s\v]*)[?&](?:ssl)?$`)
+	uriPasswordREs = []*regexp.Regexp{
+		regexp.MustCompile(`(?i)^(postgres(?:ql)?://[^:@/]*:)[^@/]*@`),
+		regexp.MustCompile(`(?i)^([\w.#=\s\v]*'postgres(?:ql)?://(?:[^:@/'\\]|'\\''|''|\\.)*:)(?:[^@/'\\]|'\\''|''|\\.)*@`),
+		regexp.MustCompile(`(?i)("postgres(?:ql)?://[^:@/"]*:)[^@/"]*@`),
+		regexp.MustCompile(`(?i)('postgres(?:ql)?://[^:@/']*:)[^@/']*@`),
+		regexp.MustCompile(`(?i)(postgres(?:ql)?://[^:@/\s\v]*:)[^@/\s\v]*@`),
+	}
+	secretNameRE = regexp.MustCompile(`(?i)password|passphrase`)
+	publicNames  = map[string]bool{
 		"password_encryption":                    true,
 		"md5_password_warnings":                  true,
 		"ssl_passphrase_command_supports_reload": true,
@@ -322,19 +332,19 @@ func IsSecretSetting(name string) bool {
 }
 
 func MaskArgs(args []string) []string {
-	out := append([]string(nil), args...)
+	out := make([]string, len(args))
+	for i, a := range args {
+		out[i] = MaskSecrets(a)
+	}
 	for i := 1; i < len(out); i++ {
 		switch a := out[i]; {
 		case a == "-c" && i+1 < len(out):
 			i++
 			out[i] = maskArgOption(out[i])
 		case strings.HasPrefix(a, "--"):
-			name, _, hasValue := strings.Cut(a[2:], "=")
-			switch {
-			case !isSecretArg(name):
-			case hasValue:
-				out[i] = "--" + name + "=xxx"
-			case i+1 < len(out):
+			if strings.Contains(a, "=") {
+				out[i] = "--" + maskArgOption(a[2:])
+			} else if isSecretArg(a[2:]) && i+1 < len(out) {
 				i++
 				out[i] = "xxx"
 			}
@@ -346,10 +356,14 @@ func MaskArgs(args []string) []string {
 }
 
 func maskArgOption(opt string) string {
-	if name, _, ok := strings.Cut(opt, "="); ok && isSecretArg(name) {
+	name, value, ok := strings.Cut(opt, "=")
+	switch {
+	case !ok:
+		return opt
+	case isSecretArg(name):
 		return name + "=xxx"
 	}
-	return opt
+	return name + "=" + MaskSecrets(value)
 }
 
 func isSecretArg(name string) bool {
@@ -357,11 +371,17 @@ func isSecretArg(name string) bool {
 }
 
 func maskURIPasswords(s string) string {
-	return uriPasswordRE.ReplaceAllString(s, "${1}xxx@")
+	for _, re := range uriPasswordREs {
+		s = re.ReplaceAllString(s, "${1}xxx@")
+	}
+	return s
 }
 
 func MaskSecrets(s string) string {
 	s = maskURIPasswords(s)
+	if uriRE.MatchString(s) {
+		return uriParameterRE.ReplaceAllString(s, "${1}xxx")
+	}
 	matches := passwordRE.FindAllStringIndex(s, -1)
 	if matches == nil {
 		return s
@@ -375,6 +395,9 @@ func MaskSecrets(s string) string {
 		b.WriteString(s[pos:m[1]])
 		b.WriteString("xxx")
 		end, keep := secretEnd(s[m[1]:])
+		if uri := uriQueryRE.FindStringSubmatch(s[:m[0]]); uri != nil {
+			end, keep = uriValueEnd(s[m[1]:], uri[1]+uri[2])
+		}
 		b.WriteString(keep)
 		pos = m[1] + end
 	}
@@ -382,11 +405,28 @@ func MaskSecrets(s string) string {
 	return b.String()
 }
 
+func uriValueEnd(v, quote string) (int, string) {
+	for i := range len(v) {
+		last := i+1 == len(v) || isSpace(rune(v[i+1]))
+		switch {
+		case v[i] == '&', last && v[i:i+1] == quote:
+			return i, ""
+		case last && quote == "":
+			value := strings.TrimRight(v[:i+1], `'"`)
+			return i + 1, v[len(value) : i+1]
+		}
+	}
+	return len(v), ""
+}
+
 func secretEnd(v string) (int, string) {
 	if !strings.HasPrefix(v, "'") {
-		end := strings.IndexFunc(v, isSpace)
-		if end < 0 {
-			end = len(v)
+		end := len(doubleQuotedRE.FindString(v))
+		for end < len(v) && !isSpace(rune(v[end])) {
+			if v[end] == '\\' && end+1 < len(v) {
+				end++
+			}
+			end++
 		}
 		token := strings.TrimRight(v[:end], "'")
 		return end, v[len(token):end]
