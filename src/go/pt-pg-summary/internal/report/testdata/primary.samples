@@ -1,0 +1,170 @@
+-- pt-summary-internal --
+system_time 2026-12-08T16:51:14Z
+local_tz UTC +0000
+hostname node0
+tool_version 3.7.3
+sleep 10
+port 5432
+via_socket true
+connect_host /run/postgresql
+locality local
+postmaster_pid 5874
+databases app,café_history,postgres
+-- server --
+{"columns":["version","server_version_num","postmaster_start_time","backend_pid","backend_start_epoch","now","is_in_recovery","server_addr","server_port","current_user"],"rows":[
+["PostgreSQL 18.7 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 8.5.0 20210514 (Red Hat 8.5.0-31), 64-bit","180007","2026-12-06 13:37:33.512345+00","7410","1796748674","2026-12-08 16:51:14.123456+00","false",null,null,"postgres"]]}
+-- postmaster.pid@5874 --
+5874
+/var/lib/pgsql/18/data
+1796564253
+5432
+/run/postgresql
+localhost
+   123456         1
+ready   
+-- postmaster.pid@812 --
+/usr/pgsql-16/bin/postgres
+-D
+/srv/pg16
+--port=5434
+-c
+archive_command=ssh -p 2222 backup@db9 wal-push %p
+-- postmaster.pid@813 --
+/usr/lib/postgresql/15/bin/postgres
+-- processes --
+{"columns":["pid","ppid","cmdline"],"rows":[
+["5874","1","/usr/pgsql-18/bin/postgres -D /var/lib/pgsql/18/data"],["5900","1","/usr/bin/python3 /usr/bin/patroni /etc/patroni.yml"]]}
+-- executable --
+/usr/pgsql-18/bin/postgres
+postgres (PostgreSQL) 18.7
+-- settings --
+{"columns":["name","setting","unit","source","sourcefile","value"],"rows":[
+["application_name","",null,"client",null,""],["archive_mode","on",null,"configuration file",null,"on"],["autovacuum","on",null,"default",null,"on"],
+["autovacuum_freeze_max_age","200000000",null,"default",null,"200000000"],["autovacuum_max_workers","3",null,"default",null,"3"],
+["autovacuum_naptime","60","s","default",null,"1min"],["autovacuum_vacuum_scale_factor","0.2",null,"default",null,"0.2"],
+["config_file","/var/lib/pgsql/18/data/postgresql.conf",null,"override",null,"/var/lib/pgsql/18/data/postgresql.conf"],
+["data_checksums","on",null,"override",null,"on"],["data_directory","/var/lib/pgsql/18/data",null,"override",null,"/var/lib/pgsql/18/data"],
+["DateStyle","ISO, MDY",null,"client",null,"ISO, MDY"],["huge_pages","try",null,"default",null,"try"],
+["huge_pages_status","off",null,"override",null,"off"],["io_method","worker",null,"default",null,"worker"],["jit","on",null,"default",null,"on"],
+["log_min_duration_statement","250","ms","database",null,"250ms"],["max_connections","200",null,"configuration file",null,"200"],
+["max_wal_senders","10",null,"default",null,"10"],["password_encryption","scram-sha-256",null,"default",null,"scram-sha-256"],
+["port","5432",null,"command line",null,"5432"],["shared_buffers","16384","8kB","configuration file",null,"128MB"],
+["shared_memory_size","152","MB","override",null,"152MB"],
+["pg_tde.wal_encrypt","on",null,"default",null,"on"],["shared_preload_libraries","pg_stat_statements, \"pg_tde\"",null,"configuration file",null,"pg_stat_statements, \"pg_tde\""],
+["ssl","off",null,"default",null,"off"],["summarize_wal","off",null,"default",null,"off"],["synchronous_commit","on",null,"default",null,"on"],
+["TimeZone","UTC",null,"configuration file",null,"UTC"],
+["unix_socket_directories","/run/postgresql, /tmp",null,"default",null,"/run/postgresql, /tmp"],
+["wal_level","logical",null,"configuration file",null,"logical"],["work_mem","4096","kB","default",null,"4MB"]]}
+-- databases --
+{"columns":["datname","datistemplate","datallowconn","size_bytes","age","encoding","datcollate","datlocprovider","datlocale","connections"],"rows":[
+["app","false","true","1610612736","171000","UTF8","C.UTF-8","i","en-US","7"],
+["café_history","false","true","8010403","812","LATIN1","C","b","C","0"],["noconn","false","false","7000000","812","UTF8","en_US.UTF-8","c",null,"0"],
+["postgres","false","true","8010403","812","UTF8","en_US.UTF-8","c",null,"1"],
+["private","false","true",null,"812","UTF8","en_US.UTF-8","c",null,"0"]]}
+-- connect@private --
+{"error": "pq: permission denied for database \"private\" (42501)"}
+-- connect@noconn --
+{"error": "pq: database \"noconn\" is not currently accepting connections (55000)"}
+-- tablespaces --
+{"columns":["spcname","owner","location","size_readable","size_bytes"],"rows":[["fast","app","/mnt/nvme/pg","true","1073741824"],["pg_default","postgres","","true","2147483648"]]}
+-- activity --
+{"columns":["pid","usename","datname","client_addr","application_name","state","wait_event_type","wait_event","backend_type"],"rows":[
+["5880",null,null,null,"",null,"Activity","CheckpointerMain","checkpointer"],["5881",null,null,null,"",null,null,null,"background writer"],
+["6001","replica",null,"172.22.0.3","walreceiver","active","Activity","WalSenderMain","walsender"],
+["6002","app","app","172.22.0.9","web","active",null,null,"client backend"],
+["6003","app","app","172.22.0.9","web","active","Lock","transactionid","client backend"],
+["6004","app","app","172.22.0.9","web","idle","Client","ClientRead","client backend"],
+["6005","app","app","172.22.0.9","web","idle","Client","ClientRead","client backend"],
+["6006","postgres","postgres",null,"psql","idle","Client","ClientRead","client backend"]]}
+-- replication --
+{"columns":["application_name","client_addr","state","sync_state","sent_lag_bytes","write_lag_bytes","flush_lag_bytes","replay_lag_bytes","write_lag","flush_lag","replay_lag"],"rows":[
+["node1","172.22.0.3","streaming","async","0","0","0","0",null,null,null],
+["node2","172.22.0.4","streaming","sync","0","0","4096","171000000","00:00:00.00012","00:00:00.00034","00:00:07.5"]]}
+-- wal-receiver --
+{"columns":["status","sender_host","sender_port"]}
+-- stat-database-1 --
+{"columns":["datname","numbackends","xact_commit","xact_rollback","blks_read","blks_hit","tup_returned","tup_fetched","tup_inserted","tup_updated","tup_deleted","conflicts","temp_files","temp_bytes","deadlocks","sampled_at"],"rows":[
+[null,"0","0","0","10","100","50","40","3","2","1","0","0","0","0","1796748664.100000"],
+["app","9","1000","5","100","2000","5000","4000","30","20","10","0","1","8192","0","1796748664.100001"]]}
+-- stat-database-2 --
+{"columns":["datname","numbackends","xact_commit","xact_rollback","blks_read","blks_hit","tup_returned","tup_fetched","tup_inserted","tup_updated","tup_deleted","conflicts","temp_files","temp_bytes","deadlocks","sampled_at"],"rows":[
+[null,"0","0","0","10","140","60","45","3","2","1","0","0","0","0","1796748674.300000"],
+["app","7","1250","6","130","902000","171005000","4100","35","21","10","0","1","8192","1","1796748674.300001"]]}
+-- features --
+{"columns":["prepared_xacts","subscriptions"],"rows":[["1","0"]]}
+-- notify --
+{"columns":["queue_usage","listeners","can_see_queries"],"rows":[["0.0123","2","true"]]}
+-- wal-files --
+{"columns":["files","total_bytes"],"rows":[["29","486539264"]]}
+-- archiver --
+{"columns":["archived_count","failed_count","last_archived_wal","last_failed_wal"],"rows":[["12","3","00000001000000000000001C","00000001000000000000000A"]]}
+-- slots --
+{"columns":["slot_name","plugin","slot_type","database","active","wal_status","retained_bytes"],"rows":[
+["cdc","pgoutput","logical","app","true","reserved","56"],["node3",null,"physical",null,"false","extended","3221225472"],
+["unused",null,"physical",null,"false",null,null]]}
+-- locks --
+{"columns":["mode","granted","count"],"rows":[["AccessShareLock","true","4"],["ExclusiveLock","false","1"]]}
+-- roles --
+{"columns":["login_roles","superusers"],"rows":[["4","1"]]}
+-- role-passwords --
+{"columns":["no_password","md5_password","scram_password"],"rows":[["1","1","2"]]}
+-- hba --
+{"columns":["rules","methods","errors"],"rows":[["13","md5, peer, scram-sha-256","1"]]}
+-- extensions@app --
+{"columns":["extname","extversion","default_version"],"rows":[["pg_stat_statements","1.10","1.12"],["pg_tde","2.1","2.1"],["plpgsql","1.0","1.0"]]}
+-- extensions@café_history --
+{"columns":["extname","extversion","default_version"],"rows":[["plpgsql","1.0","1.0"]]}
+-- extensions@postgres --
+{"columns":["extname","extversion","default_version"],"rows":[["plpgsql","1.0","1.0"]]}
+-- features@app --
+{"columns":["temp_tables","partitioned_tables","foreign_tables","publications"],"rows":[["2","1","0","1"]]}
+-- features@café_history --
+{"columns":["temp_tables","partitioned_tables","foreign_tables","publications"],"rows":[["0","2","0","0"]]}
+-- features@postgres --
+{"columns":["temp_tables","partitioned_tables","foreign_tables","publications"],"rows":[["0","0","0","0"]]}
+-- tde@app --
+{"columns":["encrypted_relations"],"rows":[["3"]]}
+-- tde@café_history --
+{"columns":["encrypted_relations"],"rows":[["0"]]}
+-- tde@postgres --
+{"columns":["encrypted_relations"],"rows":[["0"]]}
+-- patroni --
+{"scope":"main","members":[{"name":"node0","role":"leader","state":"running","api_url":"http://172.22.0.2:8008/patroni","host":"172.22.0.2","port":5432,"timeline":3},
+{"name":"node1","role":"replica","state":"streaming","host":"172.22.0.3","port":5432,"timeline":3,"lag":0},
+{"name":"node2","role":"replica","state":"streaming","host":"172.22.0.4","port":5432,"timeline":3,"lag":171000000},
+{"name":"node3","role":"replica","state":"stopped","host":"172.22.0.5","port":5432,"lag":"unknown"}]}
+-- vacuum@app --
+{"columns":["table_name","xid_age","last_vacuum","last_analyze"],"rows":[
+["public.events","171000000","2026-12-07 03:15:22.5+00","2026-12-07 03:15:40+00"],["public.t1","999",null,null],["public.t2","998",null,null],
+["public.t3","997",null,null],["public.t4","996",null,null],["public.t5","995",null,null],["public.t6","994",null,null]]}
+-- vacuum@café_history --
+{"columns":["table_name","xid_age","last_vacuum","last_analyze"],"rows":[
+["public.menu","812",null,"2026-12-01 10:00:00+00"],["public.m1","499",null,null],["public.m2","498",null,null],["public.m3","497",null,null],
+["public.m4","496",null,null]]}
+-- top-tables@app --
+{"columns":["table_name","total_bytes","live_tuples","dead_tuples","bloat_bytes","bloat_pct","last_vacuum","last_analyze"],"rows":[
+["public.events","1288490188","171000000","1200","49152","0.8","2026-12-07 03:15:22.5+00","2026-12-07 03:15:40+00"],
+["public.new","16384","0","0",null,null,null,null]]}
+-- top-tables@café_history --
+{"columns":["table_name","total_bytes","live_tuples","dead_tuples","bloat_bytes","bloat_pct","last_vacuum","last_analyze"],"rows":[
+["public.menu","65536","100","0","0","0.0",null,"2026-12-01 10:00:00+00"]]}
+-- toast@app --
+{"columns":["table_name","toast_bytes","total_bytes"],"rows":[["public.events","322122547","1288490188"]]}
+-- toast@café_history --
+{"columns":["table_name","toast_bytes","total_bytes"]}
+-- config-files --
+==> /var/lib/pgsql/18/data/postgresql.conf <==
+# -----------------------------
+#max_connections = 100
+max_connections = 200		# (change requires restart)
+
+shared_buffers = 128MB          # min 128kB
+log_line_prefix = '%m [%p] #%u '  # special values
+include_dir = 'conf.d'
+==> /var/lib/pgsql/18/data/conf.d/app.conf <==
+  work_mem = 4MB
+==> /var/lib/pgsql/18/data/postgresql.auto.conf <==
+# Do not edit this file manually!
+primary_conninfo = 'user=postgres password=xxx'
+-- thp --
+always [madvise] never

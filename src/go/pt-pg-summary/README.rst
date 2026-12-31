@@ -154,209 +154,197 @@ Options
 Output example
 ==============
 
-The report below was made on the primary of a PostgreSQL 18 server with two
-databases and a replica. The host name, paths and time zone are anonymized.
+The example below shows the primary of a PostgreSQL 18 cluster with two
+replicas. The names and the values are made up.
 
 .. code-block:: none
 
     # Percona Toolkit PostgreSQL Summary Report ##################
-                  System time | 2026-12-21 14:25:39 UTC (local TZ: UTC +0000)
+                  System time | 2026-12-08 16:51:14 UTC (local TZ: UTC +0000)
     # Instances ##################################################
-      Port  Data Directory          Socket Dir                 PID
-     =====  ======================  ====================  ========
-     54180  /var/lib/pgsql/18/data  /var/run/postgresql    338013 *
+     Port  Data Directory          Socket Dir       PID
+     ====  ======================  ===============  ======
+     5432  /var/lib/pgsql/18/data  /run/postgresql  5874 *
+     5434  /srv/pg16               -                812
+        -  -                       -                813
     # PostgreSQL Executable ######################################
-           Path to executable | /usr/bin/postgres
-                      Version | 18.3
-    # Report On Port 54180 #######################################
-                         User | postgres (socket /var/run/postgresql)
-                         Time | 2026-12-21 14:25:39 (UTC)
-                     Hostname | db1.example.com
-                      Version | PostgreSQL 18.3
-                     Built On | x86_64-redhat-linux-gnu, gcc (GCC) 16.2.1 20260819 (Red Hat 16.2.1-2)
-                      Started | 2026-12-21 14:25 (up 0+00:00:35)
-                    Databases | 6
+           Path to executable | /usr/pgsql-18/bin/postgres
+                      Version | 18.7
+    # Report On Port 5432 ########################################
+                         User | postgres (socket /run/postgresql)
+                         Time | 2026-12-08 16:51:14 (UTC)
+                     Hostname | node0
+                      Version | PostgreSQL 18.7
+                     Built On | x86_64-pc-linux-gnu, gcc (GCC) 8.5.0 20210514 (Red Hat 8.5.0-31)
+                      Started | 2026-12-06 13:37 (up 2+03:13:40)
+                    Databases | 5
                       Datadir | /var/lib/pgsql/18/data
-                    Processes | 0 connected, 0 active
-                  Replication | Is not a replica, has 1 replicas connected
+                    Processes | 5 connected, 2 active
+                  Replication | Is not a replica, has 2 replicas connected
                       Pidfile | /var/lib/pgsql/18/data/postmaster.pid (exists)
     # Replica Hosts ##############################################
      Application  Client Address  State      Sync   Replay Lag (bytes)  Replay Lag (time)  Write Lag (time)  Flush Lag (time)
      ===========  ==============  =========  =====  ==================  =================  ================  ================
-     walreceiver  -               streaming  async                   0  00:00:00.000752    00:00:00.000248   00:00:00.00025
+     node1        172.22.0.3      streaming  async                   0  -                  -                 -
+     node2        172.22.0.4      streaming  sync            171000000  00:00:07.5         00:00:00.00012    00:00:00.00034
     # Connected clients ##########################################
+     User Name  Database  Client Address  State   Count
+     =========  ========  ==============  ======  =====
+     app        app       172.22.0.9      active      2
+     app        app       172.22.0.9      idle        2
+     postgres   postgres  -               idle        1
     # Wait events ################################################
-     Wait Event Type  Wait Event           Count
-     ===============  ===================  =====
-     Activity         IoWorkerMain             3
-     Activity         AutovacuumMain           1
-     Activity         BgwriterMain             1
-     Activity         CheckpointerMain         1
-     Activity         LogicalLauncherMain      1
-     Activity         WalSenderMain            1
-     Activity         WalWriterMain            1
+     Wait Event Type  Wait Event        Count
+     ===============  ================  =====
+     Client           ClientRead            3
+     (on CPU)         -                     1
+     Activity         CheckpointerMain      1
+     Activity         WalSenderMain         1
+     Lock             transactionid         1
+
+     Database  Wait Event Type  Wait Event     Count
+     ========  ===============  =============  =====
+     app       Client           ClientRead         2
+     app       (on CPU)         -                  1
+     app       Lock             transactionid      1
+     postgres  Client           ClientRead         1
     # Counters diff after 10 seconds #############################
-     Database   Numbackends  XactCommit  XactRollback  BlksRead  BlksHit  TupReturned  TupFetched  TupInserted  TupUpdated  TupDeleted  Conflicts  TempFiles  TempBytes  Deadlocks
-     =========  ===========  ==========  ============  ========  =======  ===========  ==========  ===========  ==========  ==========  =========  =========  =========  =========
-     (shared)             0           0             0         0      145          140          36            0           0           0          0          0          0          0
-     app1                 0           9             0         0     7261        15538        3814            0           0           0          0          0          0          0
-     app2                 0           9             0         0     5560        14384        3004            0           0           0          0          0          0          0
-     noconn               0           0             1         0        0            0           0            0           0           0          0          0          0          0
-     postgres             1          29             0         0     4961         6917        3375            0           0           0          0          0          0          0
-     template1            0          28             0       341     4973         3433        2480            6         166           6          0          0          0          0
+     Database  Numbackends  XactCommit  XactRollback  BlksRead  BlksHit  TupReturned  TupFetched  TupInserted  TupUpdated  TupDeleted  Conflicts  TempFiles  TempBytes  Deadlocks
+     ========  ===========  ==========  ============  ========  =======  ===========  ==========  ===========  ==========  ==========  =========  =========  =========  =========
+     (shared)            0           0             0         0       40           10           5            0           0           0          0          0          0          0
+     app                 7         250             1        30   900000    171000000         100            5           1           0          0          0          0          1
     # Databases ##################################################
-     Name          Size  Age  Encoding  Collation    Connections
-     =========  =======  ===  ========  ===========  ===========
-     app1         15 MB   74  UTF8      en_US.UTF-8            0
-     app2       7998 kB   74  UTF8      en_US.UTF-8            0
-     noconn     7910 kB   74  UTF8      en_US.UTF-8            0
-     postgres   7910 kB   74  UTF8      en_US.UTF-8            1
-     template0  7753 kB   74  UTF8      en_US.UTF-8            0
-     template1  7753 kB   74  UTF8      en_US.UTF-8            0
+     Name             Size     Age  Encoding  Collation    Connections
+     ============  =======  ======  ========  ===========  ===========
+     app           1536 MB  171000  UTF8      icu: en-US             7
+     café_history  7823 kB     812  LATIN1    builtin: C             0
+     noconn        6836 kB     812  UTF8      en_US.UTF-8            0
+     postgres      7823 kB     812  UTF8      en_US.UTF-8            1
+     private             -     812  UTF8      en_US.UTF-8            0
+    (sizes not readable: needs CONNECT, pg_monitor or superuser)
     noconn: not connected: connections not allowed
+    private: not connected: needs CONNECT on the database
     # Tablespaces ################################################
-     Name        Owner     Location    Size
-     ==========  ========  ========  ======
-     pg_default  postgres  -          53 MB
-     pg_global   postgres  -         548 kB
+     Name        Owner     Location         Size
+     ==========  ========  ============  =======
+     fast        app       /mnt/nvme/pg  1024 MB
+     pg_default  postgres  -             2048 MB
     # Extensions #################################################
-    (no extensions besides plpgsql)
+     Database  Name                Installed  Default  Note
+     ========  ==================  =========  =======  ================
+     app       pg_stat_statements  1.10       1.12     update available
+     app       pg_tde              2.1        2.1
+     app       plpgsql             1.0        1.0
     # Noteworthy Technologies ####################################
-        Prepared transactions | No
-             Temporary tables | No
-                LISTEN/NOTIFY | No
-           Partitioned tables | Yes (1)
+        Prepared transactions | Yes (1)
+             Temporary tables | Yes (2)
+                LISTEN/NOTIFY | Yes (last query is LISTEN in 2 sessions, queue 1.23% used)
+           Partitioned tables | Yes (3)
                Foreign tables | No
-                 Publications | No
+                 Publications | Yes (1)
                 Subscriptions | No
+                Not collected | noconn (connections not allowed), private (needs CONNECT on the database)
     # Key Features ###############################################
                Data checksums | on
                           JIT | on
                     io_method | worker
-    Logical replication slots | 0
-                      Pub/Sub | 0 publications, 0 subscriptions
+    Logical replication slots | 1
+                      Pub/Sub | 1 publications, 0 subscriptions
+                Not collected | noconn (connections not allowed), private (needs CONNECT on the database)
     # Security ###################################################
-                        Users | 2 login roles, 1 superuser, 1 w/o pw, 0 md5 pw, 1 scram pw
+                        Users | 4 login roles, 1 superuser, 1 w/o pw, 1 md5 pw, 2 scram pw
           password_encryption | scram-sha-256
                           SSL | off
-                     hba_file | 6 rules (trust)
+                     hba_file | 13 rules (md5, peer, scram-sha-256), 1 with errors
     # Encryption #################################################
-    pg_tde not installed
+               pg_tde preload | yes
+               WAL encryption | on
+     Database  pg_tde  Encrypted relations
+     ========  ======  ===================
+     app       2.1                       3
+    noconn: not connected: connections not allowed
+    private: not connected: needs CONNECT on the database
     # WAL ########################################################
-                    WAL files | 3
-                   Total Size | 48 MB
-                    wal_level | replica
-                 archive_mode | off
-                     Archiver | 0 archived, 0 failed
+                    WAL files | 29
+                   Total Size | 464 MB
+                    wal_level | logical
+                 archive_mode | on
+                     Archiver | 12 archived, 3 failed
            synchronous_commit | on
                 summarize_wal | off
               max_wal_senders | 10
+     Slot    Type      Active  Retained WAL
+     ======  ========  ======  ============
+     cdc     logical   true        56 bytes
+     node3   physical  false        3072 MB
+     unused  physical  false              -
     # HA #########################################################
-    None detected
+                      Patroni | cluster main
+     Member  Host        Role     State      Lag (bytes)
+     ======  ==========  =======  =========  ===========
+     node0   172.22.0.2  leader   running              -
+     node1   172.22.0.3  replica  streaming            0
+     node2   172.22.0.4  replica  streaming    171000000
+     node3   172.22.0.5  replica  stopped        unknown
     # Vacuum #####################################################
                    autovacuum | on
        autovacuum_max_workers | 3
            autovacuum_naptime | 1min
     autovacuum_vacuum_scale_factor | 0.2
     autovacuum_freeze_max_age | 200000000
-     Database  Table                                               XID Age  % of Freeze Max  Last Vacuum  Last Analyze
-     ========  ==================================================  =======  ===============  ===========  ================
-     app1      information_schema.sql_features                          74             0.0%  -            2026-12-21 14:18
-     app1      information_schema.sql_features (TOAST)                  74             0.0%  -            -
-     app1      information_schema.sql_implementation_info               74             0.0%  -            2026-12-21 14:18
-     app1      information_schema.sql_implementation_info (TOAST)       74             0.0%  -            -
-     app1      information_schema.sql_parts                             74             0.0%  -            2026-12-21 14:18
-     app1      information_schema.sql_parts (TOAST)                     74             0.0%  -            -
-     app1      information_schema.sql_sizing                            74             0.0%  -            2026-12-21 14:18
-     app1      information_schema.sql_sizing (TOAST)                    74             0.0%  -            -
-     app1      pg_catalog.pg_aggregate                                  74             0.0%  -            2026-12-21 14:18
-     app1      pg_catalog.pg_aggregate (TOAST)                          74             0.0%  -            -
+     Database      Table            XID Age  % of Freeze Max  Last Vacuum       Last Analyze
+     ============  =============  =========  ===============  ================  ================
+     app           public.events  171000000            85.5%  2026-12-07 03:15  2026-12-07 03:15
+     app           public.t1            999             0.0%  -                 -
+     app           public.t2            998             0.0%  -                 -
+     app           public.t3            997             0.0%  -                 -
+     app           public.t4            996             0.0%  -                 -
+     app           public.t5            995             0.0%  -                 -
+     app           public.t6            994             0.0%  -                 -
+     café_history  public.menu          812             0.0%  -                 2026-12-01 10:00
+     café_history  public.m1            499             0.0%  -                 -
+     café_history  public.m2            498             0.0%  -                 -
     # Top 10 biggest tables ######################################
-     Database  Table                        Size   Live  Dead      Est. Bloat  Last Vacuum       Last Analyze
-     ========  ========================  =======  =====  ====  ==============  ================  ================
-     app1      public.big_events         6424 kB  20000     0    48 kB (0.8%)  2026-12-21 14:25  2026-12-21 14:25
-     app1      public.measurements_2025   152 kB   2655     0  0 bytes (0.0%)  2026-12-21 14:25  2026-12-21 14:25
-     app1      public.customers           136 kB   1000     0  0 bytes (0.0%)  -                 2026-12-21 14:25
-     app1      public.measurements_2026   136 kB   2345     0  0 bytes (0.0%)  2026-12-21 14:25  2026-12-21 14:25
-     app2      public.notes                32 kB    100     0               -  -                 -
-     app1      public.measurements       0 bytes      0     0               -  -                 2026-12-21 14:18
+     Database      Table             Size       Live  Dead      Est. Bloat  Last Vacuum       Last Analyze
+     ============  =============  =======  =========  ====  ==============  ================  ================
+     app           public.events  1229 MB  171000000  1200    48 kB (0.8%)  2026-12-07 03:15  2026-12-07 03:15
+     café_history  public.menu      64 kB        100     0  0 bytes (0.0%)  -                 2026-12-01 10:00
+     app           public.new       16 kB          0     0               -  -                 -
     # TOAST ######################################################
-    (no TOAST data)
+     Database  Table          TOAST Size  % of Total
+     ========  =============  ==========  ==========
+     app       public.events      307 MB       25.0%
     # Lock summary ###############################################
-    (no locks)
+     Mode             Granted  Count
+     ===============  =======  =====
+     AccessShareLock  true         4
+     ExclusiveLock    false        1
     # Noteworthy Variables #######################################
-              max_connections | 100
+              max_connections | 200
                shared_buffers | 128MB
-         effective_cache_size | 4GB
                      work_mem | 4MB
-         maintenance_work_mem | 64MB
-                  wal_buffers | 4MB
-                 max_wal_size | 1GB
-                 min_wal_size | 80MB
-           checkpoint_timeout | 5min
-    checkpoint_completion_target | 0.9
-             random_page_cost | 4
-     effective_io_concurrency | 16
-         max_worker_processes | 8
-         max_parallel_workers | 8
-    max_parallel_workers_per_gather | 2
                    autovacuum | on
        autovacuum_max_workers | 3
-    default_statistics_target | 100
-     shared_preload_libraries |
-    log_min_duration_statement | -1
-              track_io_timing | on
-      autovacuum_worker_slots | 16
-    default_text_search_config | pg_catalog.english
-    dynamic_shared_memory_type | posix
-                  lc_messages | en_US.UTF-8
-                  lc_monetary | en_US.UTF-8
-                   lc_numeric | en_US.UTF-8
-                      lc_time | en_US.UTF-8
-             listen_addresses | localhost
-                 log_filename | postgresql-%a.log
-             log_rotation_age | 1d
-                 log_timezone | UTC
-     log_truncate_on_rotation | on
-            logging_collector | on
-              max_wal_senders | 10
-                         port | 54180
-                  ssl_ciphers | PROFILE=SYSTEM
+     shared_preload_libraries | pg_stat_statements, "pg_tde"
+    log_min_duration_statement | 250ms
+                 archive_mode | on
+                         port | 5432
                      TimeZone | UTC
-      unix_socket_directories | /var/run/postgresql
-                    wal_level | replica
+                    wal_level | logical
     # Configuration File #########################################
                   Config File | /var/lib/pgsql/18/data/postgresql.conf
-    max_connections = 100
-    ssl_ciphers = 'PROFILE=SYSTEM'
+    max_connections = 200
     shared_buffers = 128MB
-    dynamic_shared_memory_type = posix
-    max_wal_size = 1GB
-    min_wal_size = 80MB
-    logging_collector = on
-    log_filename = 'postgresql-%a.log'
-    log_rotation_age = 1d
-    log_truncate_on_rotation = on
-    log_timezone = 'UTC'
-    autovacuum_worker_slots = 16
-    datestyle = 'iso, mdy'
-    timezone = 'UTC'
-    lc_messages = 'en_US.UTF-8'
-    lc_monetary = 'en_US.UTF-8'
-    lc_numeric = 'en_US.UTF-8'
-    lc_time = 'en_US.UTF-8'
-    default_text_search_config = 'pg_catalog.english'
-    wal_level = replica
-    track_io_timing = on
-    max_wal_senders = 10
-    shared_preload_libraries = ''
+    log_line_prefix = '%m [%p] #%u '
+    include_dir = 'conf.d'
+                  Config File | /var/lib/pgsql/18/data/conf.d/app.conf
+      work_mem = 4MB
                   Config File | /var/lib/pgsql/18/data/postgresql.auto.conf
-                 Command line | listen_addresses = localhost
-                 Command line | port = 54180
-                 Command line | unix_socket_directories = /var/run/postgresql
+    primary_conninfo = 'user=postgres password=xxx'
+                 Command line | port = 5432
     # Memory management ##########################################
                shared_buffers | 128MB
-           Shared memory size | 150MB
+           Shared memory size | 152MB
                    huge_pages | try
             huge_pages_status | off
        Transparent Huge Pages | madvise
@@ -387,8 +375,9 @@ is left out when the server has no replicas.
 
 * **Replica Hosts**
 
-  The connected replicas with state, sync mode and the write, flush and replay
-  lag, in bytes and time. Shown only when the server has replicas.
+  The connected replicas with state, sync mode, the replay lag in bytes and
+  time, and the write and flush lag in time. Shown only when the server has
+  replicas.
 
 * **Connected clients**
 
