@@ -19,7 +19,7 @@
 {
 # Package: RowBinaryLogParser
 # RowBinaryLogParser parses row-based (and mixed) binary logs converted to text
-# by mysqlbinlog --verbose --base64-output=DECODE-ROWS.
+# by mysqlbinlog --verbose.
 #
 # This is separate from BinaryLogParser on purpose.  BinaryLogParser is also
 # used by pt-upgrade, which executes the events it is given, and what this
