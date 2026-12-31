@@ -14,6 +14,7 @@
 package main
 
 import (
+	"bytes"
 	"database/sql"
 	"fmt"
 	"net"
@@ -21,6 +22,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -172,12 +174,18 @@ func summarize(opts cliOptions) int {
 		log.Error(err)
 		return 1
 	}
+	var rendering sync.Mutex
 	if opts.SaveSamples == "" {
 		defer dir.Remove()
 		stop := make(chan os.Signal, 1)
+		signal.Ignore(syscall.SIGPIPE)
 		signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
+		if !signal.Ignored(syscall.SIGHUP) {
+			signal.Notify(stop, syscall.SIGHUP)
+		}
 		go func() {
 			<-stop
+			rendering.Lock()
 			dir.Remove()
 			os.Exit(1)
 		}()
@@ -219,7 +227,14 @@ func summarize(opts cliOptions) int {
 		return 1
 	}
 
-	if err := report.Render(os.Stdout, dir); err != nil {
+	var out bytes.Buffer
+	rendering.Lock()
+	err = report.Render(&out, dir)
+	rendering.Unlock()
+	if err == nil {
+		_, err = out.WriteTo(os.Stdout)
+	}
+	if err != nil {
 		log.Errorf("Cannot write the report: %s", err)
 		return 1
 	}

@@ -24,6 +24,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 const Internal = "pt-summary-internal"
@@ -55,7 +56,9 @@ func (r *Rows) Get(row int, col string) *string {
 }
 
 type Dir struct {
-	path string
+	path   string
+	mu     sync.Mutex
+	closed bool
 }
 
 func Create(path string) (*Dir, error) {
@@ -89,17 +92,19 @@ func CreateTemp() (*Dir, error) {
 }
 
 func Open(path string) (*Dir, error) {
-	fi, err := os.Stat(path)
-	if err != nil {
-		return nil, err
+	d := &Dir{path: path}
+	if _, err := d.ReadInternal(); err != nil {
+		if _, serverErr := d.ReadRows("server"); serverErr != nil {
+			return nil, fmt.Errorf("%s is not a samples directory: %w", path, err)
+		}
 	}
-	if !fi.IsDir() {
-		return nil, fmt.Errorf("%s is not a directory", path)
-	}
-	return &Dir{path: path}, nil
+	return d, nil
 }
 
 func (d *Dir) Remove() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.closed = true
 	return os.RemoveAll(d.path)
 }
 
@@ -124,6 +129,11 @@ func (d *Dir) ReadRows(name string) (*Rows, error) {
 }
 
 func (d *Dir) WriteRaw(name string, b []byte) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return errors.New("the samples directory is removed")
+	}
 	if err := os.WriteFile(filepath.Join(d.path, name), b, 0o600); err != nil {
 		return fmt.Errorf("cannot write sample %s: %w", name, err)
 	}
