@@ -233,7 +233,8 @@ var PerDatabase = []Source{
 		Query: `SELECT count(*)::text AS encrypted_relations
   FROM pg_class c
   JOIN pg_am a ON a.oid = c.relam
- WHERE a.amname IN ('tde_heap', 'tde_heap_basic')`,
+ WHERE a.amname IN ('tde_heap', 'tde_heap_basic')
+   AND c.relkind IN ('r', 'm')`,
 	},
 	{
 		Name:       "repmgr",
