@@ -85,7 +85,8 @@ func (c *cliOptions) AfterApply() error {
 		return string(pass), err
 	})
 	if err != nil {
-		return err
+		log.Errorf("Cannot read the password: %s", err)
+		os.Exit(1)
 	}
 
 	log.SetLevel(c.logLevel())
@@ -95,7 +96,7 @@ func (c *cliOptions) AfterApply() error {
 		if err != nil {
 			log.Errorf("cannot check version updates: %s", err.Error())
 		} else if advice != "" {
-			log.Infof("%s", advice)
+			log.Warnf("%s", advice)
 		}
 	}
 
