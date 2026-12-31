@@ -47,8 +47,8 @@ func users(c *Context) string {
 	}
 	r := c.Rows("roles")
 	out := strconv.Itoa(count(r.Get(0, "login_roles"))) + " login roles, " + strconv.Itoa(count(r.Get(0, "superusers"))) + " superuser"
-	if c.Missing("role-passwords") != "" {
-		return out + " (password kinds not readable: " + needsSuperuser + ")"
+	if m := superuserReason(c.Missing("role-passwords")); m != "" {
+		return out + " (password kinds " + m + ")"
 	}
 	p := c.Rows("role-passwords")
 	return out + ", " + strconv.Itoa(count(p.Get(0, "no_password"))) + " w/o pw, " +
@@ -56,9 +56,13 @@ func users(c *Context) string {
 		strconv.Itoa(count(p.Get(0, "scram_password"))) + " scram pw"
 }
 
+func superuserReason(m string) string {
+	return strings.Replace(m, needsPgMonitor, needsSuperuser, 1)
+}
+
 func hba(c *Context) string {
-	if c.Missing("hba") != "" {
-		return "(not readable: " + needsSuperuser + ")"
+	if m := superuserReason(c.Missing("hba")); m != "" {
+		return "(" + m + ")"
 	}
 	r := c.Rows("hba")
 	out := strconv.Itoa(count(r.Get(0, "rules"))) + " rules"
@@ -92,11 +96,14 @@ func encryption(c *Context) string {
 			encrypted[db] = count(r.Get(0, "encrypted_relations"))
 		}
 	}
-	preload, _ := c.Setting("shared_preload_libraries")
-	preloaded := false
+	preload, visible := c.Setting("shared_preload_libraries")
+	preloaded, state := false, "no"
+	if !visible {
+		state = "(" + settingsReason(c) + ")"
+	}
 	for _, lib := range strings.Split(preload, ",") {
 		if strings.Trim(strings.TrimSpace(lib), `"`) == "pg_tde" {
-			preloaded = true
+			preloaded, state = true, "yes"
 		}
 	}
 	used := false
@@ -112,13 +119,17 @@ func encryption(c *Context) string {
 		}
 	}
 	if len(versions) == 0 && !preloaded && !used {
-		if m := perDBMissing(exts); len(exts) > 0 && m != "" {
+		if m := perDBMissing(exts); m != "" {
 			return out + "(" + m + ")\n"
 		}
-		return out + "pg_tde not installed\n" + perDBErrors(failed, shortReason)
+		out += "pg_tde not installed\n"
+		if !visible {
+			out += NameVal("pg_tde preload", state)
+		}
+		return out + notConnected(c) + perDBErrors(failed, shortReason)
 	}
 
-	out += NameVal("pg_tde preload", map[bool]string{true: "yes", false: "no"}[preloaded])
+	out += NameVal("pg_tde preload", state)
 	if v, ok := c.Setting("pg_tde.wal_encrypt"); ok {
 		out += NameVal("WAL encryption", v)
 	}
@@ -151,8 +162,8 @@ func encryption(c *Context) string {
 		t.Rows = append(t.Rows, []string{db, v, cell})
 		delete(failed, db)
 	}
-	if len(t.Rows) == 0 {
-		return out + perDBErrors(failed, shortReason)
+	if len(t.Rows) > 0 {
+		out += t.String()
 	}
-	return out + t.String() + perDBErrors(failed, shortReason)
+	return out + notConnected(c) + perDBErrors(failed, shortReason)
 }

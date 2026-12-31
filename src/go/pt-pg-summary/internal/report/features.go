@@ -15,6 +15,8 @@ package report
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -52,13 +54,17 @@ func perDBSum(perDB map[string]*samples.Rows, col string) int {
 	return total
 }
 
-func perDBNotCollected(perDB map[string]*samples.Rows) string {
+func perDBNotCollected(c *Context, perDB map[string]*samples.Rows) string {
 	if perDBMissing(perDB) != "" {
 		return ""
 	}
-	var parts []string
+	reasons := connectReasons(c)
 	for _, db := range failedDBs(perDB) {
-		parts = append(parts, db+" ("+shortReason(perDB[db].Error)+")")
+		reasons[db] = shortReason(perDB[db].Error)
+	}
+	var parts []string
+	for _, db := range slices.Sorted(maps.Keys(reasons)) {
+		parts = append(parts, db+" ("+reasons[db]+")")
 	}
 	if len(parts) == 0 {
 		return ""
@@ -102,9 +108,9 @@ func noteworthyTechnologies(c *Context) string {
 		r := c.Rows("notify")
 		listeners := count(r.Get(0, "listeners"))
 		usage, ok := queueUsage(r.Get(0, "queue_usage"))
-		value := "No"
+		value := "Not seen (only the last query of each session is checked)"
 		if listeners > 0 || (ok && usage > 0) {
-			value = fmt.Sprintf("Yes (%d listening, queue %.2f%% used)", listeners, usage*100)
+			value = fmt.Sprintf("Yes (last query is LISTEN in %d sessions, queue %.2f%% used)", listeners, usage*100)
 		}
 		if v := r.Get(0, "can_see_queries"); v != nil && *v == "false" {
 			value += " (other sessions " + needsMonitor + ")"
@@ -115,7 +121,7 @@ func noteworthyTechnologies(c *Context) string {
 	out += perDBLine("Foreign tables", "foreign_tables")
 	out += perDBLine("Publications", "publications")
 	out += globalLine("Subscriptions", "subscriptions")
-	return out + perDBNotCollected(perDB)
+	return out + perDBNotCollected(c, perDB)
 }
 
 func keyFeatures(c *Context) string {
@@ -146,17 +152,15 @@ func keyFeatures(c *Context) string {
 		out += NameVal("Logical replication slots", strconv.Itoa(logical))
 	}
 
-	pubs, subs := "", ""
-	if perDBMissing(c.PerDB("features")) == "" {
-		pubs = strconv.Itoa(perDBSum(c.PerDB("features"), "publications"))
+	perDB := c.PerDB("features")
+	missing := perDBMissing(perDB)
+	if missing == "" {
+		missing = c.Missing("features")
 	}
-	if c.Missing("features") == "" {
-		subs = strconv.Itoa(count(c.Rows("features").Get(0, "subscriptions")))
-	}
-	if pubs == "" || subs == "" {
-		out += NameVal("Pub/Sub", "-")
+	if missing != "" {
+		out += NameVal("Pub/Sub", "("+missing+")")
 	} else {
-		out += NameVal("Pub/Sub", pubs+" publications, "+subs+" subscriptions")
+		out += NameVal("Pub/Sub", fmt.Sprintf("%d publications, %d subscriptions", perDBSum(perDB, "publications"), count(c.Rows("features").Get(0, "subscriptions"))))
 	}
-	return out + perDBNotCollected(c.PerDB("features"))
+	return out + perDBNotCollected(c, perDB)
 }

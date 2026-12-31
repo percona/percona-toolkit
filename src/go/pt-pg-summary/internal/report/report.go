@@ -196,15 +196,19 @@ func (c *Context) Missing(source string) string {
 
 const needsPgMonitor = "needs pg_monitor or superuser"
 
+func lacksPrivilege(msg string) bool {
+	_, msg, fromServer := strings.Cut(msg, "pq: ")
+	return fromServer && strings.Contains(msg, "(42501)") && (!strings.Contains(msg, ": ") || strings.Contains(msg, `" (42501)`))
+}
+
 func shortReason(msg string) string {
-	if strings.Contains(strings.ToLower(msg), "permission denied") {
+	switch {
+	case lacksPrivilege(msg):
 		return needsPgMonitor
-	}
-	if strings.Contains(msg, "canceling statement due to lock timeout") {
+	case strings.Contains(msg, "(55P03)"):
 		return "a table is locked by another session"
-	}
-	if strings.Contains(msg, "canceling statement due to statement timeout") {
-		return "query took longer than 60 s"
+	case strings.Contains(msg, "(57014)"):
+		return samples.SlowQuery + " or was cancelled"
 	}
 	msg = strings.TrimPrefix(msg, "pq: ")
 	if i := strings.IndexByte(msg, '\n'); i >= 0 {

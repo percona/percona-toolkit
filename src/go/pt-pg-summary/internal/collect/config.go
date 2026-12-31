@@ -92,6 +92,9 @@ func collectConfig(db *sql.DB, dir *samples.Dir, settings *samples.Rows, local b
 
 	if configFile == "" {
 		cr.first = samples.ConfigHidden
+		if settings != nil && settings.Error != "" {
+			cr.first = settings.Error
+		}
 	} else {
 		cr.file(configFile, includeFile, 0)
 	}
@@ -199,6 +202,10 @@ func (cr *configReader) readFile(p string, missingOK bool) (string, bool, error)
 			return string(b), true, nil
 		case errors.Is(err, errTooLarge), errors.Is(err, errNotRegular):
 			return "", false, err
+		case missingOK && errors.Is(err, fs.ErrNotExist):
+			return "", false, nil
+		case errors.Is(err, fs.ErrNotExist):
+			return "", false, errMissing
 		}
 		hostErr = pathError(err)
 		log.Debugf("Cannot read %s on the host: %s", p, err)
@@ -333,8 +340,11 @@ func (cr *configReader) listDir(p string) ([]string, error) {
 	var hostErr error
 	if cr.root != "" {
 		names, err := cr.listHostDir(p)
-		if err == nil {
+		switch {
+		case err == nil:
 			return names, nil
+		case errors.Is(err, fs.ErrNotExist):
+			return nil, errMissing
 		}
 		hostErr = pathError(err)
 		log.Debugf("Cannot list %s on the host: %s", p, err)

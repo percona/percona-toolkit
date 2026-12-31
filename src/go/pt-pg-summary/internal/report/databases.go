@@ -15,6 +15,7 @@ package report
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -69,23 +70,33 @@ func collation(r *samples.Rows, i int) string {
 	return Dash(r.Get(i, "datcollate"))
 }
 
-func notConnected(c *Context) string {
-	conn := c.PerDB("connect")
-	out := ""
-	for _, db := range failedDBs(conn) {
-		out += db + ": not connected: " + connectReason(conn[db].Error) + "\n"
+func connectReasons(c *Context) map[string]string {
+	closed := map[string]bool{}
+	r := c.Rows("databases")
+	for i := range r.Rows {
+		closed[Dash(r.Get(i, "datname"))] = Dash(r.Get(i, "datallowconn")) == "false"
 	}
-	return out
+	reasons := map[string]string{}
+	for db, r := range c.PerDB("connect") {
+		switch {
+		case closed[db]:
+			reasons[db] = "connections not allowed"
+		case lacksPrivilege(r.Error):
+			reasons[db] = "needs CONNECT on the database"
+		default:
+			reasons[db] = shortReason(r.Error)
+		}
+	}
+	return reasons
 }
 
-func connectReason(msg string) string {
-	switch {
-	case strings.Contains(msg, "is not currently accepting connections"):
-		return "connections not allowed"
-	case strings.Contains(msg, "permission denied for database"):
-		return "needs CONNECT on the database"
+func notConnected(c *Context) string {
+	reasons := connectReasons(c)
+	out := ""
+	for _, db := range slices.Sorted(maps.Keys(reasons)) {
+		out += db + ": not connected: " + reasons[db] + "\n"
 	}
-	return shortReason(msg)
+	return out
 }
 
 func databases(c *Context) string {
@@ -98,14 +109,18 @@ func databases(c *Context) string {
 		Header: []string{"Name", "Size", "Age", "Encoding", "Collation", "Connections"},
 		Right:  []bool{false, true, true, false, false, true},
 	}
+	note := ""
 	for i := range r.Rows {
+		if r.Get(i, "size_bytes") == nil {
+			note = "(sizes not readable: needs CONNECT, pg_monitor or superuser)\n"
+		}
 		t.Rows = append(t.Rows, []string{
 			Dash(r.Get(i, "datname")), prettySize(r.Get(i, "size_bytes")), Dash(r.Get(i, "age")),
 			Dash(r.Get(i, "encoding")), collation(r, i), Dash(r.Get(i, "connections")),
 		})
 	}
 	slices.SortFunc(t.Rows, func(a, b []string) int { return strings.Compare(a[0], b[0]) })
-	return out + t.String() + notConnected(c)
+	return out + t.String() + note + notConnected(c)
 }
 
 func tablespaces(c *Context) string {
@@ -118,16 +133,22 @@ func tablespaces(c *Context) string {
 		Header: []string{"Name", "Owner", "Location", "Size"},
 		Right:  []bool{false, false, false, true},
 	}
+	note, failed := "", ""
 	for i := range r.Rows {
 		location := Dash(r.Get(i, "location"))
 		if location == "" {
 			location = "-"
 		}
+		if readable := Dash(r.Get(i, "size_readable")); readable == "false" {
+			note = "(sizes " + needsMonitor + ")\n"
+		} else if readable == "true" && r.Get(i, "size_bytes") == nil {
+			failed += Dash(r.Get(i, "spcname")) + ": not readable: cannot open the directory\n"
+		}
 		t.Rows = append(t.Rows, []string{
 			Dash(r.Get(i, "spcname")), Dash(r.Get(i, "owner")), location, prettySize(r.Get(i, "size_bytes")),
 		})
 	}
-	return out + t.String()
+	return out + t.String() + note + failed
 }
 
 func extensions(c *Context) string {
@@ -167,7 +188,7 @@ func extensions(c *Context) string {
 		t.Rows = append(t.Rows, rows...)
 	}
 	if len(t.Rows) == 0 {
-		return out + "(no extensions besides plpgsql)\n" + perDBErrors(perDB, shortReason)
+		return out + "(no extensions besides plpgsql)\n" + notConnected(c) + perDBErrors(perDB, shortReason)
 	}
 	return out + t.String() + perDBErrors(perDB, shortReason)
 }

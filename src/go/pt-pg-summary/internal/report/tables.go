@@ -151,7 +151,7 @@ func topTables(c *Context) string {
 		})
 	}
 	if len(t.Rows) == 0 {
-		return out + "(no user tables)\n" + perDBErrors(perDB, shortReason)
+		return out + "(no user tables)\n" + notConnected(c) + perDBErrors(perDB, shortReason)
 	}
 	return out + t.String() + perDBErrors(perDB, shortReason)
 }
@@ -172,7 +172,7 @@ func toast(c *Context) string {
 		})
 	}
 	if len(t.Rows) == 0 {
-		return out + "(no TOAST data)\n" + perDBErrors(perDB, shortReason)
+		return out + "(no TOAST data)\n" + notConnected(c) + perDBErrors(perDB, shortReason)
 	}
 	return out + t.String() + perDBErrors(perDB, shortReason)
 }

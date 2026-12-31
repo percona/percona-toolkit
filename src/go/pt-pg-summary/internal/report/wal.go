@@ -61,8 +61,8 @@ func archiver(c *Context) string {
 }
 
 func slotTable(c *Context) string {
-	if c.Missing("slots") != "" {
-		return ""
+	if m := c.Missing("slots"); m != "" {
+		return NameVal("Replication slots", "("+m+")")
 	}
 	r := c.Rows("slots")
 	if len(r.Rows) == 0 {

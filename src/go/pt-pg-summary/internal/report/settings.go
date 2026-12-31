@@ -20,10 +20,7 @@ import (
 	"github.com/percona/percona-toolkit/src/go/pt-pg-summary/internal/samples"
 )
 
-const (
-	needsFileFunctions = "needs superuser or EXECUTE on pg_read_file, pg_stat_file and pg_ls_dir"
-	needsServerFiles   = "needs superuser or pg_read_server_files"
-)
+const needsFileAccess = "needs superuser, or EXECUTE on pg_read_file, pg_stat_file and pg_ls_dir and, outside the data directory, pg_read_server_files"
 
 var noteworthy = []string{
 	"max_connections",
@@ -93,6 +90,9 @@ func noteworthyVariables(c *Context) string {
 	for _, i := range rest {
 		out += NameVal(*r.Get(i, "name"), Dash(r.Get(i, "value")))
 	}
+	if _, ok := c.Setting("data_directory"); !ok {
+		out += "(other settings " + needsMonitor + ")\n"
+	}
 	return out
 }
 
@@ -111,13 +111,13 @@ func configFiles(c *Context) string {
 	text := string(b)
 	if reason, isErr := strings.CutPrefix(text, "error: "); isErr {
 		reason, _, _ = strings.Cut(strings.TrimSpace(reason), "\n")
-		return configError(c, reason) + "\n"
+		return configError(reason) + "\n"
 	}
 	var out strings.Builder
 	for _, line := range strings.Split(text, "\n") {
 		if path, errText, isHeader := samples.ParseConfigHeader(line); isHeader {
 			if errText != "" {
-				path += " " + configError(c, errText)
+				path += " " + configError(errText)
 			}
 			out.WriteString(NameVal("Config File", path))
 			continue
@@ -129,27 +129,15 @@ func configFiles(c *Context) string {
 	return out.String()
 }
 
-func configError(c *Context, msg string) string {
-	if reason := privilegeReason(msg); reason != "" {
-		if notLocal := c.NotLocal(); notLocal != "" {
-			return notLocal
-		}
-		return "(not readable: " + reason + ")"
-	}
-	first, _, _ := strings.Cut(msg, "; ")
-	return "(not readable: " + strings.TrimPrefix(first, "pq: ") + ")"
-}
-
-func privilegeReason(msg string) string {
+func configError(msg string) string {
 	switch {
 	case strings.Contains(msg, samples.ConfigHidden):
-		return needsPgMonitor
-	case strings.Contains(msg, "permission denied for function"):
-		return needsFileFunctions
-	case strings.Contains(msg, "absolute path not allowed"):
-		return needsServerFiles
+		return "(" + needsMonitor + ")"
+	case lacksPrivilege(msg):
+		return "(not readable: " + needsFileAccess + ")"
 	}
-	return ""
+	first, _, _ := strings.Cut(msg, "; ")
+	return "(not readable: " + shortReason(first) + ")"
 }
 
 func commandLine(c *Context) string {

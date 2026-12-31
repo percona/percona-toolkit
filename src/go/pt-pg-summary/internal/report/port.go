@@ -51,7 +51,7 @@ func reportOnPort(c *Context) string {
 	out += NameVal("Databases", databaseCount(c))
 	datadir, ok := c.Setting("data_directory")
 	if !ok || datadir == "" {
-		datadir = "-"
+		datadir = "(" + settingsReason(c) + ")"
 	}
 	out += NameVal("Datadir", datadir)
 	out += NameVal("Processes", processes(c))
@@ -60,6 +60,13 @@ func reportOnPort(c *Context) string {
 		out += NameVal("Pidfile", v)
 	}
 	return out
+}
+
+func settingsReason(c *Context) string {
+	if m := c.Missing("settings"); m != "" {
+		return m
+	}
+	return needsMonitor
 }
 
 func endpoint(c *Context, get func(string) *string) string {
@@ -105,7 +112,7 @@ func hostname(c *Context, addr *string) string {
 		host += " (" + *addr + ")"
 	}
 	if host == "" {
-		return "-"
+		return "(not collected)"
 	}
 	return host
 }

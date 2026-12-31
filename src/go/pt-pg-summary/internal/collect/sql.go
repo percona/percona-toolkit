@@ -47,7 +47,7 @@ var Global = []Source{
        d.datistemplate::text AS datistemplate,
        d.datallowconn::text AS datallowconn,
        CASE WHEN has_database_privilege(d.oid, 'CONNECT') OR pg_has_role(current_user, 'pg_read_all_stats', 'USAGE')
-            THEN pg_database_size(d.oid) END::text AS size_bytes,
+            THEN coalesce(pg_database_size(d.oid), 0) END::text AS size_bytes,
        age(d.datfrozenxid)::text AS age,
        pg_encoding_to_char(d.encoding)::text AS encoding,
        d.datcollate::text AS datcollate,
@@ -64,9 +64,11 @@ var Global = []Source{
 		Query: `SELECT t.spcname::text AS spcname,
        pg_get_userbyid(t.spcowner)::text AS owner,
        pg_tablespace_location(t.oid)::text AS location,
-       CASE WHEN has_tablespace_privilege(t.oid, 'CREATE') OR pg_has_role(current_user, 'pg_read_all_stats', 'USAGE')
-            THEN pg_tablespace_size(t.oid) END::text AS size_bytes
-  FROM pg_tablespace t
+       r.readable::text AS size_readable,
+       CASE WHEN r.readable THEN pg_tablespace_size(t.oid) END::text AS size_bytes
+  FROM pg_tablespace t,
+       LATERAL (SELECT has_tablespace_privilege(t.oid, 'CREATE') OR pg_has_role(current_user, 'pg_read_all_stats', 'USAGE')
+                       OR t.oid = (SELECT dattablespace FROM pg_database WHERE datname = current_database()) AS readable) r
  ORDER BY t.spcname`,
 	},
 	{

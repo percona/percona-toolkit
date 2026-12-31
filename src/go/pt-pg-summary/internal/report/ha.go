@@ -17,6 +17,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -40,13 +41,22 @@ func highAvailability(c *Context) string {
 	out := Section("HA")
 	patroni, found := patroniSection(c)
 	repmgr := repmgrSection(c)
+	leftOut := databasesLeftOut(c)
+	if repmgr == "" && leftOut && repmgrd(c) == "repmgrd running" {
+		repmgr = NameVal("repmgr", "repmgrd running (its database is not in the report)")
+	}
 	out += patroni + repmgr
 	if found || repmgr != "" {
 		return out
 	}
 	out += "None detected\n"
+	if leftOut {
+		out += NameVal("repmgr", "(not collected in some databases)")
+	}
 	if msg := c.NotLocal(); msg != "" {
 		out += NameVal("Patroni", msg)
+	} else if m := c.Missing("processes"); m != "" {
+		out += NameVal("Patroni", "("+m+")")
 	}
 	return out
 }
@@ -112,14 +122,22 @@ func repmgrSection(c *Context) string {
 	sort.Strings(names)
 	r := perDB[names[0]]
 	out := NameVal("repmgr", fmt.Sprintf("%d nodes, %s", len(r.Rows), repmgrd(c)))
-	t := Table{Header: []string{"Node", "Type", "Upstream", "Active"}, Right: []bool{true, false, true, false}}
+	nodes := map[string]string{}
 	for i := range r.Rows {
-		t.Rows = append(t.Rows, []string{Dash(r.Get(i, "node_name")), Dash(r.Get(i, "type")), Dash(r.Get(i, "upstream_node_id")), Dash(r.Get(i, "active"))})
+		nodes[Dash(r.Get(i, "node_id"))] = Dash(r.Get(i, "node_name"))
+	}
+	t := Table{Header: []string{"Node", "Type", "Upstream", "Active"}}
+	for i := range r.Rows {
+		upstream := Dash(r.Get(i, "upstream_node_id"))
+		if name, ok := nodes[upstream]; ok {
+			upstream = name
+		}
+		t.Rows = append(t.Rows, []string{Dash(r.Get(i, "node_name")), Dash(r.Get(i, "type")), upstream, Dash(r.Get(i, "active"))})
 	}
 	return out + t.String() + perDBErrors(perDB, repmgrReason)
 }
 
-const repmgrNoAccess = "needs superuser or USAGE on schema repmgr"
+const repmgrNoAccess = "needs superuser, or USAGE on schema repmgr and SELECT on repmgr.nodes"
 
 func repmgrUnreadable(perDB map[string]*samples.Rows) string {
 	var dbs []string
@@ -136,11 +154,21 @@ func repmgrUnreadable(perDB map[string]*samples.Rows) string {
 }
 
 func repmgrReason(msg string) string {
-	reason := shortReason(msg)
-	if strings.Contains(strings.ToLower(reason), "permission denied") || strings.Contains(reason, "needs pg_monitor") {
+	if lacksPrivilege(msg) {
 		return repmgrNoAccess
 	}
-	return reason
+	return shortReason(msg)
+}
+
+func databasesLeftOut(c *Context) bool {
+	reported := c.Keys("extensions")
+	r := c.Rows("databases")
+	for i := range r.Rows {
+		if Dash(r.Get(i, "datistemplate")) != "true" && Dash(r.Get(i, "datallowconn")) != "false" && !slices.Contains(reported, Dash(r.Get(i, "datname"))) {
+			return true
+		}
+	}
+	return c.Missing("databases") != ""
 }
 
 func repmgrd(c *Context) string {

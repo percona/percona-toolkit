@@ -45,11 +45,12 @@ be filled says ``(not readable: needs ...)``:
 * ``needs pg_monitor or superuser``: the WAL directory (``pg_ls_waldir()``),
   details of other users' sessions (``pg_stat_activity``) and settings that
   are hidden from the role, such as ``config_file``.
+* ``needs CONNECT, pg_monitor or superuser``: the size of a database.
 * ``needs superuser``: the ``pg_hba.conf`` rules (``pg_hba_file_rules``) and
   the kinds of passwords (``pg_authid``). ``pg_monitor`` does not give them.
-* ``needs superuser or EXECUTE on pg_read_file, pg_stat_file and pg_ls_dir``
-  and ``needs superuser or pg_read_server_files``: the configuration files,
-  when the tool cannot read them on the host and reads them through the
+* ``needs superuser, or EXECUTE on pg_read_file, pg_stat_file and pg_ls_dir
+  and, outside the data directory, pg_read_server_files``: the configuration
+  files, when the tool cannot read them on the host and reads them through the
   server. ``pg_monitor`` does not give them. Without superuser, the role needs
   EXECUTE on ``pg_read_file(text, bigint, bigint)``,
   ``pg_read_file(text, bigint, bigint, boolean)``,
@@ -424,8 +425,10 @@ is left out when the server has no replicas.
 
 * **Noteworthy Technologies**
 
-  Prepared transactions, temporary tables, ``LISTEN``/``NOTIFY`` channels,
-  partitioned tables, foreign tables, publications and subscriptions.
+  Prepared transactions, temporary tables, ``LISTEN``/``NOTIFY``, partitioned
+  tables, foreign tables, publications and subscriptions. PostgreSQL does not
+  show the channels of other sessions, so ``LISTEN`` is found only when it is
+  the last query of a session.
 
 * **Key Features**
 
