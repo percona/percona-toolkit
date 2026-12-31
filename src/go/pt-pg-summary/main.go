@@ -14,26 +14,34 @@
 package main
 
 import (
+	"bytes"
 	"database/sql"
 	"fmt"
+	"net"
+	"net/netip"
 	"os"
+	"os/signal"
 	"strings"
-	"text/template"
+	"sync"
+	"syscall"
+	"time"
 
 	"github.com/alecthomas/kong"
-	_ "github.com/lib/pq"
-	"github.com/pkg/errors"
+	"github.com/lib/pq"
 	log "github.com/sirupsen/logrus"
 	"golang.org/x/term"
 
 	"github.com/percona/percona-toolkit/src/go/lib/config"
-	"github.com/percona/percona-toolkit/src/go/lib/pginfo"
 	"github.com/percona/percona-toolkit/src/go/lib/versioncheck"
-	"github.com/percona/percona-toolkit/src/go/pt-pg-summary/templates"
+	"github.com/percona/percona-toolkit/src/go/pt-pg-summary/internal/collect"
+	"github.com/percona/percona-toolkit/src/go/pt-pg-summary/internal/report"
+	"github.com/percona/percona-toolkit/src/go/pt-pg-summary/internal/samples"
 )
 
 const (
-	toolname = "pt-pg-summary"
+	toolname       = "pt-pg-summary"
+	connectTimeout = 10 * time.Second
+	readTimeout    = 65 * time.Second
 )
 
 // We do not set anything here, these variables are defined by the Makefile
@@ -56,13 +64,13 @@ type cliOptions struct {
 	config.ConfigFlag
 	connOpts
 	AskPass             bool     `name:"ask-pass" hidden:"" help:"Prompt for a password when connecting to PostgreSQL"`
-	ReadSamples         string   `name:"read-samples" hidden:"" help:"Create a report from the files found in this directory"`
-	SaveSamples         string   `name:"save-samples" hidden:"" help:"Save the data files used to generate the summary in this directory"`
+	ReadSamples         string   `name:"read-samples" help:"Create a report from the files found in this directory"`
+	SaveSamples         string   `name:"save-samples" help:"Save the data files used to generate the summary in this directory"`
 	Databases           []string `name:"databases" help:"Summarize this comma-separated list of databases. All if not specified"`
 	Seconds             int      `name:"sleep" help:"Seconds to sleep when gathering status counters" default:"10"`
 	DefaultsFile        string   `name:"defaults-file" hidden:"" help:"Only read PostgreSQL options from the given file"`
 	ListEncryptedTables bool     `name:"list-encrypted-tables" hidden:"" help:"Include a list of the encrypted tables in all databases"`
-	LogLevel            string   `name:"log-level" short:"l" help:"Log level: ${enum}" enum:"panic,fatal,error,warn,info,debug" default:"info"`
+	LogLevel            string   `name:"log-level" short:"l" help:"Log level: ${enum}" enum:"panic,fatal,error,warn,info,debug" default:"warn"`
 	Verbose             bool     `name:"verbose" help:"Show verbose log"`
 	Debug               bool     `name:"debug" help:"Show debug information in the logs"`
 	config.VersionFlag
@@ -79,7 +87,8 @@ func (c *cliOptions) AfterApply() error {
 		return string(pass), err
 	})
 	if err != nil {
-		return err
+		log.Errorf("Cannot read the password: %s", err)
+		os.Exit(1)
 	}
 
 	log.SetLevel(c.logLevel())
@@ -89,7 +98,7 @@ func (c *cliOptions) AfterApply() error {
 		if err != nil {
 			log.Errorf("cannot check version updates: %s", err.Error())
 		} else if advice != "" {
-			log.Infof("%s", advice)
+			log.Warnf("%s", advice)
 		}
 	}
 
@@ -105,7 +114,7 @@ func (c *cliOptions) logLevel() log.Level {
 	}
 	level, err := log.ParseLevel(c.LogLevel)
 	if err != nil {
-		return log.InfoLevel
+		return log.WarnLevel
 	}
 	return level
 }
@@ -117,7 +126,7 @@ func noShortHelp(k *kong.Kong) error {
 
 func main() {
 	var opts cliOptions
-	kongCtx, _, err := config.Setup(
+	_, _, err := config.Setup(
 		toolname,
 		&opts,
 		kong.UsageOnError(),
@@ -134,116 +143,176 @@ func main() {
 		os.Exit(1)
 	}
 
-	dsn := buildConnString(opts.connOpts, "postgres")
-	logger := log.New()
-	logger.SetLevel(opts.logLevel())
-	logger.Infof("Connecting to the database server using: %s", safeConnString(opts.connOpts, "postgres"))
+	if opts.ReadSamples != "" {
+		os.Exit(readSamples(opts.ReadSamples))
+	}
+	os.Exit(summarize(opts))
+}
 
+func readSamples(path string) int {
+	dir, err := samples.Open(path)
+	if err != nil {
+		log.Errorf("Cannot read the samples: %s", err)
+		return 1
+	}
+	if err := report.Render(os.Stdout, dir); err != nil {
+		log.Errorf("Cannot write the report: %s", err)
+		return 1
+	}
+	return 0
+}
+
+func summarize(opts cliOptions) int {
+	var dir *samples.Dir
+	var err error
+	if opts.SaveSamples != "" {
+		dir, err = samples.Create(opts.SaveSamples)
+	} else {
+		dir, err = samples.CreateTemp()
+	}
+	if err != nil {
+		log.Error(err)
+		return 1
+	}
+	var rendering sync.Mutex
+	if opts.SaveSamples == "" {
+		defer dir.Remove()
+		stop := make(chan os.Signal, 1)
+		signal.Ignore(syscall.SIGPIPE)
+		signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
+		if !signal.Ignored(syscall.SIGHUP) {
+			signal.Notify(stop, syscall.SIGHUP)
+		}
+		go func() {
+			<-stop
+			rendering.Lock()
+			dir.Remove()
+			os.Exit(1)
+		}()
+	}
+
+	log.Infof("Connecting to the database server using: %s", safeConnString(opts.connOpts, "postgres"))
+	dsn := buildConnString(opts.connOpts, "postgres")
 	db, err := connect(dsn)
 	if err != nil {
-		logger.Errorf("Cannot connect to the database: %s\n", err)
-		kongCtx.PrintUsage(true)
-		os.Exit(1)
+		log.Errorf("Cannot connect to the database: %s", err)
+		return 1
 	}
-	logger.Infof("Connection OK")
+	defer db.Close()
+	log.Infof("Connection OK")
 
-	info, err := pginfo.NewWithLogger(db, opts.Databases, opts.Seconds, logger)
+	server, err := pq.NewConfig(dsn)
 	if err != nil {
-		log.Fatalf("Cannot create a data collector instance: %s", err)
+		log.Errorf("Cannot parse the connection parameters: %s", err)
+		return 1
 	}
 
-	logger.Info("Getting global information")
-	errs := info.CollectGlobalInfo(db)
-	if len(errs) > 0 {
-		logger.Errorf("Cannot collect info")
-		for _, err := range errs {
-			logger.Error(err)
-		}
+	hosts := []string{connectHost(server.Host, server.Hostaddr)}
+	for _, m := range server.Multi {
+		hosts = append(hosts, connectHost(m.Host, m.Hostaddr))
 	}
 
-	logger.Info("Collecting per database information")
-	logger.Debugf("Will collect information for these databases: (%T), %v", info.DatabaseNames(), info.DatabaseNames())
-	for _, dbName := range info.DatabaseNames() {
-		dsn := buildConnString(opts.connOpts, dbName)
-		logger.Infof("Connecting to the %q database", dbName)
-		conn, err := connect(dsn)
-		if err != nil {
-			logger.Errorf("Cannot connect to the %s database: %s", dbName, err)
-			continue
-		}
-		if err := info.CollectPerDatabaseInfo(conn, dbName); err != nil {
-			logger.Errorf("Cannot collect information for the %s database: %s", dbName, err)
-		}
-		conn.Close()
-	}
-
-	reportTmpl, err := template.New("report").Funcs(funcsMap()).Parse(templates.TPL)
+	err = collect.Run(db, dir, collect.Options{
+		Databases:   opts.Databases,
+		Sleep:       opts.Seconds,
+		Host:        strings.Join(hosts, ","),
+		Port:        int(server.Port),
+		ToolVersion: Version,
+		Connect: func(dbname string) (*sql.DB, error) {
+			return connect(buildConnString(opts.connOpts, dbname))
+		},
+	})
 	if err != nil {
-		log.Fatal(err)
+		log.Errorf("Cannot collect the samples: %s", err)
+		return 1
 	}
 
-	if err := reportTmpl.ExecuteTemplate(os.Stdout, "report", info); err != nil {
-		log.Fatal(err)
+	var out bytes.Buffer
+	rendering.Lock()
+	err = report.Render(&out, dir)
+	rendering.Unlock()
+	if err == nil {
+		_, err = out.WriteTo(os.Stdout)
 	}
+	if err != nil {
+		log.Errorf("Cannot write the report: %s", err)
+		return 1
+	}
+	return 0
+}
+
+func connectHost(host string, addr netip.Addr) string {
+	if addr.IsValid() && (host == "" || host == "localhost") {
+		return addr.String()
+	}
+	return host
+}
+
+type limitedConn struct {
+	net.Conn
+	limit time.Duration
+}
+
+func (c limitedConn) Read(b []byte) (int, error) {
+	timer := time.AfterFunc(c.limit, func() { _ = c.SetReadDeadline(time.Now()) })
+	defer timer.Stop()
+	return c.Conn.Read(b)
+}
+
+type limitedDialer struct{}
+
+func (d limitedDialer) Dial(network, address string) (net.Conn, error) {
+	return d.DialTimeout(network, address, 0)
+}
+
+func (limitedDialer) DialTimeout(network, address string, timeout time.Duration) (net.Conn, error) {
+	conn, err := net.DialTimeout(network, address, timeout)
+	if err != nil {
+		return nil, err
+	}
+	return limitedConn{conn, readTimeout}, nil
 }
 
 func connect(dsn string) (*sql.DB, error) {
-	db, err := sql.Open("postgres", dsn)
+	cfg, err := pq.NewConfig(dsn)
 	if err != nil {
-		return nil, errors.Wrap(err, "cannot connect to the database")
+		return nil, err
 	}
-
+	if cfg.ConnectTimeout == 0 && os.Getenv("PGCONNECT_TIMEOUT") == "" {
+		cfg.ConnectTimeout = connectTimeout
+	}
+	connector, err := pq.NewConnectorConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	connector.Dialer(limitedDialer{})
+	db := sql.OpenDB(connector)
 	if err := db.Ping(); err != nil {
-		return nil, errors.Wrap(err, "cannot connect to the database")
+		db.Close()
+		return nil, err
 	}
 	return db, nil
 }
 
-func funcsMap() template.FuncMap {
-	return template.FuncMap{
-		"trim": func(size int, s string) string {
-			if len(s) < size {
-				return s
-			}
-			return s[:size] + "..."
-		},
-		"convertnullstring": func(s sql.NullString) string {
-			if s.Valid {
-				return s.String
-			} else {
-				return ""
-			}
-		},
-		"convertnullint64": func(s sql.NullInt64) int64 {
-			if s.Valid {
-				return s.Int64
-			} else {
-				return 0
-			}
-		},
-		"convertnullfloat64": func(s sql.NullFloat64) float64 {
-			if s.Valid {
-				return s.Float64
-			} else {
-				return 0.0
-			}
-		},
-	}
+func connPart(key, value string) string {
+	value = strings.ReplaceAll(value, `\`, `\\`)
+	value = strings.ReplaceAll(value, `'`, `\'`)
+	return key + "='" + value + "'"
 }
 
 func buildConnString(opts connOpts, dbName string) string {
 	parts := []string{}
 	if opts.Host != "" {
-		parts = append(parts, fmt.Sprintf("host=%s", opts.Host))
+		parts = append(parts, connPart("host", opts.Host))
 	}
 	if opts.Port != 0 {
 		parts = append(parts, fmt.Sprintf("port=%d", opts.Port))
 	}
 	if opts.User != "" {
-		parts = append(parts, fmt.Sprintf("user=%s", opts.User))
+		parts = append(parts, connPart("user", opts.User))
 	}
 	if opts.Password != "" {
-		parts = append(parts, fmt.Sprintf("password=%s", opts.Password))
+		parts = append(parts, connPart("password", string(opts.Password)))
 	}
 	if opts.DisableSSL {
 		parts = append(parts, "sslmode=disable")
@@ -251,7 +320,7 @@ func buildConnString(opts connOpts, dbName string) string {
 	if dbName == "" {
 		dbName = "postgres"
 	}
-	parts = append(parts, fmt.Sprintf("dbname=%s", dbName))
+	parts = append(parts, connPart("dbname", dbName))
 
 	return strings.Join(parts, " ")
 }
@@ -261,13 +330,13 @@ func buildConnString(opts connOpts, dbName string) string {
 func safeConnString(opts connOpts, dbName string) string {
 	parts := []string{}
 	if opts.Host != "" {
-		parts = append(parts, fmt.Sprintf("host=%s", opts.Host))
+		parts = append(parts, connPart("host", opts.Host))
 	}
 	if opts.Port != 0 {
 		parts = append(parts, fmt.Sprintf("port=%d", opts.Port))
 	}
 	if opts.User != "" {
-		parts = append(parts, fmt.Sprintf("user=%s", opts.User))
+		parts = append(parts, connPart("user", opts.User))
 	}
 	if opts.Password != "" {
 		parts = append(parts, "password=******")
@@ -278,7 +347,7 @@ func safeConnString(opts connOpts, dbName string) string {
 	if dbName == "" {
 		dbName = "postgres"
 	}
-	parts = append(parts, fmt.Sprintf("dbname=%s", dbName))
+	parts = append(parts, connPart("dbname", dbName))
 
 	return strings.Join(parts, " ")
 }
