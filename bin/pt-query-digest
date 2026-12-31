@@ -40,6 +40,7 @@ BEGIN {
       QueryHistory
       Daemon
       BinaryLogParser
+      RowBinaryLogParser
       GeneralLogParser
       RawLogParser
       ProtocolParser
@@ -6766,6 +6767,8 @@ sub BUILDARGS {
    }
 
    my $label_width = $args->{label_width} ||= 12;
+
+   my $main_attrib = $args->{main_attrib} ||= 'Query_time';
    PTDEBUG && _d('Label width:', $label_width);
 
    my $o = delete $args->{OptionParser};
@@ -6786,6 +6789,7 @@ sub BUILDARGS {
          fingerprint => 1, # printed at all.
          pos_in_log  => 1,
          ts          => 1,
+         ($main_attrib ne 'Query_time' ? (Query_time => 1) : ()),
       },
    };
    if (!defined($self->{max_hostname_length})) {
@@ -6888,14 +6892,14 @@ sub header {
          my $max  = parse_timestamp($results->{globals}->{ts}->{max});
          my $diff = unix_timestamp($max) - unix_timestamp($min);
          $qps     = $global_cnt / ($diff || 1);
-         $conc    = $results->{globals}->{$args{orderby}}->{sum} / $diff;
+         $conc    = ($results->{globals}->{$self->_rate_attrib($orderby)}->{sum} || 0) / $diff;
       };
    }
 
    PTDEBUG && _d('global_cnt:', $global_cnt, 'unique:',
       scalar keys %{$results->{classes}}, 'qps:', $qps, 'conc:', $conc);
    my $line = sprintf(
-      '# Overall: %s total, %s unique, %s QPS, %sx concurrency ',
+      '# Overall: %s total, %s unique, %s QPS, %s' . $self->_rate_label() . ' ',
       shorten($global_cnt, d=>1_000),
       shorten(scalar keys %{$results->{classes}}, d=>1_000),
       shorten($qps  || 0, d=>1_000),
@@ -7142,7 +7146,7 @@ sub event_report_values {
          my $max  = parse_timestamp($store->{ts}->{max});
          my $diff = unix_timestamp($max) - unix_timestamp($min);
          $qps     = $class_cnt / $diff;
-         $conc    = $store->{$orderby}->{sum} / $diff;
+         $conc    = ($store->{$self->_rate_attrib($orderby)}->{sum} || 0) / $diff;
       };
    }
 
@@ -7153,8 +7157,8 @@ sub event_report_values {
    $vals{pos_in_log}  = $results->{samples}->{$item}->{pos_in_log} || 0;
    $vals{reason}      = $args{reason};
    $vals{variance_to_mean} = do {
-      my $query_time = $ea->metrics(where => $item, attrib => 'Query_time');
-      $query_time->{stddev}**2 / ($query_time->{avg} || 1)
+      my $metrics = $ea->metrics(where => $item, attrib => $self->{main_attrib});
+      $metrics->{stddev}**2 / ($metrics->{avg} || 1)
    };
 
    $vals{counts} = {
@@ -7242,7 +7246,7 @@ sub event_report {
    return "# No such event $item\n" unless $val;
 
    my $line = sprintf(
-      '# %s %d: %s QPS, %sx concurrency, ID 0x%s at byte %.f ',
+      '# %s %d: %s QPS, %s' . $self->_rate_label() . ', ID 0x%s at byte %.f ',
       ($val->{groupby} eq 'fingerprint' ? 'Query' : 'Item'),
       $args{rank} || 0,
       shorten($val->{qps}, d=>1_000),
@@ -7343,13 +7347,25 @@ sub chart_distro {
    map { $buckets[$_] = $vals->{$_} } keys %$vals;
    $vals = \@buckets;  # repoint vals from given hashref to our array
 
-   map { $distro[$buck_tens[$_]] += $vals->[$_] } (1 .. @$vals - 1);
+   my $is_time   = $attrib =~ m/time|wait$/;
+   if ( $is_time ) {
+      map { $distro[$buck_tens[$_]] += $vals->[$_] } (1 .. @$vals - 1);
+   }
+   else {
+      foreach my $bucket ( 1 .. $#$vals ) {
+         next unless $vals->[$bucket];
+         my $val  = EventAggregator::bucket_value($bucket + 1);
+         my $tens = $val < 1 ? 0 : int(log($val) / log(10));
+         $distro[$tens > $#distro ? $#distro : $tens] += $vals->[$bucket];
+      }
+   }
 
    my $vals_per_mark; # number of vals represented by 1 #-mark
    my $max_val        = 0;
    my $max_disp_width = 64;
    my $bar_fmt        = "# %5s%s";
-   my @distro_labels  = qw(1us 10us 100us 1ms 10ms 100ms 1s 10s+);
+   my @distro_labels  = $is_time ? qw(1us 10us 100us 1ms 10ms 100ms 1s 10s+)
+                      :            qw(1 10 100 1k 10k 100k 1M 10M+);
    my @results        = "# $attrib distribution";
 
    foreach my $n_vals ( @distro ) {
@@ -7379,6 +7395,10 @@ sub profile {
    my $worst   = $args{worst};
    my $other   = $args{other};
    my $groupby = $args{groupby};
+
+   if ( $self->{main_attrib} ne 'Query_time' ) {
+      return $self->_count_profile(%args);
+   }
 
    my $qr  = $self->{QueryRewriter};
 
@@ -7463,6 +7483,102 @@ sub profile {
    }
 
    return $report->get_report();
+}
+
+sub _count_profile {
+   my ( $self, %args ) = @_;
+   my ($ea, $worst, $other, $groupby) = @args{qw(ea worst other groupby)};
+   my $attrib  = $self->{main_attrib};
+   my $qr      = $self->{QueryRewriter};
+   my $results = $ea->results();
+   my $total   = $results->{globals}->{$attrib}->{sum} || 0;
+   (my $noun   = $attrib) =~ s/_.*//;
+
+   my $report = ReportFormatter->new(
+      line_width       => LINE_LENGTH + 16,
+      extend_right     => 1,
+   );
+   $report->title('Profile');
+   $report->set_columns(
+      { name => 'Rank',       right_justify => 1,             },
+      { name => 'Query ID',   width => 35                     },
+      { name => $noun,        right_justify => 1,             },
+      { name => 'Calls',      right_justify => 1,             },
+      { name => 'R/Call',     right_justify => 1,             },
+      { name => 'V/M',        right_justify => 1, width => 5, },
+      { name => 'Item',                                       },
+   );
+
+   my $add_line = sub {
+      my ( $rank, $id, $sum, $cnt, $calls, $vmr, $item ) = @_;
+      $report->add_line(
+         $rank,
+         $id,
+         $cnt ? sprintf('%8d %4.1f%%', $sum, $sum / ($total || 1) * 100) : '-',
+         $calls,
+         $cnt ? sprintf('%.1f', $sum / $cnt) : '-',
+         $cnt ? $vmr : '-',
+         $item,
+      );
+   };
+
+   foreach my $top_event ( sort { $a->[2] <=> $b->[2] } @$worst ) {
+      my ($item, undef, $rank) = @$top_event;
+      my $stats   = $results->{classes}->{$item};
+      my $sample  = $results->{samples}->{$item};
+      my $metrics = $ea->metrics(where => $item, attrib => $attrib);
+      my $by_fingerprint = $groupby eq 'fingerprint';
+      $add_line->(
+         $rank,
+         '0x' . ($by_fingerprint ? make_checksum($item) : ''),
+         $stats->{$attrib}->{sum} || 0,
+         $stats->{$attrib}->{cnt} || 0,
+         $stats->{Query_time}->{cnt},
+         sprintf('%4.2f', $metrics->{stddev}**2 / ($metrics->{avg} || 1)),
+         $by_fingerprint
+            ? $qr->distill($sample->{arg} || '', %{$args{distill_args}})
+            : $item,
+      );
+   }
+
+   if ( $other && @$other ) {
+      my ($sum, $cnt, $calls) = (0, 0, 0);
+      foreach my $other_event ( @$other ) {
+         my $stats = $results->{classes}->{$other_event->[0]};
+         $sum     += $stats->{$attrib}->{sum} || 0;
+         $cnt     += $stats->{$attrib}->{cnt} || 0;
+         $calls   += $stats->{Query_time}->{cnt};
+      }
+      $add_line->('MISC', '0xMISC', $sum, $cnt, $calls, '0.0',
+         '<' . scalar(@$other) . ' ITEMS>');
+   }
+
+   my $output  = $report->get_report();
+   my $orderby = $args{orderby} || '';
+   if ( $orderby eq $attrib ) {
+      my $n_missing = ($results->{globals}->{Query_time}->{cnt} || 0)
+                    - ($results->{globals}->{$attrib}->{cnt}    || 0);
+      if ( $n_missing > 0 ) {
+         $output .= "# $n_missing event" . ($n_missing == 1 ? ' does' : 's do')
+                  . " not have $attrib and " . ($n_missing == 1 ? 'is' : 'are')
+                  . " not reported.  Use --order-by Query_time:cnt\n"
+                  . "# to report all events by number of calls.\n";
+      }
+   }
+
+   return $output;
+}
+
+sub _rate_attrib {
+   my ( $self, $orderby ) = @_;
+   return $self->{main_attrib} eq 'Query_time' ? $orderby : $self->{main_attrib};
+}
+
+sub _rate_label {
+   my ( $self ) = @_;
+   return 'x concurrency' if $self->{main_attrib} eq 'Query_time';
+   (my $noun = lc $self->{main_attrib}) =~ s/_.*//;
+   return " $noun/s";
 }
 
 sub prepared {
@@ -9997,6 +10113,393 @@ sub _d {
 }
 # ###########################################################################
 # End BinaryLogParser package
+# ###########################################################################
+
+# ###########################################################################
+# RowBinaryLogParser package
+# This package is a copy without comments from the original.  The original
+# with comments and its test file can be found in the GitHub repository at,
+#   lib/RowBinaryLogParser.pm
+#   t/lib/RowBinaryLogParser.t
+# See https://github.com/percona/percona-toolkit for more information.
+# ###########################################################################
+{
+package RowBinaryLogParser;
+
+use strict;
+use warnings FATAL => 'all';
+use English qw(-no_match_vars);
+use constant PTDEBUG => $ENV{PTDEBUG} || 0;
+
+my $ident  = qr/`(?:[^`]|``)*`/;
+my $header = qr/^#(\d{6}\s+\d{1,2}:\d\d:\d\d)\s+server\s+id\s+(\d+)\s+end_log_pos\s+(\d+)\s+(CRC32\s+0x[a-f0-9]{8}\s+)?(.*)$/;
+
+my %unescape = (
+   '\\' => '\\',
+   b    => "\b",
+   r    => "\r",
+   t    => "\t",
+);
+
+my %verb_for = (
+   Write  => 'INSERT INTO',
+   Update => 'UPDATE',
+   Delete => 'DELETE FROM',
+);
+
+sub new {
+   my ( $class, %args ) = @_;
+   my $self = {};
+   bless $self, $class;
+   $self->_reset();
+   return $self;
+}
+
+sub _reset {
+   my ( $self ) = @_;
+   $self->{pos}        = undef;  # byte offset of the next line
+   $self->{delim}      = ';';
+   $self->{offset}     = undef;  # last "# at N"
+   $self->{hdr}        = undef;  # current binlog event header
+   $self->{sql}        = undef;  # lines of an unfinished SQL statement
+   $self->{rows_query} = undef;  # lines of original SQL being read
+   $self->{stmt}       = undef;  # current row-based statement
+   $self->{db}         = undef;  # last USE
+   $self->{thread_id}  = undef;
+   $self->{timestamp}  = undef;
+   $self->{escaped}    = undef;  # true if mysqlbinlog escapes original SQL
+   $self->{warned}     = {};     # to print each warning once
+   $self->{queue}      = [];     # events ready to return
+   return;
+}
+
+sub parse_event {
+   my ( $self, %args ) = @_;
+   my @required_args = qw(next_event tell);
+   foreach my $arg ( @required_args ) {
+      die "I need a $arg argument" unless $args{$arg};
+   }
+   my ($next_event, $tell) = @args{@required_args};
+
+   local $INPUT_RECORD_SEPARATOR = "\n";
+   if ( !defined $self->{pos} ) {
+      $self->{pos} = $tell->();
+      $self->{pos} = 0 if !defined $self->{pos} || $self->{pos} < 0;
+      $self->{delim} = '/*!*/;' if $self->{pos};
+   }
+
+   while ( !@{$self->{queue}} ) {
+      my $line = $next_event->();
+      if ( !defined $line ) {
+         $self->_end_of_input();
+         last;
+      }
+      my $pos = $self->{pos};
+      $self->{pos} += length($line);
+      chomp $line;
+      $line =~ s/\r\z// unless $self->{rows_query};
+      $self->_parse_line($line, $pos);
+   }
+
+   $tell->();  # callers use this to save the position and to show progress
+   if ( my $event = shift @{$self->{queue}} ) {
+      if ( $args{stats} ) {
+         $args{stats}->{events_read}++;
+         $args{stats}->{events_parsed}++;
+      }
+      return $event;
+   }
+
+   $self->_reset();  # the next call may be for another file
+   $args{oktorun}->(0) if $args{oktorun};
+   return;
+}
+
+sub _parse_line {
+   my ( $self, $line, $pos ) = @_;
+
+   if ( $self->{sql} ) {
+      $self->_parse_sql($line);
+      return;
+   }
+
+   if ( $self->{rows_query} && $line =~ m/^# (.*)$/ ) {
+      push @{$self->{rows_query}}, $1;
+      return;
+   }
+
+   if ( $line =~ $header ) {
+      my ($ts, $server_id, $end_log_pos, $crc, $rest) = ($1, $2, $3, $4, $5);
+      $self->_end_rows_query();
+      $self->_end_statement() if $self->{stmt} && $self->{stmt}->{ended};
+      $self->{hdr} = {
+         pos_in_log  => $pos,
+         ts          => $ts,
+         server_id   => $server_id,
+         end_log_pos => $end_log_pos,
+         offset      => $self->{offset},
+         crc_size    => $crc ? 4 : 0,
+      };
+      $self->_parse_header($rest);
+   }
+   elsif ( $line =~ m/^# at (\d+)$/ ) {
+      $self->{offset} = $1;
+      $self->_end_statement() if $self->{stmt} && $self->{stmt}->{ended};
+   }
+   elsif ( $line =~ m/^### (INSERT INTO|UPDATE|DELETE FROM) ($ident\.$ident)/ ) {
+      my ($verb, $table) = ($1, $2);
+      if ( my $stmt = $self->{stmt} ) {
+         $self->_add_target($verb, $table)->{rows}++;
+         $stmt->{rows}++;
+      }
+   }
+   elsif ( $line =~ m/^DELIMITER (\S+)/ ) {
+      $self->{delim} = $1;
+   }
+   elsif ( $line =~ m/^#/ || $line !~ m/\S/ ) {
+   }
+   else {
+      $self->{sql} = [];
+      $self->_parse_sql($line);
+   }
+
+   return;
+}
+
+sub _parse_header {
+   my ( $self, $rest ) = @_;
+   my $hdr = $self->{hdr};
+   my ($type) = $rest =~ m/^(\w+)/;
+   $hdr->{type} = $type = defined $type ? $type : '';
+   PTDEBUG && _d('Event type:', $type, 'at', $hdr->{offset});
+
+   if ( $type eq 'Rows_query' ) {
+      $self->_new_statement();
+      $self->{rows_query} = [];
+   }
+   elsif ( $type eq 'Table_map' ) {
+      my ($table, $id) = $rest =~ m/($ident\.$ident) mapped to number (\d+)/;
+      $self->_new_statement() if !$self->{stmt};
+      $self->{stmt}->{tables}->{$id} = $table if defined $id;
+   }
+   elsif ( my ($op) = $type =~ m/^(Write|Update|Delete)_(?:compressed_)?rows/ ) {
+      $self->_new_statement() if !$self->{stmt};
+      my $stmt = $self->{stmt};
+      my ($id) = $rest =~ m/table id (\d+)/;
+      if ( defined $id && $stmt->{tables}->{$id} ) {
+         $self->_add_target($verb_for{$op}, $stmt->{tables}->{$id});
+      }
+      $stmt->{row_events}++;
+      $stmt->{ended} = 1 if $rest =~ m/flags:.*\bSTMT_END_F\b/;
+   }
+   elsif ( $type =~ m/_rows/ && $rest =~ m/table id \d+/ ) {
+      warn "Unknown row event type $type is ignored; row counts may be too low\n"
+         unless $self->{warned}->{$type}++;
+   }
+   elsif ( $self->{stmt} ) {
+      $self->_end_statement();
+   }
+
+   if ( $type =~ m/^(?:Query|Query_compressed|Execute_load_query)$/ ) {
+      $hdr->{is_query}     = 1;
+      ($hdr->{thread_id})  = $rest =~ m/thread_id=(\d+)/;
+      ($hdr->{exec_time})  = $rest =~ m/exec_time=(\d+)/;
+      ($hdr->{error_code}) = $rest =~ m/error_code=(\d+)/;
+      $self->{thread_id}   = $hdr->{thread_id};
+   }
+
+   return;
+}
+
+sub _new_statement {
+   my ( $self ) = @_;
+   $self->_end_statement() if $self->{stmt};
+   $self->{stmt} = {
+      hdr     => $self->{hdr},
+      tables  => {},   # table id => `db`.`tbl`
+      target  => {},   # "verb table" => { ... }
+      targets => [],   # same, in order
+   };
+   return;
+}
+
+sub _add_target {
+   my ( $self, $verb, $table ) = @_;
+   my $stmt = $self->{stmt};
+   my $arg  = "$verb $table";
+   if ( !$stmt->{target}->{$arg} ) {
+      my ($db) = $table =~ m/^`((?:[^`]|``)*)`/;
+      $db =~ s/``/`/g;
+      $stmt->{target}->{$arg} = { arg => $arg, db => $db };
+      push @{$stmt->{targets}}, $stmt->{target}->{$arg};
+   }
+   return $stmt->{target}->{$arg};
+}
+
+sub _end_rows_query {
+   my ( $self ) = @_;
+   my $lines = $self->{rows_query};
+   return unless $lines;
+   $self->{rows_query} = undef;
+   if ( @$lines && $lines->[-1] =~ m/^at (\d+)$/ ) {
+      $self->{offset} = $1;
+      pop @$lines;
+   }
+   my $sql = $self->_unescape_rows_query(join("\n", @$lines));
+   $sql =~ s/[\s;]+\z//;
+   $self->{stmt}->{sql} = $sql if $self->{stmt} && length $sql;
+   return;
+}
+
+sub _unescape_rows_query {
+   my ( $self, $sql ) = @_;
+   return $sql unless $sql =~ m/\\/;
+
+   (my $unescaped = $sql) =~ s/\\([\\brt])/$unescape{$1}/g;
+   my $hdr = $self->{stmt}->{hdr};
+   my $length = defined $hdr->{offset}
+              ? $hdr->{end_log_pos} - $hdr->{offset} - 20 - $hdr->{crc_size}
+              : 0;
+
+   if ( $length >= length($sql) ) {
+      $self->{escaped} = 0;
+   }
+   elsif ( $length == length($unescaped) ) {
+      $self->{escaped} = 1;
+   }
+   elsif ( !defined $self->{escaped}
+           && $sql =~ m/\\\\/ && !$self->{warned}->{escaped}++ ) {
+      warn "Cannot tell if mysqlbinlog escaped the original SQL, so queries "
+         . "with backslashes may not be grouped correctly\n";
+   }
+   return $self->{escaped} ? $unescaped : $sql;
+}
+
+sub _end_statement {
+   my ( $self ) = @_;
+   my $stmt = $self->{stmt};
+   $self->{stmt} = undef;
+   return unless $stmt && $stmt->{row_events};
+
+   if ( !$stmt->{ended} ) {
+      warn "Row-based statement at offset "
+         . (defined $stmt->{hdr}->{offset} ? $stmt->{hdr}->{offset} : '?')
+         . " is incomplete; its row count may be too low\n";
+   }
+   if ( !$stmt->{rows} && !$self->{warned}->{rows}++ ) {
+      warn "Row events are not decoded so rows cannot be counted.  Use "
+         . "mysqlbinlog --verbose --base64-output=DECODE-ROWS\n";
+   }
+
+   if ( $stmt->{sql} ) {
+      my %dbs = map { $_->{db} => 1 } @{$stmt->{targets}};
+      my ($db, @others) = keys %dbs;
+      $self->_queue_event(
+         $stmt->{hdr},
+         arg  => $stmt->{sql},
+         db   => @others ? undef : $db,
+         rows => $stmt->{rows},
+      );
+   }
+   else {
+      foreach my $target ( @{$stmt->{targets}} ) {
+         $self->_queue_event($stmt->{hdr}, %$target);
+      }
+   }
+   return;
+}
+
+sub _parse_sql {
+   my ( $self, $line ) = @_;
+   my $delim = quotemeta $self->{delim};
+   my $done  = $line =~ s/$delim\s*\z//;
+   push @{$self->{sql}}, $line;
+   return unless $done;
+
+   my $sql = join("\n", @{$self->{sql}});
+   $self->{sql} = undef;
+   $sql =~ s/\A\s+//;
+   $sql =~ s/\s+\z//;
+
+   if ( $sql =~ m/\Ause ($ident|\S+)\z/i ) {
+      ($self->{db} = $1) =~ s/\A`|`\z//g;
+   }
+   elsif ( $sql =~ m/\ASET TIMESTAMP=(\d+)/i ) {
+      $self->{timestamp} = $1;
+   }
+   elsif (    !length $sql
+           || !$self->{hdr}
+           || !$self->{hdr}->{is_query}
+           || $sql =~ m{\A/\*!.*\*/\z}s            # /*!80014 SET ... */
+           || $sql =~ m/\ASET \@\@session\./i      # sql_mode, charset, etc.
+           || $sql =~ m/\A(?:BEGIN|COMMIT|ROLLBACK|SAVEPOINT|XA)\b/i )
+   {
+      PTDEBUG && _d('Not a query:', $sql);
+   }
+   else {
+      my $hdr = $self->{hdr};
+      $self->_queue_event(
+         $hdr,
+         arg        => $sql,
+         db         => $self->{db},
+         Stmt_time  => $hdr->{exec_time},
+         error_code => $hdr->{error_code},
+      );
+   }
+   return;
+}
+
+sub _queue_event {
+   my ( $self, $hdr, %args ) = @_;
+   my %event = (
+      cmd         => 'Query',
+      arg         => $args{arg},
+      bytes       => length($args{arg}),
+      pos_in_log  => $hdr->{pos_in_log},
+      ts          => $hdr->{ts},
+      server_id   => $hdr->{server_id},
+      end_log_pos => $hdr->{end_log_pos},
+      Query_time  => 0,
+   );
+   my %optional = (
+      offset        => $hdr->{offset},
+      db            => $args{db},
+      timestamp     => $self->{timestamp},
+      Thread_id     => $self->{thread_id},
+      Rows_affected => $args{rows},
+      Stmt_time     => $args{Stmt_time},
+      error_code    => $args{error_code},
+   );
+   foreach my $attrib ( keys %optional ) {
+      $event{$attrib} = $optional{$attrib} if defined $optional{$attrib};
+   }
+   push @{$self->{queue}}, \%event;
+   return;
+}
+
+sub _end_of_input {
+   my ( $self ) = @_;
+   $self->_end_rows_query();
+   $self->_end_statement();
+   if ( $self->{sql} ) {
+      warn "Input ends inside a SQL statement; the statement is ignored\n";
+      $self->{sql} = undef;
+   }
+   return;
+}
+
+sub _d {
+   my ($package, undef, $line) = caller 0;
+   @_ = map { (my $temp = $_) =~ s/\n/\n# /g; $temp; }
+        map { defined $_ ? $_ : 'undef' }
+        @_;
+   print STDERR "# $package:$line $PID ", join(' ', @_), "\n";
+}
+
+1;
+}
+# ###########################################################################
+# End RowBinaryLogParser package
 # ###########################################################################
 
 # ###########################################################################
@@ -13463,9 +13966,13 @@ sub main {
 
    my @groupby    = @{$o->get('group-by')};
    my @orderby;
+   my $row_events = $o->get('type')->[0] =~ m/^(?:rowbinlog|RowBinaryLogParser)$/;
    if ( (grep { $_ =~ m/genlog|GeneralLogParser|rawlog|RawLogParser/ } @{$o->get('type')})
         && !$o->got('order-by') ) {
       @orderby = 'Query_time:cnt';
+   }
+   elsif ( $row_events && !$o->got('order-by') ) {
+      @orderby = map { 'Rows_affected:sum' } @groupby;
    }
    else {
       @orderby = @{$o->get('order-by')};
@@ -13506,6 +14013,10 @@ sub main {
       $orderby[$i] ||= $default_orderby;
    }
    $o->set('order-by', \@orderby);
+
+   if ( $row_events && !$o->got('report-histogram') ) {
+      $o->set('report-histogram', 'Rows_affected');
+   }
 
    my $run_time_mode = lc $o->get('run-time-mode');
    my $run_time_interval;
@@ -13737,7 +14248,7 @@ sub main {
                   PTDEBUG && _d('Reading', $filename);
                   PTDEBUG && _d('File size:', $filesize);
                   # catch if user is trying to use an unconverted (raw) binlog  # issue 1377888
-                  if ( $filename &&  $o->get('type')->[0] eq 'binlog') {
+                  if ( $filename &&  $o->get('type')->[0] =~ m/^(?:row)?binlog$/) {
                      if (is_raw_binlog($filename)) {
                         warn "Binlog file $filename must first be converted to text format using mysqlbinlog";
                         return 1;
@@ -13945,6 +14456,7 @@ sub main {
          my %alias_for = (
             slowlog   => ['SlowLogParser'],
             binlog    => ['BinaryLogParser'],
+            rowbinlog => ['RowBinaryLogParser'],
             genlog    => ['GeneralLogParser'],
             tcpdump   => ['TcpdumpParser','MySQLProtocolParser'],
             rawlog    => ['RawLogParser'],
@@ -14878,6 +15390,9 @@ sub print_reports {
             show_all            => $show_all,
             max_hostname_length => $o->get('max-hostname-length'),
             max_line_length     => $o->get('max-line-length'),
+            # Row events have no time.
+            main_attrib         => $o->get('type')->[0] =~ m/^(?:rowbinlog|RowBinaryLogParser)$/
+                                 ? 'Rows_affected' : 'Query_time',
          );
 
          $qrf->print_reports(
@@ -15565,8 +16080,7 @@ goes into one of the "buckets" and is counted up.  The buckets are powers of
 ten.  The first bucket is all values in the "single microsecond range" -- that
 is, less than 10us.  The second is "tens of microseconds," which is from 10us
 up to (but not including) 100us; and so on.  The charted attribute can be
-changed by specifying L<"--report-histogram"> but is limited to time-based
-attributes.
+changed by specifying L<"--report-histogram">.
 
  # Tables
  #    SHOW TABLE STATUS LIKE 'table1'\G
@@ -16495,9 +17009,10 @@ type: string; default: Query_time
 
 Chart the distribution of this attribute's values.
 
-The distribution chart is limited to time-based attributes, so charting
-C<Rows_examined>, for example, will produce a useless chart.  Charts look
-like:
+If the attribute is not a time, like C<Rows_examined>, the chart is of powers of
+ten from C<1> to C<10M+>.  The boundaries are approximate: values up to 5% less
+than a power of ten can be counted as it.  For L<"--type"> rowbinlog the default
+is C<Rows_affected>.  Charts look like:
 
   # Query_time distribution
   #   1us
@@ -16778,11 +17293,105 @@ For example:
 
    pt-query-digest --type binlog mysql-bin.000441.txt
 
+Row events are ignored.  If the log was written with C<binlog_format=ROW> or
+C<MIXED>, use C<rowbinlog> instead.
+
 =item genlog
 
 Parse a MySQL general log file.  General logs lack a lot of L<"ATTRIBUTES">,
 notably C<Query_time>.  The default L<"--order-by"> for general logs
 changes to C<Query_time:cnt>.
+
+=item rowbinlog
+
+Parse a binary log which has row events (C<binlog_format=ROW> or C<MIXED>),
+also converted to text by mysqlbinlog.  Statements in the same log which are not
+row-based are parsed, too.  Use mysqlbinlog with C<-vv>, else rows cannot be
+counted.  C<--base64-output=DECODE-ROWS> only makes its output smaller.
+
+   mysqlbinlog -vv --base64-output=DECODE-ROWS mysql-bin.000441 > mysql-bin.000441.txt
+
+   pt-query-digest --type rowbinlog mysql-bin.000441.txt
+
+The report is about rows, not time, so it shows what writes the most.  The default
+L<"--order-by"> is C<Rows_affected:sum> and the default L<"--report-histogram"> is
+C<Rows_affected>.  The profile looks like:
+
+  # Rank Query ID                            Rows    Calls R/Call V/M   Item
+  # ==== =================================== ======= ===== ====== ===== ====
+  #    1 0x01E549099DFCC4CEC722C4F4340C02C2  7 35.0%     6    1.2  0.11 INSERT items
+  #    2 0xF23FF162B4A86FD18CA9F0124C097CE5  5 25.0%     1    5.0  0.00 INSERT orders
+
+C<R/Call> is rows per call and C<V/M> is the variance-to-mean ratio of rows.
+Statements which are not row-based, like C<CREATE TABLE>, do not have a number of
+rows, so the profile only says how many there are.  To report them, too, use
+C<--order-by Query_time:cnt>, which orders by the number of calls.
+
+What is reported depends on the server which wrote the log:
+
+=over
+
+=item *
+
+If C<binlog_rows_query_log_events> was enabled, the original queries are in the
+log.  They are reported like queries from any other log, one event per statement.
+mysqlbinlog prints them only with C<-vv>.
+
+=item *
+
+Else (the default) the queries are not in the log, so there is one event for each
+operation and table that a statement changed, like C<UPDATE `db`.`tbl`>.  A
+statement which changes several tables, including by triggers, is counted once
+for each, so there can be more events than statements.
+
+=back
+
+A binary log is not a log of all queries, and it has no execution times for row
+events.  Be aware that:
+
+=over
+
+=item *
+
+The log does not have the execution time of row events, so C<Query_time> is zero
+and is not reported.  Statements which are not row-based have a time in the log,
+in whole seconds; it is C<Stmt_time>.  Use the slow log if you need times.
+
+=item *
+
+C<Rows_affected> is the number of rows logged.  It includes rows changed by
+triggers, because the log does not tell them apart.
+
+=item *
+
+Statements which changed no rows are not in the log, and neither are changes to
+transactional tables which were rolled back.
+C<BEGIN>, C<COMMIT>, C<SAVEPOINT>, C<XA>, and similar statements are ignored.
+
+=item *
+
+C<CREATE TABLE ... SELECT> can be two events: one for the table and one for the
+rows.
+
+=item *
+
+mysqlbinlog 9 escapes backslashes in the original queries, and mysqlbinlog 8.4
+does not.  The tool undoes this, but if C<binlog_transaction_compression> was
+enabled it may not be able to tell which one was used.  Then it prints a warning,
+and queries with backslashes may not be grouped correctly.
+
+=item *
+
+If L<"--resume"> starts where L<"--run-time"> or an interrupt stopped the tool
+between the events of one statement, the rest of that statement's events are
+skipped.
+
+=item *
+
+MariaDB logs are reported by operation and table.  The original queries which
+MariaDB logs (C<binlog_annotate_row_events>) are not used.
+
+=back
 
 =item slowlog
 
@@ -17197,6 +17806,22 @@ The timestamp of when the query ended.
 Events have all available attributes from the log file.  Therefore, you only
 need to look at the log file to see which events are available, but remember:
 not all events have the same attributes.
+
+These attributes are available when parsing L<"--type"> rowbinlog.
+
+=over
+
+=item Rows_affected
+
+The number of rows that the statement changed in the binary log.  Only row events
+have this attribute.
+
+=item Stmt_time
+
+The execution time in whole seconds.  Only statements which are not row-based
+have this attribute.
+
+=back
 
 Percona Server adds many attributes to the slow log; see
 http://www.percona.com/docs/wiki/patches:slow_extended for more information.

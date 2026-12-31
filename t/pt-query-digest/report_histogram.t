@@ -9,7 +9,7 @@ BEGIN {
 use strict;
 use warnings FATAL => 'all';
 use English qw(-no_match_vars);
-use Test::More tests => 1;
+use Test::More tests => 2;
 
 use PerconaTest;
 require "$trunk/bin/pt-query-digest";
@@ -24,6 +24,15 @@ ok(
       "t/pt-query-digest/samples/slow034-order-by-Locktime-sum-with-Locktime-distro.txt",
    ),
    '--report-histogram Lock_time'
+);
+
+my $output = output(
+   sub { pt_query_digest::main(@args, qw(--report-histogram Rows_examined), $sample.'slow034.txt') },
+);
+like(
+   $output,
+   qr/^# Rows_examined distribution\n#     1/m,
+   '--report-histogram for a count'
 );
 
 # #############################################################################

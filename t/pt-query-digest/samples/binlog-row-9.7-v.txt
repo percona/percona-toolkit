@@ -1,0 +1,159 @@
+
+# Query 1: 0 QPS, 0 rows/s, ID 0x5C278B1311E0E7E57215BE619D19F011 at byte 12318
+# Scores: V/M = 0.10
+# Time range: all events occurred at 2026-12-26 21:18:32
+# Attribute    pct   total     min     max     avg     95%  stddev  median
+# ============ === ======= ======= ======= ======= ======= ======= =======
+# Count         53       7
+# Rows affecte  40       8       1       2    1.14    1.96    0.34    0.99
+# Query size    19     182      26      26      26      26       0      26
+# String:
+# Databases    shop
+# Rows_affected distribution
+#     1  ################################################################
+#    10
+#   100
+#    1k
+#   10k
+#  100k
+#    1M
+#  10M+
+# Tables
+#    SHOW TABLE STATUS FROM `shop` LIKE 'items'\G
+#    SHOW CREATE TABLE `shop`.`items`\G
+INSERT INTO `shop`.`items`\G
+
+# Query 2: 0 QPS, 0 rows/s, ID 0xFF714A35D068548CDAEB7DE3F49EFA3E at byte 7602
+# Scores: V/M = 0.00
+# Time range: all events occurred at 2026-12-26 21:18:32
+# Attribute    pct   total     min     max     avg     95%  stddev  median
+# ============ === ======= ======= ======= ======= ======= ======= =======
+# Count          7       1
+# Rows affecte  25       5       5       5       5       5       0       5
+# Query size     2      27      27      27      27      27       0      27
+# String:
+# Databases    shop
+# Rows_affected distribution
+#     1  ################################################################
+#    10
+#   100
+#    1k
+#   10k
+#  100k
+#    1M
+#  10M+
+# Tables
+#    SHOW TABLE STATUS FROM `shop` LIKE 'orders'\G
+#    SHOW CREATE TABLE `shop`.`orders`\G
+INSERT INTO `shop`.`orders`\G
+
+# Query 3: 0 QPS, 0 rows/s, ID 0xCB6EC677EAC817C5C95C0DA38898E9A0 at byte 9966
+# Scores: V/M = 0.00
+# Time range: all events occurred at 2026-12-26 21:18:32
+# Attribute    pct   total     min     max     avg     95%  stddev  median
+# ============ === ======= ======= ======= ======= ======= ======= =======
+# Count          7       1
+# Rows affecte  10       2       2       2       2       2       0       2
+# Query size     2      22      22      22      22      22       0      22
+# String:
+# Databases    shop
+# Rows_affected distribution
+#     1  ################################################################
+#    10
+#   100
+#    1k
+#   10k
+#  100k
+#    1M
+#  10M+
+# Tables
+#    SHOW TABLE STATUS FROM `shop` LIKE 'orders'\G
+#    SHOW CREATE TABLE `shop`.`orders`\G
+UPDATE `shop`.`orders`\G
+
+# Query 4: 0 QPS, 0 rows/s, ID 0xFF9D9AD156E19E3225B54DEE210C5E87 at byte 9966
+# Scores: V/M = 0.00
+# Time range: all events occurred at 2026-12-26 21:18:32
+# Attribute    pct   total     min     max     avg     95%  stddev  median
+# ============ === ======= ======= ======= ======= ======= ======= =======
+# Count          7       1
+# Rows affecte  10       2       2       2       2       2       0       2
+# Query size     2      26      26      26      26      26       0      26
+# String:
+# Databases    shop
+# Rows_affected distribution
+#     1  ################################################################
+#    10
+#   100
+#    1k
+#   10k
+#  100k
+#    1M
+#  10M+
+# Tables
+#    SHOW TABLE STATUS FROM `shop` LIKE 'audit'\G
+#    SHOW CREATE TABLE `shop`.`audit`\G
+INSERT INTO `shop`.`audit`\G
+
+# Query 5: 0 QPS, 0 rows/s, ID 0xF2309DD945A8E30CBFB67B9096268A09 at byte 15662
+# Scores: V/M = 0.00
+# Time range: all events occurred at 2026-12-26 21:18:32
+# Attribute    pct   total     min     max     avg     95%  stddev  median
+# ============ === ======= ======= ======= ======= ======= ======= =======
+# Count         15       2
+# Rows affecte  10       2       1       1       1       1       0       1
+# Query size     5      54      27      27      27      27       0      27
+# String:
+# Databases    shop
+# Rows_affected distribution
+#     1  ################################################################
+#    10
+#   100
+#    1k
+#   10k
+#  100k
+#    1M
+#  10M+
+# Tables
+#    SHOW TABLE STATUS FROM `shop` LIKE 'orders'\G
+#    SHOW CREATE TABLE `shop`.`orders`\G
+DELETE FROM `shop`.`orders`\G
+# Converted for EXPLAIN
+# EXPLAIN /*!50100 PARTITIONS*/
+select * from  `shop`.`orders`\G
+
+# Query 6: 0 QPS, 0 rows/s, ID 0x7A3E82ABD0013A544836402AF785CABB at byte 12780
+# Scores: V/M = 0.00
+# Time range: all events occurred at 2026-12-26 21:18:32
+# Attribute    pct   total     min     max     avg     95%  stddev  median
+# ============ === ======= ======= ======= ======= ======= ======= =======
+# Count          7       1
+# Rows affecte   5       1       1       1       1       1       0       1
+# Query size     2      21      21      21      21      21       0      21
+# String:
+# Databases    shop
+# Rows_affected distribution
+#     1  ################################################################
+#    10
+#   100
+#    1k
+#   10k
+#  100k
+#    1M
+#  10M+
+# Tables
+#    SHOW TABLE STATUS FROM `shop` LIKE 'items'\G
+#    SHOW CREATE TABLE `shop`.`items`\G
+UPDATE `shop`.`items`\G
+
+# Profile
+# Rank Query ID                            Rows    Calls R/Call V/M   Item
+# ==== =================================== ======= ===== ====== ===== ==================
+#    1 0x5C278B1311E0E7E57215BE619D19F011  8 40.0%     7    1.1  0.10 INSERT shop.items
+#    2 0xFF714A35D068548CDAEB7DE3F49EFA3E  5 25.0%     1    5.0  0.00 INSERT shop.orders
+#    3 0xCB6EC677EAC817C5C95C0DA38898E9A0  2 10.0%     1    2.0  0.00 UPDATE shop.orders
+#    4 0xFF9D9AD156E19E3225B54DEE210C5E87  2 10.0%     1    2.0  0.00 INSERT shop.audit
+#    5 0xF2309DD945A8E30CBFB67B9096268A09  2 10.0%     2    1.0  0.00 DELETE shop.orders
+#    6 0x7A3E82ABD0013A544836402AF785CABB  1  5.0%     1    1.0  0.00 UPDATE shop.items
+# 9 events do not have Rows_affected and are not reported.  Use --order-by Query_time:cnt
+# to report all events by number of calls.

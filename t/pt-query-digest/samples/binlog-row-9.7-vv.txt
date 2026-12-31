@@ -1,0 +1,166 @@
+
+# Query 1: 0 QPS, 0 rows/s, ID 0x01E549099DFCC4CEC722C4F4340C02C2 at byte 13644
+# Scores: V/M = 0.11
+# Time range: all events occurred at 2026-12-26 21:18:33
+# Attribute    pct   total     min     max     avg     95%  stddev  median
+# ============ === ======= ======= ======= ======= ======= ======= =======
+# Count         50       6
+# Rows affecte  35       7       1       2    1.17    1.96    0.36    0.99
+# Query size    22     260      33      75   43.33   72.65   14.32   41.47
+# String:
+# Databases    shop
+# Rows_affected distribution
+#     1  ################################################################
+#    10
+#   100
+#    1k
+#   10k
+#  100k
+#    1M
+#  10M+
+# Tables
+#    SHOW TABLE STATUS FROM `shop` LIKE 'items'\G
+#    SHOW CREATE TABLE `shop`.`items`\G
+insert into items values(1,'a;\n# at 123\n### DELETE FROM `x`.`y`') /*... omitted ...*/\G
+
+# Query 2: 0 QPS, 0 rows/s, ID 0xF23FF162B4A86FD18CA9F0124C097CE5 at byte 7611
+# Scores: V/M = 0.00
+# Time range: all events occurred at 2026-12-26 21:18:33
+# Attribute    pct   total     min     max     avg     95%  stddev  median
+# ============ === ======= ======= ======= ======= ======= ======= =======
+# Count          8       1
+# Rows affecte  25       5       5       5       5       5       0       5
+# Query size    10     123     123     123     123     123       0     123
+# String:
+# Databases    shop
+# Rows_affected distribution
+#     1  ################################################################
+#    10
+#   100
+#    1k
+#   10k
+#  100k
+#    1M
+#  10M+
+# Tables
+#    SHOW TABLE STATUS FROM `shop` LIKE 'orders'\G
+#    SHOW CREATE TABLE `shop`.`orders`\G
+insert into orders(status) values (repeat('x',100)) /*... omitted ...*/\G
+
+# Query 3: 0 QPS, 0 rows/s, ID 0xC8C54CF129DB268A16B378A879E7947F at byte 10643
+# Scores: V/M = 0.00
+# Time range: all events occurred at 2026-12-26 21:18:33
+# Attribute    pct   total     min     max     avg     95%  stddev  median
+# ============ === ======= ======= ======= ======= ======= ======= =======
+# Count          8       1
+# Rows affecte  20       4       4       4       4       4       0       4
+# Query size     3      43      43      43      43      43       0      43
+# String:
+# Databases    shop
+# Rows_affected distribution
+#     1  ################################################################
+#    10
+#   100
+#    1k
+#   10k
+#  100k
+#    1M
+#  10M+
+# Tables
+#    SHOW TABLE STATUS FROM `shop` LIKE 'orders'\G
+#    SHOW CREATE TABLE `shop`.`orders`\G
+update orders set status='paid' where id<=2\G
+# Converted for EXPLAIN
+# EXPLAIN /*!50100 PARTITIONS*/
+select  status='paid' from orders where  id<=2\G
+
+# Query 4: 0 QPS, 0 rows/s, ID 0xC47DB61C899C085E9D28198E5F5756A0 at byte 17818
+# Scores: V/M = 0.00
+# Time range: all events occurred at 2026-12-26 21:18:33
+# Attribute    pct   total     min     max     avg     95%  stddev  median
+# ============ === ======= ======= ======= ======= ======= ======= =======
+# Count         16       2
+# Rows affecte  10       2       1       1       1       1       0       1
+# Query size     4      58      29      29      29      29       0      29
+# String:
+# Databases    shop
+# Rows_affected distribution
+#     1  ################################################################
+#    10
+#   100
+#    1k
+#   10k
+#  100k
+#    1M
+#  10M+
+# Tables
+#    SHOW TABLE STATUS FROM `shop` LIKE 'orders'\G
+#    SHOW CREATE TABLE `shop`.`orders`\G
+delete from orders where id=4\G
+# Converted for EXPLAIN
+# EXPLAIN /*!50100 PARTITIONS*/
+select * from  orders where id=4\G
+
+# Query 5: 0 QPS, 0 rows/s, ID 0x43953254E7A6AC9FF19E818A6D9AEB01 at byte 14436
+# Scores: V/M = 0.00
+# Time range: all events occurred at 2026-12-26 21:18:33
+# Attribute    pct   total     min     max     avg     95%  stddev  median
+# ============ === ======= ======= ======= ======= ======= ======= =======
+# Count          8       1
+# Rows affecte   5       1       1       1       1       1       0       1
+# Query size     2      34      34      34      34      34       0      34
+# String:
+# Databases    shop
+# Rows_affected distribution
+#     1  ################################################################
+#    10
+#   100
+#    1k
+#   10k
+#  100k
+#    1M
+#  10M+
+# Tables
+#    SHOW TABLE STATUS FROM `shop` LIKE 'items'\G
+#    SHOW CREATE TABLE `shop`.`items`\G
+update items set v='z'
+ where id=1\G
+# Converted for EXPLAIN
+# EXPLAIN /*!50100 PARTITIONS*/
+select  v='z' from items where  id=1\G
+
+# Query 6: 0 QPS, 0 rows/s, ID 0x38CEBB7D762B763D9AE3983B40D2A561 at byte 25462
+# Scores: V/M = 0.00
+# Time range: all events occurred at 2026-12-26 21:18:33
+# Attribute    pct   total     min     max     avg     95%  stddev  median
+# ============ === ======= ======= ======= ======= ======= ======= =======
+# Count          8       1
+# Rows affecte   5       1       1       1       1       1       0       1
+# Query size     5      63      63      63      63      63       0      63
+# String:
+# Databases    shop
+# Rows_affected distribution
+#     1  ################################################################
+#    10
+#   100
+#    1k
+#   10k
+#  100k
+#    1M
+#  10M+
+# Tables
+#    SHOW TABLE STATUS FROM `shop` LIKE 'items'\G
+#    SHOW CREATE TABLE `shop`.`items`\G
+insert into items values(104,'d') on duplicate key update v='d'\G
+
+# Profile
+# Rank Query ID                            Rows    Calls R/Call V/M   Item
+# ==== =================================== ======= ===== ====== ===== ===================
+#    1 0x01E549099DFCC4CEC722C4F4340C02C2  7 35.0%     6    1.2  0.11 INSERT DELETE items
+#    2 0xF23FF162B4A86FD18CA9F0124C097CE5  5 25.0%     1    5.0  0.00 INSERT orders
+#    3 0xC8C54CF129DB268A16B378A879E7947F  4 20.0%     1    4.0  0.00 UPDATE orders
+#    4 0xC47DB61C899C085E9D28198E5F5756A0  2 10.0%     2    1.0  0.00 DELETE orders
+#    5 0x43953254E7A6AC9FF19E818A6D9AEB01  1  5.0%     1    1.0  0.00 UPDATE items
+#    6 0x38CEBB7D762B763D9AE3983B40D2A561  1  5.0%     1    1.0  0.00 INSERT UPDATE items
+# 9 events do not have Rows_affected and are not reported.  Use --order-by Query_time:cnt
+# to report all events by number of calls.

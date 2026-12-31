@@ -113,6 +113,10 @@ sub BUILDARGS {
 
    # If ever someone wishes for a wider label width.
    my $label_width = $args->{label_width} ||= 12;
+
+   # What the profile, scores, and concurrency are about.  Usually it is time,
+   # but some logs do not have it, only a count like Rows_affected.
+   my $main_attrib = $args->{main_attrib} ||= 'Query_time';
    PTDEBUG && _d('Label width:', $label_width);
 
    my $o = delete $args->{OptionParser};
@@ -136,6 +140,8 @@ sub BUILDARGS {
          fingerprint => 1, # printed at all.
          pos_in_log  => 1,
          ts          => 1,
+         # The tool needs this attribute, so it is faked if there is no time.
+         ($main_attrib ne 'Query_time' ? (Query_time => 1) : ()),
       },
    };
    if (!defined($self->{max_hostname_length})) {
@@ -261,7 +267,7 @@ sub header {
          my $max  = parse_timestamp($results->{globals}->{ts}->{max});
          my $diff = unix_timestamp($max) - unix_timestamp($min);
          $qps     = $global_cnt / ($diff || 1);
-         $conc    = $results->{globals}->{$args{orderby}}->{sum} / $diff;
+         $conc    = ($results->{globals}->{$self->_rate_attrib($orderby)}->{sum} || 0) / $diff;
       };
    }
 
@@ -269,7 +275,7 @@ sub header {
    PTDEBUG && _d('global_cnt:', $global_cnt, 'unique:',
       scalar keys %{$results->{classes}}, 'qps:', $qps, 'conc:', $conc);
    my $line = sprintf(
-      '# Overall: %s total, %s unique, %s QPS, %sx concurrency ',
+      '# Overall: %s total, %s unique, %s QPS, %s' . $self->_rate_label() . ' ',
       shorten($global_cnt, d=>1_000),
       shorten(scalar keys %{$results->{classes}}, d=>1_000),
       shorten($qps  || 0, d=>1_000),
@@ -569,7 +575,7 @@ sub event_report_values {
          my $max  = parse_timestamp($store->{ts}->{max});
          my $diff = unix_timestamp($max) - unix_timestamp($min);
          $qps     = $class_cnt / $diff;
-         $conc    = $store->{$orderby}->{sum} / $diff;
+         $conc    = ($store->{$self->_rate_attrib($orderby)}->{sum} || 0) / $diff;
       };
    }
 
@@ -580,8 +586,8 @@ sub event_report_values {
    $vals{pos_in_log}  = $results->{samples}->{$item}->{pos_in_log} || 0;
    $vals{reason}      = $args{reason};
    $vals{variance_to_mean} = do {
-      my $query_time = $ea->metrics(where => $item, attrib => 'Query_time');
-      $query_time->{stddev}**2 / ($query_time->{avg} || 1)
+      my $metrics = $ea->metrics(where => $item, attrib => $self->{main_attrib});
+      $metrics->{stddev}**2 / ($metrics->{avg} || 1)
    };
 
    $vals{counts} = {
@@ -677,7 +683,7 @@ sub event_report {
    # First line like:
    # Query 1: 9 QPS, 0x concurrency, ID 0x7F7D57ACDD8A346E at byte 5 ________
    my $line = sprintf(
-      '# %s %d: %s QPS, %sx concurrency, ID 0x%s at byte %.f ',
+      '# %s %d: %s QPS, %s' . $self->_rate_label() . ', ID 0x%s at byte %.f ',
       ($val->{groupby} eq 'fingerprint' ? 'Query' : 'Item'),
       $args{rank} || 0,
       shorten($val->{qps}, d=>1_000),
@@ -769,7 +775,8 @@ sub event_report {
 #  * item    scalar: item in ea results
 #  * attrib  scalar: item's attribute to chart
 # Creates a chart of value distributions in buckets.  Right now it bucketizes
-# into 8 buckets, powers of ten starting with .000001.
+# into 8 buckets, powers of ten starting with .000001 if the attribute is a time,
+# else starting with 1.
 sub chart_distro {
    my ( $self, %args ) = @_;
    foreach my $arg ( qw(ea item attrib) ) {
@@ -794,13 +801,28 @@ sub chart_distro {
    map { $buckets[$_] = $vals->{$_} } keys %$vals;
    $vals = \@buckets;  # repoint vals from given hashref to our array
 
-   map { $distro[$buck_tens[$_]] += $vals->[$_] } (1 .. @$vals - 1);
+   my $is_time   = $attrib =~ m/time|wait$/;
+   if ( $is_time ) {
+      map { $distro[$buck_tens[$_]] += $vals->[$_] } (1 .. @$vals - 1);
+   }
+   else {
+      foreach my $bucket ( 1 .. $#$vals ) {
+         next unless $vals->[$bucket];
+         # A bucket has values from its own value to 5% more.  Use the latter so
+         # that 1000 is not counted as 990.  Then 999 is counted as 1000, but
+         # powers of ten are more likely, e.g. for batches of rows.
+         my $val  = EventAggregator::bucket_value($bucket + 1);
+         my $tens = $val < 1 ? 0 : int(log($val) / log(10));
+         $distro[$tens > $#distro ? $#distro : $tens] += $vals->[$bucket];
+      }
+   }
 
    my $vals_per_mark; # number of vals represented by 1 #-mark
    my $max_val        = 0;
    my $max_disp_width = 64;
    my $bar_fmt        = "# %5s%s";
-   my @distro_labels  = qw(1us 10us 100us 1ms 10ms 100ms 1s 10s+);
+   my @distro_labels  = $is_time ? qw(1us 10us 100us 1ms 10ms 100ms 1s 10s+)
+                      :            qw(1 10 100 1k 10k 100k 1M 10M+);
    my @results        = "# $attrib distribution";
 
    # Find the distro with the most values. This will set
@@ -843,6 +865,10 @@ sub profile {
    my $worst   = $args{worst};
    my $other   = $args{other};
    my $groupby = $args{groupby};
+
+   if ( $self->{main_attrib} ne 'Query_time' ) {
+      return $self->_count_profile(%args);
+   }
 
    my $qr  = $self->{QueryRewriter};
 
@@ -930,6 +956,108 @@ sub profile {
    }
 
    return $report->get_report();
+}
+
+# Like profile() but for a count, like Rows_affected, instead of a time.  Not all
+# events may have it: those which are reported anyway have "-", and the number of
+# those which are not is printed, else they would be missing without notice.
+sub _count_profile {
+   my ( $self, %args ) = @_;
+   my ($ea, $worst, $other, $groupby) = @args{qw(ea worst other groupby)};
+   my $attrib  = $self->{main_attrib};
+   my $qr      = $self->{QueryRewriter};
+   my $results = $ea->results();
+   my $total   = $results->{globals}->{$attrib}->{sum} || 0;
+   (my $noun   = $attrib) =~ s/_.*//;
+
+   # Counts can be long, so with the usual width the Item heading is cut off.
+   my $report = ReportFormatter->new(
+      line_width       => LINE_LENGTH + 16,
+      extend_right     => 1,
+   );
+   $report->title('Profile');
+   $report->set_columns(
+      { name => 'Rank',       right_justify => 1,             },
+      { name => 'Query ID',   width => 35                     },
+      { name => $noun,        right_justify => 1,             },
+      { name => 'Calls',      right_justify => 1,             },
+      { name => 'R/Call',     right_justify => 1,             },
+      { name => 'V/M',        right_justify => 1, width => 5, },
+      { name => 'Item',                                       },
+   );
+
+   my $add_line = sub {
+      my ( $rank, $id, $sum, $cnt, $calls, $vmr, $item ) = @_;
+      $report->add_line(
+         $rank,
+         $id,
+         $cnt ? sprintf('%8d %4.1f%%', $sum, $sum / ($total || 1) * 100) : '-',
+         $calls,
+         $cnt ? sprintf('%.1f', $sum / $cnt) : '-',
+         $cnt ? $vmr : '-',
+         $item,
+      );
+   };
+
+   foreach my $top_event ( sort { $a->[2] <=> $b->[2] } @$worst ) {
+      my ($item, undef, $rank) = @$top_event;
+      my $stats   = $results->{classes}->{$item};
+      my $sample  = $results->{samples}->{$item};
+      my $metrics = $ea->metrics(where => $item, attrib => $attrib);
+      my $by_fingerprint = $groupby eq 'fingerprint';
+      $add_line->(
+         $rank,
+         '0x' . ($by_fingerprint ? make_checksum($item) : ''),
+         $stats->{$attrib}->{sum} || 0,
+         $stats->{$attrib}->{cnt} || 0,
+         $stats->{Query_time}->{cnt},
+         sprintf('%4.2f', $metrics->{stddev}**2 / ($metrics->{avg} || 1)),
+         $by_fingerprint
+            ? $qr->distill($sample->{arg} || '', %{$args{distill_args}})
+            : $item,
+      );
+   }
+
+   if ( $other && @$other ) {
+      my ($sum, $cnt, $calls) = (0, 0, 0);
+      foreach my $other_event ( @$other ) {
+         my $stats = $results->{classes}->{$other_event->[0]};
+         $sum     += $stats->{$attrib}->{sum} || 0;
+         $cnt     += $stats->{$attrib}->{cnt} || 0;
+         $calls   += $stats->{Query_time}->{cnt};
+      }
+      $add_line->('MISC', '0xMISC', $sum, $cnt, $calls, '0.0',
+         '<' . scalar(@$other) . ' ITEMS>');
+   }
+
+   my $output  = $report->get_report();
+   my $orderby = $args{orderby} || '';
+   if ( $orderby eq $attrib ) {
+      my $n_missing = ($results->{globals}->{Query_time}->{cnt} || 0)
+                    - ($results->{globals}->{$attrib}->{cnt}    || 0);
+      if ( $n_missing > 0 ) {
+         $output .= "# $n_missing event" . ($n_missing == 1 ? ' does' : 's do')
+                  . " not have $attrib and " . ($n_missing == 1 ? 'is' : 'are')
+                  . " not reported.  Use --order-by Query_time:cnt\n"
+                  . "# to report all events by number of calls.\n";
+      }
+   }
+
+   return $output;
+}
+
+# Concurrency is the sum of a time per second.  The sum of a count per second is
+# just a rate.
+sub _rate_attrib {
+   my ( $self, $orderby ) = @_;
+   return $self->{main_attrib} eq 'Query_time' ? $orderby : $self->{main_attrib};
+}
+
+sub _rate_label {
+   my ( $self ) = @_;
+   return 'x concurrency' if $self->{main_attrib} eq 'Query_time';
+   (my $noun = lc $self->{main_attrib}) =~ s/_.*//;
+   return " $noun/s";
 }
 
 # Prepared statements subreport (issue 740).
