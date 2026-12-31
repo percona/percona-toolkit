@@ -181,7 +181,11 @@ Targeted custom resource name. Supported values:
 Default: ``auto``
 
 ``--namespace``
-    Targeted namespace. By default data will be collected from all namespaces
+    Targeted namespace. By default data will be collected from all namespaces.
+    With this option the tool does not need permission to list the namespaces
+    of the cluster, so it also works for a Kubernetes user with permissions in
+    this namespace only. Resources that such a user cannot read, for example
+    cluster-scoped ones, are left out and reported in ``errors.txt``.
 
 ``--cluster``
     Targeted cluster. By default data from all available clusters to be collected
