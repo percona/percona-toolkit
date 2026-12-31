@@ -1445,15 +1445,38 @@ ok(
    );
 
    $result = $count_qrf->profile(%count_args);
-   like($result, qr/^# Rank Query ID +Rows +Calls +R\/Call +V\/M +Item$/m, 'Count profile: columns');
-   like($result, qr/^# +1 0x\S+ +30 +75\.0% +2 +15\.0 /m, 'Count profile: values');
-   like($result, qr/^# MISC 0xMISC +10 +25\.0% +1 +10\.0 /m, 'Count profile: MISC');
-   like($result, qr/^# 1 event does not have Rows_affected and is not reported/m,
-      'Count profile: events without the attribute are not hidden');
+   like(
+      $result,
+      qr/^# Rank Query ID +Rows +Calls +R\/Call +V\/M +Item$/m,
+      'Count profile: columns'
+   );
+   like(
+      $result,
+      qr/^# +1 0x\S+ +30 +75\.0% +2 +15\.0 /m,
+      'Count profile: values'
+   );
+   like(
+      $result,
+      qr/^# MISC 0xMISC +10 +25\.0% +1 +10\.0 /m,
+      'Count profile: MISC'
+   );
+   like(
+      $result,
+      qr/^# 1 event does not have Rows_affected and is not reported/m,
+      'Count profile: events without the attribute are not hidden'
+   );
 
    $result = $count_qrf->event_report(%count_args, item => 'update t', rank => 1);
-   like($result, qr/ rows\/s, ID/, 'Count report: rate, not concurrency');
-   unlike($result, qr/Exec time/, 'Count report: no faked time');
+   like(
+      $result,
+      qr/ rows\/s, ID/,
+      'Count report: rate, not concurrency'
+   );
+   unlike(
+      $result,
+      qr/Exec time/,
+      'Count report: no faked time'
+   );
 }
 
 # #############################################################################

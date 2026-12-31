@@ -126,78 +126,173 @@ foreach my $version (qw(8.4 9.7)) {
    my $text = slurp("$file-v.txt");
 
    ($e, $w, $done) = parse("$file-v.txt");
-   is_deeply(dml($e), $by_table, "$version: one event per statement, operation and table");
-   is_deeply($w, [], "$version: no warnings");
-   is($done, 1, "$version: oktorun called at end of input");
+   is_deeply(
+      dml($e),
+      $by_table,
+      "$version: one event per statement, operation and table"
+   );
+   is_deeply(
+      $w,
+      [],
+      "$version: no warnings"
+   );
    is(
-      scalar(grep { $_->{arg} =~ m/^(?:BEGIN|COMMIT|ROLLBACK|SAVEPOINT|XA|SET)\b/ } @$e), 0,
+      $done,
+      1,
+      "$version: oktorun called at end of input"
+   );
+   is(
+      scalar(grep { $_->{arg} =~ m/^(?:BEGIN|COMMIT|ROLLBACK|SAVEPOINT|XA|SET)\b/ } @$e),
+      0,
       "$version: no SET or transaction statements"
    );
 
    my $rows   = 0;
    $rows     += $_->{Rows_affected} || 0 foreach @$e;
    my $images = () = $text =~ m/^### (?:INSERT INTO|UPDATE|DELETE FROM) /mg;
-   is($rows, $images, "$version: all $images rows are counted");
+   is(
+      $rows,
+      $images,
+      "$version: all $images rows are counted"
+   );
 
    my ($update) = grep { $_->{arg} eq 'UPDATE `shop`.`items`' } @$e;
    like(
-      substr($text, $update->{pos_in_log}), qr/\A#\d{6} .*Table_map: `shop`.`items`/,
+      substr($text, $update->{pos_in_log}),
+      qr/\A#\d{6} .*Table_map: `shop`.`items`/,
       "$version: pos_in_log is the first header of the statement"
    );
-   is($update->{db}, 'shop', "$version: db");
-   is($update->{cmd}, 'Query', "$version: cmd");
-   is($update->{Query_time}, 0, "$version: Query_time is faked");
-   like($update->{Thread_id}, qr/^\d+$/, "$version: Thread_id is from BEGIN");
+   is(
+      $update->{db},
+      'shop',
+      "$version: db"
+   );
+   is(
+      $update->{cmd},
+      'Query',
+      "$version: cmd"
+   );
+   is(
+      $update->{Query_time},
+      0,
+      "$version: Query_time is faked"
+   );
+   like(
+      $update->{Thread_id},
+      qr/^\d+$/,
+      "$version: Thread_id is from BEGIN"
+   );
 
    # If row events had no time but other statements did, pt-query-digest would
    # not report the former: they are 0% of the total.
    my ($slow) = grep { $_->{arg} =~ m/sleep/ } @$e;
-   is($slow->{Query_time}, 0, "$version: statement event has no Query_time");
-   cmp_ok($slow->{Stmt_time}, '>=', 1, "$version: statement event has Stmt_time");
    is(
-      (grep { $_->{arg} =~ m/^update orders/ } @$e)[-1]->{db}, 'shop',
+      $slow->{Query_time},
+      0,
+      "$version: statement event has no Query_time"
+   );
+   cmp_ok(
+      $slow->{Stmt_time},
+      '>=',
+      1,
+      "$version: statement event has Stmt_time"
+   );
+   is(
+      (grep { $_->{arg} =~ m/^update orders/ } @$e)[-1]->{db},
+      'shop',
       "$version: statement event has the db of the last USE"
    );
-   is(bad_resumes("$file-v.txt"), 0, "$version: can start after any event");
+   is(
+      bad_resumes("$file-v.txt"),
+      0,
+      "$version: can start after any event"
+   );
 }
 
 # The same without decoded rows, like mysqlbinlog without --verbose.
 (my $no_rows = slurp("$sample/binlog-row-9.7-v.txt")) =~ s/^###.*\n//mg;
 ($e, $w) = parse(\$no_rows);
 is_deeply(
-   dml($e), [ map { [ $_->[0], undef ] } @$by_table ],
+   dml($e),
+   [ map { [ $_->[0], undef ] } @$by_table ],
    'Rows not decoded: same events but no row counts'
 );
-is(scalar @$w, 1, 'Rows not decoded: warns once');
-like($w->[0], qr/mysqlbinlog --verbose/, 'Rows not decoded: warning says what to do');
+is(
+   scalar @$w,
+   1,
+   'Rows not decoded: warns once'
+);
+like(
+   $w->[0],
+   qr/mysqlbinlog --verbose/,
+   'Rows not decoded: warning says what to do'
+);
 
 # With binlog_rows_query_log_events the original SQL is in the log.
 foreach my $version (qw(8.4 9.7)) {
    my $file = "$sample/binlog-row-$version-vv.txt";
    ($e, $w) = parse($file);
-   is_deeply(dml($e), $original, "$version: original SQL, one event per statement");
-   is_deeply($w, [], "$version: no warnings with original SQL");
-   is(bad_resumes($file), 0, "$version: can start after any event with original SQL");
+   is_deeply(
+      dml($e),
+      $original,
+      "$version: original SQL, one event per statement"
+   );
+   is_deeply(
+      $w,
+      [],
+      "$version: no warnings with original SQL"
+   );
+   is(
+      bad_resumes($file),
+      0,
+      "$version: can start after any event with original SQL"
+   );
 }
 
 # In compressed transactions the size of the SQL is not known.
 ($e, $w) = parse("$sample/binlog-row-9.7-compressed-vv.txt");
-is(scalar @{dml($e)}, scalar @$original, 'Compressed with original SQL: all statements');
-is(scalar @$w, 1, 'Compressed with original SQL: warns once');
-like($w->[0], qr/Cannot tell if mysqlbinlog escaped/, 'Compressed: warning says why');
+is(
+   scalar @{dml($e)},
+   scalar @$original,
+   'Compressed with original SQL: all statements'
+);
+is(
+   scalar @$w,
+   1,
+   'Compressed with original SQL: warns once'
+);
+like(
+   $w->[0],
+   qr/Cannot tell if mysqlbinlog escaped/,
+   'Compressed: warning says why'
+);
 
 # The same parser is used for all files.
 my $p = RowBinaryLogParser->new();
 parse("$sample/binlog-row-8.4-v.txt", $p);
 ($e, undef, $done) = parse("$sample/binlog-row-8.4-v.txt", $p);
-is_deeply(dml($e), $by_table, 'Second file');
-is($e->[-1]->{pos_in_log}, (parse("$sample/binlog-row-8.4-v.txt"))[0]->[-1]->{pos_in_log},
-   'Second file has its own positions');
+is_deeply(
+   dml($e),
+   $by_table,
+   'Second file'
+);
+is(
+   $e->[-1]->{pos_in_log},
+   (parse("$sample/binlog-row-8.4-v.txt"))[0]->[-1]->{pos_in_log},
+   'Second file has its own positions'
+);
 
 # Statement-based logs work, too.
 ($e, $w) = parse("$sample/binlog011.txt");
-ok(@$e > 10, 'Parses a statement-based log');
-is_deeply($w, [], 'No warnings for a statement-based log');
+ok(
+   @$e > 10,
+   'Parses a statement-based log'
+);
+is_deeply(
+   $w,
+   [],
+   'No warnings for a statement-based log'
+);
 
 # #############################################################################
 # Misleading, damaged and unusual input.
@@ -209,26 +304,58 @@ my $log = $start . ev(50, 'Rows_query', "$commented\n") . $map
    . ev(150, "Write_rows: table id 9 $end", "### INSERT INTO `d`.`t`\n### SET\n###   \@1=1\n")
    . ev(200, 'Xid = 7', "COMMIT/*!*/;\n");
 ($e, $w) = parse(\$log);
-is_deeply(dml($e), [ [ $sql, 1 ] ], 'Original SQL which looks like binlog events');
-is($e->[0]->{offset}, 50, 'Offset is not taken from the SQL');
+is_deeply(
+   dml($e),
+   [ [ $sql, 1 ] ],
+   'Original SQL which looks like binlog events'
+);
+is(
+   $e->[0]->{offset},
+   50,
+   'Offset is not taken from the SQL'
+);
 
 $sql = "insert into t values ('\n# at 5\n" . sprintf($hdr, 5, "Write_rows: table id 9 $end")
    . "### INSERT INTO `d`.`t`\n')";
 $log = $start . ev(50, "Query\tthread_id=1\texec_time=3\terror_code=0",
    "SET TIMESTAMP=1/*!*/;\n$sql\n/*!*/;\n");
 ($e, $w) = parse(\$log);
-is_deeply(dml($e), [ [ $sql, undef ] ], 'Statement which looks like row events');
-is($e->[0]->{Stmt_time}, 3, 'Statement event has Stmt_time');
+is_deeply(
+   dml($e),
+   [ [ $sql, undef ] ],
+   'Statement which looks like row events'
+);
+is(
+   $e->[0]->{Stmt_time},
+   3,
+   'Statement event has Stmt_time'
+);
 
 $log = $start . $map . ev(150, 'Update_rows: table id 9', "### UPDATE `d`.`t`\n");
 ($e, $w) = parse(\$log);
-is_deeply(dml($e), [ [ 'UPDATE `d`.`t`', 1 ] ], 'Truncated in a row-based statement');
-like($w->[0], qr/offset 100 is incomplete/, 'Truncated: warns');
+is_deeply(
+   dml($e),
+   [ [ 'UPDATE `d`.`t`', 1 ] ],
+   'Truncated in a row-based statement'
+);
+like(
+   $w->[0],
+   qr/offset 100 is incomplete/,
+   'Truncated: warns'
+);
 
 $log = $start . ev(50, "Query\tthread_id=1\texec_time=3\terror_code=0", "delete from t whe");
 ($e, $w) = parse(\$log);
-is_deeply($e, [], 'Truncated in SQL: no event');
-like($w->[0], qr/ends inside a SQL statement/, 'Truncated in SQL: warns');
+is_deeply(
+   $e,
+   [],
+   'Truncated in SQL: no event'
+);
+like(
+   $w->[0],
+   qr/ends inside a SQL statement/,
+   'Truncated in SQL: warns'
+);
 
 $log = $start . $map . ev(150, "Update_rows_partial: table id 9 $end", "### UPDATE `d`.`t`\n")
    . ev(200, 'Some_future_event: x', "FOO/*!*/;\n")
@@ -236,11 +363,20 @@ $log = $start . $map . ev(150, "Update_rows_partial: table id 9 $end", "### UPDA
    . ev(300, "Delete_rows: table id 10 $end", "### DELETE FROM `a``b`.`c.d`\n");
 ($e, $w) = parse(\$log);
 is_deeply(
-   dml($e), [ [ 'UPDATE `d`.`t`', 1 ], [ 'DELETE FROM `a``b`.`c.d`', 1 ] ],
+   dml($e),
+   [ [ 'UPDATE `d`.`t`', 1 ], [ 'DELETE FROM `a``b`.`c.d`', 1 ] ],
    'Partial JSON update, unknown event and quoted identifiers'
 );
-is($e->[1]->{db}, 'a`b', 'Quoted db');
-is_deeply($w, [], 'No warnings');
+is(
+   $e->[1]->{db},
+   'a`b',
+   'Quoted db'
+);
+is_deeply(
+   $w,
+   [],
+   'No warnings'
+);
 
 # MariaDB's names if log_bin_compress is enabled.
 $log = $start . ev(50, "Query_compressed\tthread_id=1\texec_time=3\terror_code=0",
@@ -254,12 +390,20 @@ is_deeply(
    [ [ 'drop table t9', undef ], [ 'INSERT INTO `d`.`t`', 2 ], [ 'DELETE FROM `d`.`t`', 1 ] ],
    'MariaDB compressed events'
 );
-is_deeply($w, [], 'MariaDB compressed events: no warnings');
+is_deeply(
+   $w,
+   [],
+   'MariaDB compressed events: no warnings'
+);
 
 # An event which has decoded rows but an unknown name must not be ignored.
 $log = $start . $map . ev(150, "Upsert_rows: table id 9 $end", "### INSERT INTO `d`.`t`\n");
 ($e, $w) = parse(\$log);
-like($w->[0], qr/Unknown row event type Upsert_rows/, 'Unknown row event: warns');
+like(
+   $w->[0],
+   qr/Unknown row event type Upsert_rows/,
+   'Unknown row event: warns'
+);
 
 # mysqlbinlog 8.4 does not print blank lines, so the SQL is shorter than its
 # event.  mysqlbinlog 9 only makes it longer, so this is not escaped.
@@ -269,17 +413,33 @@ $log = $start . "# at 50\n#261226 19:52:35 server id 1  end_log_pos "
    . "# insert into t values ('a\\\\\\\\ b\n# c')\n" . $map
    . ev(150, "Write_rows: table id 9 $end", "### INSERT INTO `d`.`t`\n");
 ($e, $w) = parse(\$log);
-is($e->[0]->{arg}, "insert into t values ('a\\\\\\\\ b\nc')", 'mysqlbinlog 8.4: SQL with a blank line');
-is_deeply($w, [], 'mysqlbinlog 8.4: no warning');
+is(
+   $e->[0]->{arg},
+   "insert into t values ('a\\\\\\\\ b\nc')",
+   'mysqlbinlog 8.4: SQL with a blank line'
+);
+is_deeply(
+   $w,
+   [],
+   'mysqlbinlog 8.4: no warning'
+);
 
 $log = $start . ev(50, 'Rows_query', "# update t\n") . $map
    . ev(150, 'Xid = 7', "COMMIT/*!*/;\n");
 ($e, $w) = parse(\$log);
-is_deeply([ $e, $w ], [ [], [] ], 'Statement without row events');
+is_deeply(
+   [ $e, $w ],
+   [ [], [] ],
+   'Statement without row events'
+);
 
 $log = '';
 ($e, $w, $done) = parse(\$log);
-is_deeply([ $e, $w, $done ], [ [], [], 1 ], 'Empty input');
+is_deeply(
+   [ $e, $w, $done ],
+   [ [], [], 1 ],
+   'Empty input'
+);
 
 # #############################################################################
 # Done.

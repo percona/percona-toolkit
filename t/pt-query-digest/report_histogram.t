@@ -29,7 +29,11 @@ ok(
 my $output = output(
    sub { pt_query_digest::main(@args, qw(--report-histogram Rows_examined), $sample.'slow034.txt') },
 );
-like($output, qr/^# Rows_examined distribution\n#     1/m, '--report-histogram for a count');
+like(
+   $output,
+   qr/^# Rows_examined distribution\n#     1/m,
+   '--report-histogram for a count'
+);
 
 # #############################################################################
 # Done.
